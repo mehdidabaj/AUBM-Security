@@ -182,13 +182,14 @@ async def suivi_securite(request: Request, db: Session = Depends(get_db)) -> Red
 @router.get("/sources", response_class=HTMLResponse)
 def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)
-    from app.sources.cache import source_overview
+    from app.sources.cache import forced_replacements, source_overview
 
     return render(
         request,
         "sources.html",
         apercu=source_overview(db),
         journal=journal(db),
+        forcages=forced_replacements(db),
         progression=_progress(db),
     )
 
@@ -201,6 +202,16 @@ async def sources_maj(request: Request, db: Session = Depends(get_db)) -> HTMLRe
 
     launch_source_update(request.app)
     return render(request, "sources_progress.html", progression={"texte": "Collecte lancée.", "en_cours": True})
+
+
+@router.post("/sources/forcer", response_class=HTMLResponse)
+async def sources_forcer(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    from app.sources.service import launch_forced_replacement
+
+    launch_forced_replacement(request.app, user.username)
+    return render(request, "sources_progress.html", progression={"texte": "Remplacement forcé lancé.", "en_cours": True})
 
 
 @router.get("/sources/progression", response_class=HTMLResponse)

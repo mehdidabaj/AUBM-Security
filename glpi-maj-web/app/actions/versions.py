@@ -103,33 +103,45 @@ def windows_update_level(
     now: datetime | None = None,
     grace_days: int = 14,
 ) -> str | None:
-    """Gravité du retard de correctif, ou None pendant le délai de grâce ou si le build est à jour.
+    """Gravité du retard de correctif.
 
-    Un seul correctif cumulatif de retard est important. Deux ou plus, ou un correctif
-    qui ferme une CVE du catalogue KEV, est critique.
+    Pendant le délai de grâce, le dernier cumul publié n'est pas exigé : le build est
+    comparé aux cumuls précédents seulement. Un seul cumul de retard est important.
+    Deux ou plus, ou un correctif hors délai qui ferme une CVE KEV, est critique.
     """
     from datetime import datetime as clock
     from datetime import timedelta
 
     moment = now or clock.utcnow()
-    published = _calendar_date(target.get("release_date"))
-    if published is not None and grace_days > 0 and moment < published + timedelta(days=grace_days):
+    ordered = _ordered_builds(target)
+    if not ordered:
         return None
-    latest = str(target.get("version") or "")
-    known = []
-    for item in target.get("builds") or []:
-        version = item.get("version") if isinstance(item, dict) else item
-        if version:
-            known.append(str(version))
-    if latest and latest not in known:
-        known.append(latest)
-    lag = len({version for version in known if windows_patch_behind(installed, version)})
+    published = _calendar_date(target.get("release_date"))
+    in_grace = published is not None and grace_days > 0 and moment < published + timedelta(days=grace_days)
+    compared = ordered[:-1] if in_grace else ordered
+    lag = len({version for version in compared if windows_patch_behind(installed, version)})
     if lag <= 0:
         return None
-    fixed = {str(item) for item in (target.get("fixed_cves") or []) if item}
+    fixed = set()
+    if not in_grace:
+        fixed = {str(item) for item in (target.get("fixed_cves") or []) if item}
     if lag >= 2 or fixed.intersection(kev_ids or set()):
         return "critique"
     return "important"
+
+
+def _ordered_builds(target: dict) -> list[str]:
+    """Builds connus, du plus ancien au plus récent. Le dernier de la liste est le cumul courant."""
+    found: list[str] = []
+    for item in target.get("builds") or []:
+        version = item.get("version") if isinstance(item, dict) else item
+        if version and str(version) not in found:
+            found.append(str(version))
+    latest = str(target.get("version") or "")
+    if latest and latest not in found:
+        found.append(latest)
+    found.sort(key=lambda version: parse_version(version) or ())
+    return found
 
 
 def _calendar_date(value: object):

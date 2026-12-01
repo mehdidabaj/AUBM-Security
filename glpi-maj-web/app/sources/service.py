@@ -15,7 +15,16 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.models.sources import SourceCache, SourceRun
 from app.settings_store import get_setting, set_setting
-from app.sources.cache import get_cache, mark_checked, mark_error, payload_of, put_cache, remember_version
+from app.sources.cache import (
+    get_cache,
+    mark_checked,
+    mark_error,
+    payload_of,
+    put_cache,
+    record_forced_replacement,
+    remember_msrc_build,
+    remember_version,
+)
 from app.sources.catalog import (
     CERTFR_ALERTE_URL,
     CERTFR_AVIS_URL,
@@ -503,6 +512,7 @@ def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: 
         builds = [item for item in previous.get("builds") or [] if isinstance(item, dict) and item.get("version")]
         if build and not any(item.get("version") == build for item in builds):
             builds.append({"version": build, "date": parsed.get("release_date") or ""})
+        remember_msrc_build(db, feature, build, parsed.get("release_date") or "", now)
         remember_version(
             db,
             "msrc",
@@ -629,6 +639,7 @@ def replace_security_bulletins(
     sleep=None,
     now: datetime | None = None,
     note=None,
+    ignore_ratio: bool = False,
 ) -> None:
     """À chaque vérification, remplace les bulletins stockés par le plus récent de chaque sujet.
 
@@ -646,7 +657,17 @@ def replace_security_bulletins(
     try:
         if "certfr" in enabled:
             try:
-                _collect_certfr(db, client, products, sleeper, moment, force=True, quick=True, note=note)
+                _collect_certfr(
+                    db,
+                    client,
+                    products,
+                    sleeper,
+                    moment,
+                    force=True,
+                    quick=True,
+                    note=note,
+                    ignore_ratio=ignore_ratio,
+                )
                 _enrich_exposure(db, client, sleeper, moment, note)
             except Exception:
                 logger.exception("Le remplacement des bulletins CERT-FR a échoué")
@@ -664,7 +685,52 @@ def replace_security_bulletins(
             client.close()
 
 
-def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick: bool = False, note=None) -> int:
+def force_bulletin_replacement(db: Session, settings: Settings, actor: str, **kwargs) -> tuple[int, int]:
+    """Ignore le ratio une fois, puis journalise le compte, l'heure GMT et les effectifs."""
+    before = _bulletin_count(db)
+    replace_security_bulletins(db, settings, ignore_ratio=True, **kwargs)
+    after = _bulletin_count(db)
+    record_forced_replacement(
+        db,
+        source="certfr",
+        account=actor,
+        count_before=before,
+        count_after=after,
+    )
+    return before, after
+
+
+def launch_forced_replacement(app, actor: str) -> None:
+    """Remplacement forcé en arrière-plan. Le ratio n'est ignoré que pour cet appel."""
+
+    def worker() -> None:
+        db = app.state.SessionLocal()
+        try:
+            force_bulletin_replacement(db, app.state.settings, actor)
+        except Exception:
+            logger.exception("Le remplacement forcé des bulletins a échoué")
+        finally:
+            db.close()
+
+    threading.Thread(target=worker, name="glpi-maj-force", daemon=True).start()
+
+
+def _bulletin_count(db: Session, source: str = "certfr") -> int:
+    items = payload_of(get_cache(db, source, "bulletins")).get("items") or []
+    return len(items) if isinstance(items, list) else 0
+
+
+def _collect_certfr(
+    db,
+    client,
+    products,
+    sleep,
+    now,
+    force: bool = False,
+    quick: bool = False,
+    note=None,
+    ignore_ratio: bool = False,
+) -> int:
     listed = get_cache(db, "certfr", "bulletins")
     listed_items = payload_of(listed).get("items") or []
     catalog = get_cache(db, "certfr", "catalog")
@@ -695,7 +761,7 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
     say("Téléchargement des alertes CERT-FR")
     alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
     bulletins = _latest_bulletins(avis, alertes, products, now)
-    _require_bulletins(db, bulletins)
+    _require_bulletins(db, bulletins, ignore_ratio=ignore_ratio)
     _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes, quick=quick)
     say(f"{len(bulletins)} bulletins retenus. Lecture des fiches nouvelles.")
     latest = _certfr_latest_rows(avis, alertes, products, now)
@@ -764,8 +830,9 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
                 noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
             )
             noted["ranges"] = _ranges_of(parsed)
+            noted["fixed_version"] = _fixed_of(parsed)
             _remember_certfr(cves, noted, str(entry["id"]), owned)
-    _store_certfr(db, bulletins, cves, now)
+    _store_certfr(db, bulletins, cves, now, ignore_ratio=ignore_ratio)
     return len(bulletins)
 
 
@@ -1251,6 +1318,7 @@ def _remember_certfr(cves: dict, parsed: dict, cve_id: str, slugs: list[str]) ->
         "revised": parsed.get("revised") or "",
         "products": products,
         "ranges": parsed.get("ranges") or (previous or {}).get("ranges") or [],
+        "fixed_version": parsed.get("fixed_version") or (previous or {}).get("fixed_version") or "",
         "kev": bool((previous or {}).get("kev")),
         "epss": (previous or {}).get("epss"),
     }
@@ -1270,6 +1338,28 @@ def _collect_feeds(db, client, products, sleep, now) -> int:
     return count
 
 
+def _fixed_of(parsed: dict) -> str:
+    from app.actions.ranges import parse_fixed_version
+
+    found = ""
+    for system in parsed.get("systems") or []:
+        if not isinstance(system, dict):
+            continue
+        for text in (system.get("description"), f"{system.get('product') or ''} {system.get('description') or ''}"):
+            version = parse_fixed_version(text)
+            if not version:
+                continue
+            if not found:
+                found = version
+                continue
+            from app.actions.versions import compare_versions
+
+            compared = compare_versions(version, found)
+            if compared is not None and compared > 0:
+                found = version
+    return found
+
+
 def _ranges_of(parsed: dict) -> list[dict]:
     from app.actions.ranges import parse_ranges
 
@@ -1282,7 +1372,7 @@ def _ranges_of(parsed: dict) -> list[dict]:
     return found
 
 
-def _require_bulletins(db, bulletins: list, *, source: str = "certfr") -> None:
+def _require_bulletins(db, bulletins: list, *, source: str = "certfr", ignore_ratio: bool = False) -> None:
     """Refuse un index illisible, trop court, ou trop petit face au cache de la même source."""
     if not isinstance(bulletins, list) or any(not isinstance(item, dict) or not item.get("reference") for item in bulletins):
         raise RuntimeError("Le format des bulletins CERT-FR est inattendu.")
@@ -1293,7 +1383,7 @@ def _require_bulletins(db, bulletins: list, *, source: str = "certfr") -> None:
     if len(bulletins) < minimum:
         raise RuntimeError("Trop peu de bulletins CERT-FR pour remplacer les précédents.")
     ratio = _bulletin_ratio()
-    if len(bulletins) < ratio * len(previous):
+    if not ignore_ratio and len(bulletins) < ratio * len(previous):
         raise RuntimeError("Trop peu de bulletins CERT-FR par rapport au cache précédent.")
 
 
@@ -1321,9 +1411,9 @@ def _merge_cves(previous: dict, current: dict) -> dict:
     return merged
 
 
-def _store_certfr(db, bulletins: list, cves: dict, now: datetime) -> None:
+def _store_certfr(db, bulletins: list, cves: dict, now: datetime, ignore_ratio: bool = False) -> None:
     """Bascule la liste et le catalogue dans une seule transaction, après validation."""
-    _require_bulletins(db, bulletins)
+    _require_bulletins(db, bulletins, ignore_ratio=ignore_ratio)
     previous = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
     if not isinstance(previous, dict):
         previous = {}

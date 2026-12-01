@@ -14,9 +14,14 @@ from app.actions.rules import inventory_is_old
 from app.actions.versions import compare_versions, parse_version, windows_update_level
 from app.glpi.service import latest_successful, save_check
 from app.glpi.types import AgentItem, SoftwareItem
-from app.sources.cache import get_cache, payload_of, put_cache
+from app.sources.cache import get_cache, payload_of, put_cache, remember_msrc_build
 from app.sources.parsers import parse_cve_score
-from app.sources.service import _merge_cves, load_fallback_if_needed, replace_security_bulletins
+from app.sources.service import (
+    _merge_cves,
+    force_bulletin_replacement,
+    load_fallback_if_needed,
+    replace_security_bulletins,
+)
 from app.web.queries import _postes_du_bulletin
 from app.timeutils import utcnow
 from tests.test_actions import _kinds, _machine
@@ -400,3 +405,150 @@ def test_origine_du_score_cvss():
     assert both["cvss_origin"] == "ADP-CISA"
     cna = parse_cve_score({"containers": {"cna": {"metrics": [{"cvssV3_1": {"baseScore": 9.1, "baseSeverity": "CRITICAL"}}]}}})
     assert cna["cvss_origin"] == "CNA"
+
+
+def _vieille_kev(**extra) -> dict:
+    row = {
+        "id": "CVE-2023-0001",
+        "products": ["firefox"],
+        "kev": True,
+        "cvss": 9.8,
+        "revised": "2023-02-01",
+        "reference": "CERTFR-2023-AVI-0001",
+        "ranges": [],
+    }
+    row.update(extra)
+    return row
+
+
+def test_vieille_kev_sans_plage_selon_la_version_corrigee(app):
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        put_cache(db, "certfr", "catalog", {"cves": {"CVE-2023-0001": _vieille_kev(fixed_version="150.0")}}, origin="live")
+        save_check(db, [_machine(software=[SoftwareItem("Mozilla Firefox", "Mozilla", "160.0.1")])], "demo")
+        assert "version:firefox" not in _kinds(db, 1)
+
+        put_cache(db, "certfr", "catalog", {"cves": {"CVE-2023-0001": _vieille_kev()}}, origin="live")
+        db.info.pop("certfr_cves", None)
+        save_check(db, [_machine(software=[SoftwareItem("Mozilla Firefox", "Mozilla", "160.0.1")])], "demo")
+        action = _kinds(db, 1)["version:firefox"]
+        assert action.severity == "a_verifier"
+        assert "CVE-2023-0001" in action.cves_json
+    finally:
+        db.close()
+
+
+def test_grace_compare_au_cumul_precedent_et_historique(app):
+    moment = utcnow()
+    recent = (moment - timedelta(days=2)).date().isoformat()
+    builds = [
+        {"version": "26300.1000", "date": "2026-08-01"},
+        {"version": "26300.2000", "date": "2026-09-01"},
+        {"version": "26300.3000", "date": "2026-10-01"},
+        {"version": "26300.9974", "date": recent},
+    ]
+    assert (
+        windows_update_level(
+            "26300.1",
+            {"version": "26300.9974", "release_date": recent, "builds": builds},
+            now=moment,
+            grace_days=14,
+        )
+        == "critique"
+    )
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        for item in builds[:-1]:
+            remember_msrc_build(db, "26H2", item["version"], item["date"])
+        db.commit()
+        put_cache(
+            db,
+            "msrc",
+            "windows-26h2",
+            {"version": "26300.9974", "release_date": recent, "url": "https://msrc.microsoft.com/update-guide"},
+            origin="live",
+        )
+        save_check(db, [_machine(os_build="26300.1")], "demo")
+        assert _kinds(db, 1)["windows_update:windows-26h2"].severity == "critique"
+    finally:
+        db.close()
+
+
+def test_forcer_le_remplacement_ignore_le_ratio_et_journalise(app):
+    from app.models.sources import BulletinForce
+    from app.settings_store import set_setting
+    from sqlalchemy import select
+
+    db = app.state.SessionLocal()
+    try:
+        set_setting(db, "sources_enabled", {"certfr": True, "msrc": False, "winget": False, "github": False})
+        moment = datetime(2026, 11, 1, 8, 30)
+        put_cache(
+            db,
+            "certfr",
+            "catalog",
+            {"cves": {"CVE-2026-1": {"id": "CVE-2026-1", "products": ["firefox"], "cvss": 9.8}}},
+            origin="live",
+            now=moment,
+        )
+        put_cache(
+            db,
+            "certfr",
+            "bulletins",
+            {"items": [{"reference": f"CERTFR-2026-AVI-{index:04d}", "title": "Firefox"} for index in range(100)]},
+            origin="live",
+            now=moment,
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if str(request.url).rstrip("/").endswith("/avis/json"):
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"reference": "CERTFR-2026-AVI-0001", "title": "Vulnérabilité dans Firefox", "last_revision_date": "2026-11-20"},
+                        {"reference": "CERTFR-2026-AVI-0002", "title": "Vulnérabilité dans Chrome", "last_revision_date": "2026-11-20"},
+                    ],
+                )
+            if str(request.url).rstrip("/").endswith("/alerte/json"):
+                return httpx.Response(200, json=[])
+            return httpx.Response(500, text="indisponible")
+
+        before, after = force_bulletin_replacement(
+            db,
+            app.state.settings,
+            "admin",
+            names=["Mozilla Firefox"],
+            http=httpx.Client(transport=httpx.MockTransport(handler)),
+            sleep=lambda _seconds: None,
+            now=datetime(2026, 12, 1, 9, 0),
+        )
+        assert (before, after) == (100, 2)
+        journal = db.scalar(select(BulletinForce))
+        assert journal.account == "admin"
+        assert journal.count_before == 100
+        assert journal.count_after == 2
+        assert journal.forced_at is not None
+    finally:
+        db.close()
+
+
+def test_le_bouton_forcer_est_reserve_a_l_admin(client, app, admin):
+    from tests.conftest import csrf_from, login
+    from app.auth.service import create_user
+
+    db = app.state.SessionLocal()
+    try:
+        create_user(db, "tech-force", "motdepasse-tech", "technicien")
+    finally:
+        db.close()
+    login(client, "admin", "motdepasse-admin")
+    admin_page = client.get("/sources")
+    assert "Forcer le remplacement" in admin_page.text
+    assert "Remplacer les bulletins même si le nouvel index est plus court" in admin_page.text
+    login(client, "tech-force", "motdepasse-tech")
+    hidden = client.get("/sources")
+    assert "Forcer le remplacement" not in hidden.text
+    refused = client.post("/sources/forcer", data={"csrf_token": csrf_from(hidden.text)})
+    assert refused.status_code == 403
