@@ -10,8 +10,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | A — fin de la phase 1 | fait | [#10](https://github.com/mehdidabaj/AUBM-Security/pull/10) | `7c4ef7e` |
 | B — classement et traçabilité | fait | [#11](https://github.com/mehdidabaj/AUBM-Security/pull/11) | `fdb99b6` |
 | C — couverture | fait | [#12](https://github.com/mehdidabaj/AUBM-Security/pull/12) | `bf43221` |
-| D — exploitation et sécurité | fait | pull request de cette branche | squash « Étape D » |
-| E — parc d'exemple et documentation | à faire | — | — |
+| D — exploitation et sécurité | fait | [#13](https://github.com/mehdidabaj/AUBM-Security/pull/13) | `2686aba` |
+| E — parc d'exemple et documentation | fait | pull request de cette branche | squash « Étape E » |
 | F — nettoyage du code | à faire | — | — |
 | G — règles permanentes | à faire | — | — |
 | H — test virtuel | à faire | — | — |
@@ -32,3 +32,5 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - `AUTO_CHECK_TIME` vaut `02:00` GMT. Vide, le minuteur est désactivé. Une vérification déjà en cours n'est pas relancée.
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
+- Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
+- Revue : les requêtes passent par SQLAlchemy, les pages Jinja échappent le texte, les jetons GLPI ne sont envoyés que dans les en-têtes HTTP. Aucun correctif de comportement n'a été nécessaire.

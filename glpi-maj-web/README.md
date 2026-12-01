@@ -1,6 +1,6 @@
 # Suivi des mises à jour du parc GLPI
 
-Application interne qui lit, pour chaque poste GLPI, son nom, son service, son système et ses logiciels, les compare à des sources publiques (winget, GitHub Releases, MSRC et CERT-FR) et présente les actions à mener. Elle tourne sur le serveur Debian qui héberge déjà GLPI, sans Docker.
+Application interne qui lit, pour chaque poste GLPI, son nom, son service, son système et ses logiciels, les compare à des sources publiques (winget, GitHub Releases, MSRC, CERT-FR et, pour Debian, le Security Tracker) et présente les actions à mener. Elle tourne sur le serveur Debian qui héberge déjà GLPI, sans Docker. Le détail des évolutions est dans `CHANGELOG.md`.
 
 L'interface est en français : tableau de bord, postes, sécurité, alertes qui me concernent, sources, paramètres, export Excel et rapport PDF. Les logiciels restent sur la fiche de chaque poste. Le bouton « Lancer une vérification » lit le parc en arrière-plan. La première collecte interroge les ordinateurs, puis seulement les versions qu'ils installent. La suivante ne redemande pas le parc entier : elle lit seulement la date de chaque poste, puis le système et les logiciels des postes nouveaux ou modifiés. Les autres sont repris sans nouvel appel GLPI. Le pourcentage suit le volume annoncé par GLPI. Les pages se mettent à jour quand un poste ou un logiciel apparaît. « Arrêter la vérification » interrompt la lecture. Les dix dernières vérifications sont conservées (réglable dans Paramètres). À 100 %, le tableau de bord se recharge.
 
@@ -152,6 +152,43 @@ Laissez le champ vide pour conserver l'accès anonyme. Redémarrez le service ap
 - **Source injoignable** : la page Sources et la fin de `install.sh` nomment la source. Vérifiez le pare-feu sortant et, s'il y a un proxy, `HTTPS_PROXY`. La dernière réponse connue reste utilisée.
 - **Droits** : le rôle `lecture` consulte, `technicien` lance une vérification et met à jour le suivi, `admin` modifie les paramètres et les comptes. Un compte technique GLPI doit rester en Observer récursif : un profil sans lecture des logiciels produit des postes « sans logiciel ».
 
+## Parc d'exemple
+
+Les vingt postes couvrent les cas suivants. La répartition (critique, important, faible, à vérifier, non évalué, à jour) a pour somme le nombre de postes analysés.
+
+| Poste | Cas | Priorité |
+| --- | --- | --- |
+| PC-COMPTA-01 | Logiciels courants, inventaire ancien | À jour |
+| PC-COMPTA-02 | Windows, un cumul de retard | Important |
+| PC-RH-01 | Windows 11 25H2 plus ancien que l'historique connu | Critique |
+| PC-RH-02 | Windows 10 | Critique |
+| PC-DIR-01 | Windows Server 2012, fin de support | Critique |
+| PC-DIR-02 | Windows Server 2022, un cumul de retard | Important |
+| PC-JUR-01 | Office 2021 | Critique |
+| PC-JUR-02 | Build Windows sans révision | Important |
+| PC-INFO-01 | KEV ancienne dans la plage Chrome | Critique |
+| PC-INFO-02 | Windows, deux cumuls de retard | Critique |
+| PC-INFO-03 | Java 8 public | Critique |
+| PC-MAINT-01 | Advanced IP Scanner | Important |
+| PC-MAINT-02 | Correspondance sous le seuil | À vérifier |
+| PC-LAB-01 | Windows, trois cumuls de retard | Critique |
+| PC-LAB-02 | VLC en retard, sans faille haute | Faible |
+| SRV-FICHIERS | Debian 12, paquet openssl vulnérable | Critique |
+| PC-ACCUEIL-01 | KEV ancienne sans plage ni version corrigée | À vérifier |
+| PC-ACCUEIL-02 | Faux positif sur WinRAR courant | À jour |
+| PC-STOCK-01 | Aucun logiciel remonté | Non évalué |
+| PC-STOCK-02 | Risque accepté sur Brave courant | À jour |
+
+Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian sont enregistrés avec le parc. Ils ne sortent pas du mode démo.
+
+## Limites
+
+- Un poste n'est jamais classé « à jour » par défaut. Sans fait contrôlable, il est « non évalué » ou « à vérifier ».
+- Le Security Tracker Debian ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est traité comme une CVE sans note.
+- Windows Server 2022 « version 23H2 » n'est pas comparé au build LTSC 20348.
+- Une correspondance sous le seuil de `MATCH_THRESHOLD` (85) ne crée une action « à vérifier » que si le logiciel est par ailleurs en retard ou cité par un bulletin.
+- Les heures affichées sont en GMT.
+
 ## Choix techniques
 
 - **HTTP interne.** Les cookies sont `HttpOnly` et `SameSite=Strict`. L'attribut `Secure` est commandé par `SESSION_COOKIE_SECURE` et reste à `0`, parce qu'Apache sert l'application en HTTP sur le port 8090.
@@ -159,8 +196,8 @@ Laissez le champ vide pour conserver l'accès anonyme. Redémarrez le service ap
 - **Premier admin.** `install.sh` lit `ADMIN_USER` et `ADMIN_PASSWORD`. Sans mot de passe, il en génère un et l'affiche une seule fois. `python -m app.cli create-admin` reprend le même rôle.
 - **Configuration.** Un chargeur de la bibliothèque standard lit `config.env`, puis les variables d'environnement l'emportent. `HTTPS_PROXY` est honoré par httpx. Le fichier d'exemple est versionné ; le fichier réel est en `chmod 600` et ignoré par Git.
 - **Base.** SQLite `glpi-maj.db` dans `/var/lib/glpi-maj-web/`, chemin surchargeable pour les tests. L'URL absolue s'écrit `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` (les trois slashs du schéma, plus celui du chemin). Migrations Alembic, une révision par grande étape. Mode WAL activé à chaque connexion.
-- **Vérifications.** La collecte des sources et la lecture du parc se lancent à la main, depuis les pages Sources et Postes. Il n'y a pas de passage nocturne automatique.
-- **Mode démo.** `DEMO_MODE=auto` est actif lorsque `GLPI_APP_TOKEN` et `GLPI_USER_TOKEN` sont vides. Vingt postes et une vérification précédente sont enregistrés, pour que le comparatif ait des données.
+- **Vérifications.** La collecte des sources et la lecture du parc se lancent à la main, depuis les pages Sources et Postes. `AUTO_CHECK_TIME` ajoute un passage quotidien.
+- **Mode démo.** `DEMO_MODE=auto` est actif lorsque `GLPI_APP_TOKEN` et `GLPI_USER_TOKEN` sont vides. Vingt postes, les sources simulées et une vérification précédente sont enregistrés. Le bandeau « DONNÉES D'EXEMPLE » reste affiché tant qu'un jeton GLPI est vide.
 - **Versions.** Comparateur maison par tuples numériques : builds Windows (`26300.9974`), Java (`8u511` et `1.8.0_511`), versions à quatre composants. Les formats non reconnus, dont « voir site », sont ignorés pour l'action de version.
 - **Manifests winget.** Lecture de la clé `PackageVersion` sans PyYAML. Clone superficiel `git clone --depth 1 --filter=blob:none --sparse`, puis sparse-checkout du seul dossier du paquet `manifests/{lettre}/{éditeur}/{paquet}`. Une commande git qui dépasse cinq minutes est abandonnée. Les flux RSS et Atom sont lus avec `xml.etree`, sans `feedparser`.
 - **Sources retenues.** winget, GitHub Releases, MSRC et CERT-FR. Les fins de support (Windows 10 et anciennes versions d'Office) viennent du référentiel local, pas d'endoflife.date. NVD, CISA KEV et les flux d'éditeurs ne sont plus interrogés.

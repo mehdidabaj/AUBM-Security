@@ -41,7 +41,6 @@
       "software": [
         {"name": "Google Chrome", "publisher": "Google", "version": "157.0.8103.50"},
         {"name": "Microsoft Edge", "publisher": "Microsoft", "version": "156.0.4314.58"},
-        {"name": "Mozilla Firefox", "publisher": "Mozilla", "version": "160.0.1"},
         {"name": "Microsoft 365 Apps", "publisher": "Microsoft", "version": "16.0.20527.20196"},
         {"name": "GLPI Agent", "publisher": "Teclib", "version": "1.21"}
       ]
@@ -54,7 +53,7 @@
       "type": "Portable",
       "os_name": "Windows 11",
       "os_version": "26H2",
-      "os_build": "26300.9818",
+      "os_build": "26300.3000",
       "inventory_days": -1,
       "agent_days": -1,
       "agent_version": "1.21",
@@ -103,16 +102,16 @@
       "name": "PC-DIR-01",
       "group": "Direction",
       "location": "Bâtiment A",
-      "type": "Portable",
-      "os_name": "Windows 11",
-      "os_version": "26H2",
-      "os_build": "26300.9974",
+      "type": "Serveur",
+      "os_name": "Windows Server 2012",
+      "os_version": "6.2",
+      "os_build": "9200",
       "inventory_days": -1,
       "agent_days": -1,
       "agent_version": "1.21",
       "agent_id": 105,
       "software": [
-        {"name": "Microsoft Office 2016", "publisher": "Microsoft", "version": "16.0.4266.1001"}
+        {"name": "Microsoft Edge", "publisher": "Microsoft", "version": "156.0.4314.58"}
       ]
     },
     {
@@ -120,16 +119,16 @@
       "name": "PC-DIR-02",
       "group": "Direction",
       "location": "Bâtiment A",
-      "type": "Portable",
-      "os_name": "Windows 11",
-      "os_version": "24H2",
-      "os_build": "26100.1000",
+      "type": "Serveur",
+      "os_name": "Windows Server 2022",
+      "os_version": "21H2",
+      "os_build": "20348.1000",
       "inventory_days": -3,
       "agent_days": -3,
       "agent_version": "1.18",
       "agent_id": 106,
       "software": [
-        {"name": "Microsoft Office 2019", "publisher": "Microsoft", "version": "16.0.10396.20020"}
+        {"name": "Microsoft Edge", "publisher": "Microsoft", "version": "156.0.4314.58"}
       ]
     },
     {
@@ -157,7 +156,7 @@
       "type": "Portable",
       "os_name": "Windows 11",
       "os_version": "26H2",
-      "os_build": "26300.9974",
+      "os_build": "26300",
       "inventory_days": -1,
       "agent_days": -1,
       "agent_version": "1.21",
@@ -191,13 +190,13 @@
       "type": "Bureau",
       "os_name": "Windows 11",
       "os_version": "26H2",
-      "os_build": "26300.9974",
+      "os_build": "26300.2000",
       "inventory_days": -1,
       "agent_days": -1,
       "agent_version": "1.21",
       "agent_id": 110,
       "software": [
-        {"name": "Mozilla Firefox", "publisher": "Mozilla", "version": "115.0"}
+        {"name": "Microsoft Edge", "publisher": "Microsoft", "version": "156.0.4314.58"}
       ]
     },
     {
@@ -249,7 +248,7 @@
       "agent_version": "1.21",
       "agent_id": 113,
       "software": [
-        {"name": "TeamViewer", "publisher": "TeamViewer", "version": "15.50.5"}
+        {"name": "TeamViewer Client", "publisher": "TeamViewer", "version": "15.50.5"}
       ]
     },
     {
@@ -260,7 +259,7 @@
       "type": "Bureau",
       "os_name": "Windows 11",
       "os_version": "26H2",
-      "os_build": "26300.9974",
+      "os_build": "26300.1000",
       "inventory_days": -1,
       "agent_days": -1,
       "agent_version": "1.21",
@@ -301,7 +300,9 @@
       "agent_days": -1,
       "agent_version": "1.21",
       "agent_id": 116,
-      "software": []
+      "software": [
+        {"name": "openssl", "publisher": "Debian", "version": "3.0.11"}
+      ]
     },
     {
       "glpi_id": 17,
@@ -334,7 +335,7 @@
       "agent_version": "1.21",
       "agent_id": 118,
       "software": [
-        {"name": "Mozilla Firefox", "publisher": "Mozilla", "version": "160.0.1"}
+        {"name": "WinRAR", "publisher": "RARLab", "version": "7.23"}
       ]
     },
     {
@@ -366,14 +367,7 @@
       "agent_version": "1.21",
       "agent_id": 120,
       "software": [
-        {"name": "Microsoft Edge", "publisher": "Microsoft", "version": "140.0.0.0"},
-        {"name": "Brave", "publisher": "Brave", "version": "1.70.0"},
-        {"name": "ESET Endpoint Security", "publisher": "ESET", "version": "12.0.1000"},
-        {"name": "ESET Management Agent", "publisher": "ESET", "version": "11.0.100"},
-        {"name": "WinRAR", "publisher": "RARLab", "version": "7.01"},
-        {"name": "Adobe Photoshop 2025", "publisher": "Adobe", "version": "26.0.0"},
-        {"name": "PowerShell 7", "publisher": "Microsoft", "version": "7.4.1"},
-        {"name": "GLPI Agent", "publisher": "Teclib", "version": "1.11"}
+        {"name": "Brave", "publisher": "Brave", "version": "1.99.56"}
       ]
     }
   ]
