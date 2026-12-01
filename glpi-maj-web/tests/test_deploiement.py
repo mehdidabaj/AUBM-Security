@@ -113,6 +113,18 @@ def test_espace_insuffisant_arrete():
     assert "Espace disque insuffisant" in arret.stderr
 
 
+def test_migration_en_echec_revient_en_arriere(tmp_path):
+    retour = tmp_path / "retour.sh"
+    marque = tmp_path / "marque"
+    retour.write_text(f"#!/bin/bash\nprintf 'fait\\n' > '{marque}'\n", encoding="utf-8")
+    echec = _bash(f"migrer_ou_revenir 'false' '{retour}'")
+    assert echec.returncode != 0
+    assert "Migration en échec" in echec.stderr
+    assert marque.read_text(encoding="utf-8").strip() == "fait"
+    reussi = _bash(f"migrer_ou_revenir 'true' '{retour}'")
+    assert reussi.returncode == 0, reussi.stderr
+
+
 def test_memoire_du_deploiement_et_echec_de_sante(tmp_path):
     depot = _depot(tmp_path)
     journal = tmp_path / "etat" / "dernier-deploiement.json"

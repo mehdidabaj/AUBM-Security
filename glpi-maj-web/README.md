@@ -94,7 +94,7 @@ Une commande, sur le serveur, après avoir aligné le clone sur `main` :
 sudo bash /opt/glpi-maj-web/deploy/update.sh
 ```
 
-Elle sauvegarde la base, refuse un dépôt modifié, une sauvegarde illisible, un disque trop plein ou une vérification encore en cours, puis met à jour. La fin affiche `Mise à jour terminée`, la version, les fréquences et l'adresse `http://195.200.200.16:8090/`. `config.env` n'est pas écrasé. `--force-reset` copie les modifications locales avant de les écarter.
+Elle sauvegarde la base, refuse un dépôt modifié, une sauvegarde illisible, un disque trop plein ou une vérification encore en cours, puis met à jour. Si la migration ou le contrôle de santé échoue, la version précédente est restaurée. La fin affiche `Mise à jour terminée`, la version, les fréquences et l'adresse `http://195.200.200.16:8090/`. `config.env` n'est pas écrasé. `--force-reset` copie les modifications locales avant de les écarter.
 
 ## Revenir en arrière
 

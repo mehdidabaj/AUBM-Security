@@ -81,8 +81,11 @@ rsync -a --delete \
     "$application/" /opt/glpi-maj-web/
 /opt/glpi-maj-web/.venv/bin/pip install --disable-pip-version-check -r /opt/glpi-maj-web/requirements.txt
 chown -R glpimaj:glpimaj /opt/glpi-maj-web
-sudo -u glpimaj env GLPI_MAJ_CONFIG="$config" \
-    bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli upgrade'
+migration="sudo -u glpimaj env GLPI_MAJ_CONFIG=$(printf '%q' "$config") bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli upgrade'"
+if ! migrer_ou_revenir "$migration" /opt/glpi-maj-web/deploy/rollback.sh; then
+    echo "Mise à jour annulée : l'application a été ramenée à la version précédente." >&2
+    exit 1
+fi
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web.service /etc/systemd/system/glpi-maj-web.service
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.service /etc/systemd/system/glpi-maj-web-backup.service
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.timer /etc/systemd/system/glpi-maj-web-backup.timer
