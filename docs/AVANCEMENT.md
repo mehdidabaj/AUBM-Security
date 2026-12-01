@@ -24,7 +24,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | F6 — corrections diverses | fait | [#25](https://github.com/mehdidabaj/AUBM-Security/pull/25) | `f253673` |
 | F7 — test virtuel et clôture | fait | [#26](https://github.com/mehdidabaj/AUBM-Security/pull/26) | `1de04ef` |
 | 1 — accès réseau (prompt maître) | fait | [#27](https://github.com/mehdidabaj/AUBM-Security/pull/27) | `0d8c5a6` |
-| 2 — GitHub sans jeton | fait | pull request de cette branche | squash « Étape 2 » |
+| 2 — GitHub sans jeton | fait | [#28](https://github.com/mehdidabaj/AUBM-Security/pull/28) | `776c070` |
+| 3 — contrôle GLPI, courriel, pip-audit | fait | pull request de cette branche | squash « Étape 3 » |
 
 ## Décisions
 
@@ -43,7 +44,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - `HTTPS_ENABLED=oui` sans certificat ou clé lisible laisse le port en HTTP et avertit, pour ne pas couper le service. HSTS (`max-age=31536000`, sans `includeSubDomains`) n'est envoyé que lorsque le certificat est réellement servi. Le cookie `Secure` est posé si HTTPS est actif ou si `SESSION_COOKIE_SECURE=1`.
 - `/docs`, `/redoc` et `/openapi.json` sont toujours fermés : l'application créée est celle de production. `style-src 'unsafe-inline'` reste autorisé pour la barre de progression déjà écrite en attribut `style`.
 - `AUTO_CHECK_HOURS` vaut 1. La vérification horaire relit GLPI en incrémental et recalcule tous les postes avec le cache. Au démarrage, elle ne part que si la dernière réussite est plus ancienne que ce délai (au plus égal : on ne relance pas). `0` ou vide désactive, sans avertissement si la valeur `1` est déjà dans `config.env`.
-- Jetons GLPI absents : `check.sh` dit ATTENTION « parc d'exemple affiché », ce n'est pas un ÉCHEC. Une connexion GLPI refusée alors que les jetons sont remplis sera traitée au déploiement réel ; le contrôle actuel confirme leur présence. Un poste non évalué est une ATTENTION, pas un ÉCHEC.
+- Jetons GLPI absents : `check.sh` dit ATTENTION « parc d'exemple affiché », ce n'est pas un ÉCHEC. Jetons présents : une session est ouverte puis fermée (5 secondes). Un refus est un ÉCHEC. L'envoi d'e-mails désactivé est un OK. `pip-audit` est une information : absent ou vulnérable donne une ATTENTION, jamais un ÉCHEC. Un poste non évalué reste une ATTENTION.
 - Les heures restent libellées « heure GMT ». Aucun texte ne les présente comme l'heure civile d'un fuseau, celui-ci pouvant changer dans l'année. La fiche d'un poste non évalué reprend l'explication déjà calculée et conseille d'activer l'inventaire des logiciels, ou des paquets pour un système Debian ou Linux. Le bandeau « DONNÉES D'EXEMPLE » des exports était déjà lié à l'absence des jetons : le test le verrouille.
 - Une migration qui échoue ne doit pas laisser le nouveau code sur une base à moitié migrée. `update.sh` appelle donc le retour en arrière dès que `alembic upgrade` échoue, avant le redémarrage. Le contrôle de santé en échec continue de faire la même chose.
 - `rollback.sh` sans argument reprend le couple commit + sauvegarde de `dernier-deploiement.json`. Avec un tag, la sauvegarde retenue est la plus récente dont l'horodatage du nom n'est pas postérieur au commit : une base plus récente n'est pas ouverte par un code plus ancien. L'état courant est copié dans `glpi-maj-avant-retour-….db` avant le retour. `config.env` n'est pas modifié.
