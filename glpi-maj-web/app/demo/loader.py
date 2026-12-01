@@ -73,6 +73,8 @@ def _computer(row: dict, moment) -> ComputerItem:
         os_version=normalize_name(row.get("os_version")),
         os_build=normalize_name(row.get("os_build")),
         last_inventory_at=_shift(moment, row.get("inventory_days")),
+        inventory_updated_at=_shift(moment, row.get("inventory_days")),
+        agent_known=True,
         software=[_software(item) for item in row.get("software", [])],
         agent=agent,
     )

@@ -444,10 +444,10 @@ def _security_release(updates: list) -> dict:
     return max(pool, key=lambda item: item.get("CurrentReleaseDate") or "")
 
 
-def _collect_msrc(db, client, products, sleep, now) -> int:
+def _collect_msrc(db, client, products, sleep, now, force: bool = False) -> int:
     if not any(product.triggers_msrc for product in products):
         return 0
-    if _fresh_today(db, "msrc", "catalog", now):
+    if not force and _fresh_today(db, "msrc", "catalog", now):
         return 1
     listing = get_with_retries(
         client,
@@ -585,7 +585,45 @@ def _collect_kev(db, client, products, sleep, now) -> int:
     return len(recent)
 
 
-def _collect_certfr(db, client, products, sleep, now) -> int:
+def replace_security_bulletins(
+    db: Session,
+    settings: Settings,
+    *,
+    names: list[str] | None = None,
+    http: httpx.Client | None = None,
+    sleep=None,
+    now: datetime | None = None,
+) -> None:
+    """À chaque vérification, remplace les bulletins stockés par le plus récent de chaque sujet.
+
+    CERT-FR et le document de sécurité Microsoft sont relus. Un échec conserve le cache
+    précédent et n'empêche pas la lecture du parc. Winget n'est pas recloné ici.
+    """
+    import time
+
+    moment = now or utcnow()
+    sleeper = sleep if sleep is not None else time.sleep
+    products = match_products(names if names is not None else names_from_inventory(db))
+    enabled = enabled_sources(db)
+    own = http is None
+    client = http or make_client()
+    try:
+        if "certfr" in enabled:
+            try:
+                _collect_certfr(db, client, products, sleeper, moment, force=True)
+            except Exception:
+                logger.exception("Le remplacement des bulletins CERT-FR a échoué")
+        if "msrc" in enabled:
+            try:
+                _collect_msrc(db, client, products, sleeper, moment, force=True)
+            except Exception:
+                logger.exception("Le remplacement du bulletin Microsoft a échoué")
+    finally:
+        if own:
+            client.close()
+
+
+def _collect_certfr(db, client, products, sleep, now, force: bool = False) -> int:
     listed = get_cache(db, "certfr", "bulletins")
     listed_items = payload_of(listed).get("items") or []
     catalog = get_cache(db, "certfr", "catalog")
@@ -602,13 +640,13 @@ def _collect_certfr(db, client, products, sleep, now) -> int:
         and catalog.checked_at.date() == now.date()
         and not catalog.last_error
     )
-    if lists_ready and catalog_ready:
+    if not force and lists_ready and catalog_ready:
         _refresh_security_watches(db, client, sleep)
         return len(listed_items)
     _dire(db, "Téléchargement des avis CERT-FR")
     avis = _certfr_index(client, CERTFR_AVIS_URL, sleep)
     alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep)
-    bulletins = _recent_bulletins(avis, alertes, products, now)
+    bulletins = _latest_bulletins(avis, alertes, products, now)
     put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now)
     _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes)
     _dire(db, f"Avis CERT-FR enregistrés ({len(bulletins)}). Lecture des fiches.")
@@ -635,13 +673,17 @@ def _collect_certfr(db, client, products, sleep, now) -> int:
             continue
         parsed["revised"] = str(item.get("last_revision_date") or "")
         owned = [slug for slug in _certfr_slugs(parsed, products) if chosen.get(slug) == reference]
-        cve = _newest_cve(parsed["cves"])
-        if not owned or cve is None:
+        listed = [item for item in parsed["cves"] if item.get("id")]
+        if not owned or not listed:
             continue
-        score = _cve_score(client, cve["id"], sleep)
-        parsed["cvss"] = score.get("cvss")
-        parsed["severite"] = severity_name(parsed["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or "")
-        _remember_certfr(cves, parsed, cve["id"], owned)
+        for cve in listed:
+            score = _cve_score(client, cve["id"], sleep)
+            noted = dict(parsed)
+            noted["cvss"] = score.get("cvss")
+            noted["severite"] = severity_name(
+                noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
+            )
+            _remember_certfr(cves, noted, cve["id"], owned)
     put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
     return len(bulletins)
 
@@ -728,37 +770,37 @@ def _dire(db, texte: str) -> None:
     db.commit()
 
 
-def _recent_bulletins(avis: list, alertes: list, products: list[Product], now: datetime) -> list[dict]:
-    """Avis et alertes des derniers mois, même sans logiciel du parc."""
-    horizon = (now - timedelta(days=VULN_RECENT_DAYS)).date()
+def _latest_bulletins(avis: list, alertes: list, products: list[Product], now: datetime) -> list[dict]:
+    """Un seul bulletin par sujet : le plus récent. Une alerte l'emporte à date égale."""
+    from app.security_topics import watch_subjects
+
     matcher = _SlugMatcher(products)
-    rows: list[dict] = []
-    seen: set[str] = set()
-    for kind, items in (("alerte", alertes), ("avis", avis)):
-        for row in items:
-            if not isinstance(row, dict):
-                continue
-            revised = _certfr_date(row.get("last_revision_date"))
-            reference = str(row.get("reference") or "").strip()
-            if revised is None or revised.date() < horizon or not reference or reference in seen:
-                continue
-            if "/" in reference or ".." in reference:
-                continue
-            seen.add(reference)
-            title = str(row.get("title") or "").strip()
-            rows.append(
-                {
-                    "reference": reference,
-                    "title": title,
-                    "kind": kind,
-                    "alert": kind == "alerte",
-                    "revised": revised.date().isoformat(),
-                    "url": f"{CERTFR_SITE}/{kind}/{reference}/",
-                    "products": sorted(matcher.slugs(title, families=False)),
-                }
-            )
+    oldest = now.year - 1
+    indexed: list[dict] = []
+    for row in _index_bulletins(avis, alertes):
+        year, _number = _reference_parts(row["reference"])
+        if year and year < oldest:
+            continue
+        title = row["title"]
+        indexed.append({**row, "products": sorted(matcher.slugs(title, families=False))})
+    best: dict[str, dict] = {}
+    for row in indexed:
+        subjects = watch_subjects(row["title"])
+        keys = [key for key, _label, _kind in subjects] or [f"ref:{row['reference']}"]
+        for key in keys:
+            current = best.get(key)
+            if current is None or _bulletin_is_newer(row, current):
+                best[key] = row
+    unique = {row["reference"]: row for row in best.values()}
+    rows = list(unique.values())
     rows.sort(key=lambda item: (item["revised"], item["alert"]), reverse=True)
     return rows
+
+
+def _bulletin_is_newer(candidate: dict, current: dict) -> bool:
+    if candidate["revised"] != current["revised"]:
+        return candidate["revised"] > current["revised"]
+    return bool(candidate["alert"]) and not current["alert"]
 
 
 def _cve_score(client, cve_id: str, sleep) -> dict:

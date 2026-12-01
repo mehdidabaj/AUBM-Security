@@ -30,5 +30,7 @@ class ComputerItem:
     os_version: str
     os_build: str
     last_inventory_at: datetime | None
+    inventory_updated_at: datetime | None = None
     software: list[SoftwareItem] = field(default_factory=list)
     agent: AgentItem | None = None
+    agent_known: bool = False

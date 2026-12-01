@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session, aliased, selectinload
 from app.actions.engine import done_action_keys, priority_of
 from app.actions.rules import SEVERITY_RANK
 from app.config import Settings
-from app.glpi.client import GlpiClient, _software_item, assemble
+from app.glpi.client import GlpiClient, _agent_of, _software_item, assemble
 from app.glpi.errors import GlpiError
-from app.glpi.normalize import extract_build, label, linked_id, normalize_name
+from app.glpi.normalize import extract_build, label, linked_id, normalize_name, parse_glpi_datetime
 from app.glpi.types import ComputerItem
 from app.models.actions import ComputedAction
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
@@ -216,6 +216,7 @@ def save_check(
                 os_version=computer.os_version,
                 os_build=computer.os_build,
                 last_inventory_at=computer.last_inventory_at,
+                inventory_updated_at=computer.inventory_updated_at,
             )
             db.add(record)
             db.flush()
@@ -341,6 +342,11 @@ def _memoriser_postes(db: Session, run: CheckRun, items: list[ComputerItem], *, 
         row.os_version = item.os_version
         row.os_build = item.os_build
         row.last_inventory_at = item.last_inventory_at
+        row.inventory_updated_at = item.inventory_updated_at
+        if item.agent_known and not details:
+            if row.id is None:
+                db.flush()
+            _ecrire_agent(db, row, item.agent)
         if details:
             db.flush()
             _remplacer_details(db, row, item)
@@ -348,6 +354,29 @@ def _memoriser_postes(db: Session, run: CheckRun, items: list[ComputerItem], *, 
     run.computer_count = int(
         db.scalar(select(func.count()).select_from(ComputerRecord).where(ComputerRecord.check_run_id == run.id)) or 0
     )
+
+
+def _ecrire_agent(db: Session, row: ComputerRecord, agent) -> None:
+    existing = row.agent
+    if agent is None:
+        if existing is not None:
+            db.delete(existing)
+        return
+    if existing is None:
+        db.add(
+            AgentRecord(
+                computer_id=row.id,
+                glpi_id=agent.glpi_id,
+                last_contact=agent.last_contact,
+                version=agent.version,
+                itemtype=agent.itemtype,
+            )
+        )
+        return
+    existing.glpi_id = agent.glpi_id
+    existing.last_contact = agent.last_contact
+    existing.version = agent.version
+    existing.itemtype = agent.itemtype
 
 
 def _remplacer_details(db: Session, row: ComputerRecord, item: ComputerItem) -> None:
@@ -466,6 +495,7 @@ def _copier_inchanges(db: Session, run: CheckRun, previous: CheckRun | None, row
         )
         _copier_lot(db, run, previous.id, [glpi_id for glpi_id in part if glpi_id not in present])
         _completer_existants(db, run, previous.id, [glpi_id for glpi_id in part if glpi_id in present])
+    _rafraichir_contacts(db, run, rows)
     run.computer_count = int(
         db.scalar(select(func.count()).select_from(ComputerRecord).where(ComputerRecord.check_run_id == run.id)) or 0
     )
@@ -501,6 +531,7 @@ def _completer_existants(db: Session, run: CheckRun, previous_id: int, glpi_ids:
         target.os_version = source.os_version
         target.os_build = source.os_build
         target.last_inventory_at = source.last_inventory_at
+        target.inventory_updated_at = source.inventory_updated_at
         target.location = ""
         target.computer_type = ""
     db.flush()
@@ -509,6 +540,7 @@ def _completer_existants(db: Session, run: CheckRun, previous_id: int, glpi_ids:
         db.execute(delete(SoftwareInstall).where(SoftwareInstall.computer_id.in_(target_ids)))
         db.execute(delete(AgentRecord).where(AgentRecord.computer_id.in_(target_ids)))
     _copier_logiciels(db, run.id, previous_id, glpi_ids)
+    _copier_agents(db, run.id, previous_id, glpi_ids)
 
 
 def _copier_lot(db: Session, run: CheckRun, previous_id: int, glpi_ids: list[int]) -> None:
@@ -528,6 +560,7 @@ def _copier_lot(db: Session, run: CheckRun, previous_id: int, glpi_ids: list[int
                 "os_version",
                 "os_build",
                 "last_inventory_at",
+                "inventory_updated_at",
             ],
             select(
                 literal(run.id),
@@ -540,11 +573,13 @@ def _copier_lot(db: Session, run: CheckRun, previous_id: int, glpi_ids: list[int
                 source.os_version,
                 source.os_build,
                 source.last_inventory_at,
+                source.inventory_updated_at,
             ).where(source.check_run_id == previous_id, source.glpi_id.in_(glpi_ids)),
         )
     )
     db.flush()
     _copier_logiciels(db, run.id, previous_id, glpi_ids)
+    _copier_agents(db, run.id, previous_id, glpi_ids)
 
 
 def _copier_logiciels(db: Session, run_id: int, previous_id: int, glpi_ids: list[int]) -> None:
@@ -563,6 +598,63 @@ def _copier_logiciels(db: Session, run_id: int, previous_id: int, glpi_ids: list
             .where(origin.check_run_id == previous_id, origin.glpi_id.in_(glpi_ids)),
         )
     )
+    db.flush()
+
+
+def _copier_agents(db: Session, run_id: int, previous_id: int, glpi_ids: list[int]) -> None:
+    if not glpi_ids:
+        return
+    copied = aliased(ComputerRecord)
+    origin = aliased(ComputerRecord)
+    agent = aliased(AgentRecord)
+    db.execute(
+        insert(AgentRecord).from_select(
+            ["computer_id", "glpi_id", "last_contact", "version", "itemtype"],
+            select(copied.id, agent.glpi_id, agent.last_contact, agent.version, agent.itemtype)
+            .select_from(agent)
+            .join(origin, agent.computer_id == origin.id)
+            .join(copied, (copied.glpi_id == origin.glpi_id) & (copied.check_run_id == run_id))
+            .where(origin.check_run_id == previous_id, origin.glpi_id.in_(glpi_ids)),
+        )
+    )
+    db.flush()
+
+
+def _rafraichir_contacts(db: Session, run: CheckRun, rows: list) -> None:
+    """Reporte le contact agent et la date d'inventaire lus, même sur un poste repris."""
+    stamped: list[tuple[int, dict]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if not row.get("_agents_lus") and not row.get("last_inventory_update"):
+            continue
+        try:
+            stamped.append((int(row["id"]), row))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not stamped:
+        return
+    db.expire_all()
+    records = {
+        record.glpi_id: record
+        for record in db.scalars(
+            select(ComputerRecord)
+            .where(
+                ComputerRecord.check_run_id == run.id,
+                ComputerRecord.glpi_id.in_([glpi_id for glpi_id, _row in stamped]),
+            )
+            .options(selectinload(ComputerRecord.agent))
+        )
+    }
+    for glpi_id, row in stamped:
+        record = records.get(glpi_id)
+        if record is None:
+            continue
+        updated = parse_glpi_datetime(row.get("last_inventory_update"))
+        if updated is not None:
+            record.inventory_updated_at = updated
+        if row.get("_agents_lus"):
+            _ecrire_agent(db, record, _agent_of(row))
     db.flush()
 
 
@@ -685,6 +777,20 @@ def _cloturer_annulation(db: Session, run_id: int) -> CheckRun | None:
     return current
 
 
+def _noms_du_parc(db: Session, run: CheckRun) -> list[str]:
+    """Noms du système et des logiciels du parc qui vient d'être lu."""
+    names: list[str] = []
+    records = db.scalars(
+        select(ComputerRecord)
+        .where(ComputerRecord.check_run_id == run.id)
+        .options(selectinload(ComputerRecord.software))
+    )
+    for computer in records:
+        names.append(f"{computer.os_name} {computer.os_version}".strip())
+        names.extend(item.name for item in computer.software)
+    return names
+
+
 def run_verification(
     db: Session,
     settings: Settings,
@@ -750,6 +856,14 @@ def run_verification(
                 client.collect(on_progress=on_progress, known=known or None)
         if _annulation_demandee(db, run.id):
             raise VerificationCancelled()
+        if not settings.demo_active and http is None:
+            _publish(db, run, 96, "Remplacement des bulletins de sécurité par les plus récents.")
+            try:
+                from app.sources.service import replace_security_bulletins
+
+                replace_security_bulletins(db, settings, names=_noms_du_parc(db, run))
+            except Exception:
+                logger.exception("Le remplacement des bulletins a échoué")
     except VerificationCancelled:
         return _cloturer_annulation(db, run.id) or run
     except GlpiError as exc:
@@ -906,7 +1020,7 @@ def _postes_deja_lus(db: Session, run: CheckRun, settings: Settings | None) -> t
             .where(ComputerRecord.check_run_id == run.id)
             .order_by(ComputerRecord.id.desc())
             .limit(80)
-            .options(selectinload(ComputerRecord.software))
+            .options(selectinload(ComputerRecord.software), selectinload(ComputerRecord.agent))
         )
     )
     done = done_action_keys(db)
@@ -940,6 +1054,8 @@ def _postes_deja_lus(db: Session, run: CheckRun, settings: Settings | None) -> t
                 "detail": detail,
                 "lien": glpi_computer_url(settings, record.glpi_id) if settings is not None else "",
                 "modification": format_gmt(record.last_inventory_at),
+                "inventaire": format_gmt(record.inventory_updated_at),
+                "agent": format_gmt(record.agent.last_contact) if record.agent else "—",
             }
         )
     return postes, total
