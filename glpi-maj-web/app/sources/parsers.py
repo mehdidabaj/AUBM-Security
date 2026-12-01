@@ -184,19 +184,20 @@ _SEVERITY_FROM_CVSS = {"CRITICAL": "critique", "HIGH": "important", "MEDIUM": "m
 
 
 def parse_cve_score(payload: dict) -> dict:
-    """Note CVSS la plus haute d'une fiche CVE 5."""
+    """Note CVSS la plus haute d'une fiche CVE 5, avec le conteneur qui l'a fournie."""
     containers = payload.get("containers") if isinstance(payload, dict) else None
-    blocks: list[dict] = []
+    blocks: list[tuple[str, dict]] = []
     if isinstance(containers, dict):
         cna = containers.get("cna")
         if isinstance(cna, dict):
-            blocks.append(cna)
+            blocks.append(("CNA", cna))
         for item in containers.get("adp") or []:
             if isinstance(item, dict):
-                blocks.append(item)
+                blocks.append(("ADP-CISA", item))
     best: float | None = None
     label = ""
-    for block in blocks:
+    origin = ""
+    for source, block in blocks:
         for metric in block.get("metrics") or []:
             if not isinstance(metric, dict):
                 continue
@@ -206,7 +207,8 @@ def parse_cve_score(payload: dict) -> dict:
                 if isinstance(score, (int, float)) and (best is None or float(score) > best):
                     best = float(score)
                     label = str(data.get("baseSeverity") or "")
-    return {"cvss": best, "cvss_label": label}
+                    origin = source
+    return {"cvss": best, "cvss_label": label, "cvss_origin": origin}
 
 
 def severity_name(cvss: object, *, alert: bool = False, cvss_label: str = "") -> str:

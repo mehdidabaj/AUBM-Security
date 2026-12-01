@@ -102,7 +102,7 @@ def test_le_suivi_ne_garde_que_le_dernier_bulletin(app):
     try:
         db.add(
             SecurityWatch(
-                subject_key="sujet:zoom",
+                subject_key="logiciel:zoom",
                 label="Zoom",
                 kind="logiciel",
                 created_by="admin",

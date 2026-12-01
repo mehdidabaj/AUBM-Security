@@ -17,6 +17,10 @@ class SoftwareMapping(Base):
     glpi_name: Mapped[str] = mapped_column(String(255), nullable=False)
     product_slug: Mapped[str] = mapped_column(String(80), nullable=False)
     manual: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    method: Mapped[str] = mapped_column(String(40), nullable=False, default="alias")
+    review_status: Mapped[str] = mapped_column(String(20), nullable=False, default="valide")
+    original_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
 
 
 class ComputedAction(Base):
@@ -35,6 +39,7 @@ class ComputedAction(Base):
     target_version: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     cves_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     source_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    explanation: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 class ActionFollowUp(Base):
@@ -46,4 +51,21 @@ class ActionFollowUp(Base):
     technician: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     followed_on: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class AlertDisposition(Base):
+    """Décision sur une faille précise : logiciel, version installée et CVE."""
+
+    __tablename__ = "alert_dispositions"
+    __table_args__ = (UniqueConstraint("fingerprint", name="uq_alert_disposition"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(220), nullable=False)
+    product_slug: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    installed_version: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    cve_id: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="nouveau")
+    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    technician: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)

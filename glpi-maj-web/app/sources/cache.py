@@ -8,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.actions.versions import compare_versions, powershell_channel_target
-from app.models.sources import SourceCache
+from app.models.sources import BulletinForce, MsrcBuild, SourceCache
 from app.sources.catalog import PRODUCTS, SOURCE_LABELS
-from app.timeutils import utcnow
+from app.timeutils import format_gmt, utcnow
 
 STALE_DAYS = 3
 
@@ -35,6 +35,7 @@ def put_cache(
     origin: str = "live",
     now: datetime | None = None,
     checked: bool = True,
+    commit: bool = True,
 ) -> SourceCache:
     moment = now or utcnow()
     row = get_cache(db, source, cache_key)
@@ -50,7 +51,8 @@ def put_cache(
         row.checked_at = moment
     db.info.pop("source_payloads", None)
     db.info.pop("certfr_cves", None)
-    db.commit()
+    if commit:
+        db.commit()
     return row
 
 
@@ -80,15 +82,68 @@ def remember_version(
     url: str | None = None,
     mode: str = "ge",
     now: datetime | None = None,
+    extra: dict | None = None,
 ) -> None:
+    payload = {"version": version, "url": url, "mode": mode}
+    if extra:
+        payload.update(extra)
     put_cache(
         db,
         source,
         cache_key,
-        {"version": version, "url": url, "mode": mode},
+        payload,
         origin="live",
         now=now,
     )
+
+
+def remember_msrc_build(db: Session, branch: str, version: str, release_date: str = "", now: datetime | None = None) -> None:
+    """Ajoute un cumul s'il n'est pas déjà connu. Ne remplace pas les builds plus anciens."""
+    if not branch or not version:
+        return
+    row = db.scalar(select(MsrcBuild).where(MsrcBuild.branch == branch, MsrcBuild.version == version))
+    if row is None:
+        db.add(
+            MsrcBuild(
+                branch=branch,
+                version=version,
+                release_date=release_date or "",
+                recorded_at=now or utcnow(),
+            )
+        )
+        return
+    if release_date and not row.release_date:
+        row.release_date = release_date
+
+
+def msrc_build_history(db: Session, branch: str) -> list[dict]:
+    rows = db.scalars(select(MsrcBuild).where(MsrcBuild.branch == branch).order_by(MsrcBuild.id))
+    return [{"version": row.version, "date": row.release_date} for row in rows]
+
+
+def record_forced_replacement(
+    db: Session,
+    *,
+    source: str,
+    account: str,
+    count_before: int,
+    count_after: int,
+    now: datetime | None = None,
+) -> BulletinForce:
+    row = BulletinForce(
+        source=source,
+        account=account,
+        forced_at=now or utcnow(),
+        count_before=count_before,
+        count_after=count_after,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+def forced_replacements(db: Session, limit: int = 20) -> list[BulletinForce]:
+    return list(db.scalars(select(BulletinForce).order_by(BulletinForce.id.desc()).limit(limit)))
 
 
 def _source_payloads(db: Session) -> dict[tuple[str, str], dict]:
@@ -166,10 +221,40 @@ def source_overview(db: Session, now: datetime | None = None) -> list[dict[str, 
                 "source": key,
                 "libelle": label,
                 "etat": state,
-                "derniere_donnee": latest.isoformat(sep=" ") if latest else None,
+                "derniere_donnee": format_gmt(latest) if latest else None,
+                "fraicheur": latest,
                 "erreur": error,
                 "elements": run.items_count if run is not None else 0,
                 "journal": run.message if run is not None else "",
+            }
+        )
+    return rows
+
+
+FRESHNESS = (
+    ("certfr", "catalog", "CERT-FR"),
+    ("msrc", "catalog", "Microsoft"),
+    ("winget", "", "Winget"),
+    ("mitre", "cvss", "MITRE"),
+)
+
+
+def source_freshness(db: Session) -> list[dict[str, str]]:
+    """Date GMT de la dernière donnée utile, et le motif si elle a été conservée."""
+    rows = []
+    for source, cache_key, label in FRESHNESS:
+        query = select(SourceCache).where(SourceCache.source == source)
+        if cache_key:
+            query = query.where(SourceCache.cache_key == cache_key)
+        caches = list(db.scalars(query))
+        latest = max((item.checked_at for item in caches if item.checked_at), default=None)
+        error = next((item.last_error for item in caches if item.last_error), None)
+        rows.append(
+            {
+                "source": source,
+                "libelle": label,
+                "fraicheur": format_gmt(latest),
+                "erreur": error or "",
             }
         )
     return rows

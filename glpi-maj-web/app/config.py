@@ -53,6 +53,15 @@ class Settings:
     session_hours: int
     admin_user: str
     admin_password: str
+    winget_max_age_hours: int
+    match_threshold: int
+    unknown_cve_severity: str
+    inventory_stale_days: int
+    epss_important: float
+    bulletin_min_count: int
+    bulletin_min_ratio: float
+    cve_max_age_days: int
+    windows_patch_grace_days: int
 
     @property
     def demo_active(self) -> bool:
@@ -93,4 +102,49 @@ def load_settings(env_file: str | None = None) -> Settings:
         session_hours=int(get("SESSION_HOURS", "8") or "8"),
         admin_user=get("ADMIN_USER", "admin"),
         admin_password=get("ADMIN_PASSWORD", ""),
+        winget_max_age_hours=_positive(get("WINGET_MAX_AGE_HOURS", "24"), 24),
+        match_threshold=min(100, _positive(get("MATCH_THRESHOLD", "85"), 85)),
+        unknown_cve_severity=_severity(get("UNKNOWN_CVE_SEVERITY", "important")),
+        inventory_stale_days=_positive(get("INVENTORY_STALE_DAYS", "15"), 15),
+        epss_important=_ratio(get("EPSS_IMPORTANT", "0.1")),
+        bulletin_min_count=_positive(get("BULLETIN_MIN_COUNT", "1"), 1),
+        bulletin_min_ratio=_ratio(get("BULLETIN_MIN_RATIO", "0.8"), 0.8),
+        cve_max_age_days=_non_negative(get("CVE_MAX_AGE_DAYS", "365"), 365),
+        windows_patch_grace_days=_non_negative(get("WINDOWS_PATCH_GRACE_DAYS", "14"), 14),
     )
+
+
+def _positive(value: str, default: int) -> int:
+    try:
+        parsed = int(str(value).strip())
+    except ValueError:
+        return default
+    return parsed if parsed > 0 else default
+
+
+def _non_negative(value: str, default: int) -> int:
+    """0 est une valeur valide : pas de limite d'âge, ou pas de délai de grâce."""
+    try:
+        parsed = int(str(value).strip())
+    except ValueError:
+        return default
+    return parsed if parsed >= 0 else default
+
+
+def _ratio(value: str, default: float = 0.1) -> float:
+    try:
+        parsed = float(str(value).strip().replace(",", "."))
+    except ValueError:
+        return default
+    if parsed < 0:
+        return 0.0
+    if parsed > 1:
+        return 1.0
+    return parsed
+
+
+def _severity(value: str) -> str:
+    text = (value or "").strip().lower()
+    if text in {"important", "critique"}:
+        return text
+    return "important"

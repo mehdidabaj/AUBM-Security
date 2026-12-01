@@ -4,14 +4,17 @@ from sqlalchemy.orm import Session
 
 from app.actions.engine import is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
-from app.actions.rules import include_low
+from app.actions.rules import include_low, inventory_is_old
 from app.actions.versions import highest_version, parse_version
 from app.config import Settings
 from app.glpi.service import glpi_computer_url, latest_successful
 from app.sources.catalog import PRODUCTS
 from app.timeutils import format_gmt, utcnow
 from app.web.queries import SEVERITY_LABELS, _computers, actions_by_computer, dashboard, software_rows
-from app.sources.cache import source_overview
+from app.sources.cache import source_freshness, source_overview
+
+
+_PRIORITE = {"critique": 0, "important": 1, "faible": 2}
 
 
 def now_gmt() -> str:
@@ -33,17 +36,22 @@ def build_model(db: Session, settings: Settings) -> dict:
             cellules = _cells(db, computer, actions, produits)
             autres = [item.title for item in actions if item.severity == "autre"]
             priority = priority_of(actions)
+            contact = computer.agent.last_contact if computer.agent is not None else None
             postes.append(
                 {
                     "nom": computer.name,
                     "service": computer.group_name or "—",
                     "inventaire": format_gmt(computer.last_inventory_at),
+                    "inventaire_maj": format_gmt(computer.inventory_updated_at),
+                    "agent": format_gmt(contact),
                     "a_jour": "Oui" if is_up_to_date(actions, count_low) else "Non",
                     "priorite": priority,
                     "priorite_libelle": SEVERITY_LABELS.get(priority, priority),
                     "nombre": len([item for item in actions if item.severity != "autre"]),
                     "autres": " ; ".join(autres),
                     "lien": glpi_computer_url(settings, computer.glpi_id),
+                    "inventaire_ancien": "Oui" if inventory_is_old(computer) else "Non",
+                    "raison": " ".join(item.explanation for item in actions if item.explanation),
                     "cellules": cellules,
                     "actions": [
                         {
@@ -57,9 +65,15 @@ def build_model(db: Session, settings: Settings) -> dict:
                     ],
                 }
             )
+        postes = [item for item in postes if item["priorite"] in {"critique", "important", "faible"}]
+        postes.sort(key=lambda item: (item["service"].casefold(), _PRIORITE.get(item["priorite"], 9), item["nom"].casefold()))
         critiques = [item["nom"] for item in postes if item["priorite"] == "critique"]
         if critiques:
             vigilance.append("Postes critiques : " + ", ".join(critiques))
+    fraicheur = source_freshness(db)
+    for source in fraicheur:
+        if source["erreur"]:
+            vigilance.append(f"{source['libelle']} : {source['erreur']}")
     for source in source_overview(db):
         if source["etat"] != "ok":
             vigilance.append(f"{source['libelle']} : {source['etat']}")
@@ -77,6 +91,7 @@ def build_model(db: Session, settings: Settings) -> dict:
         },
         "logiciels": software_rows(db),
         "vigilance": vigilance,
+        "fraicheur": fraicheur,
         "postes": postes,
         "produits": [{"slug": slug, "label": produits[slug]} for slug in ordre],
     }

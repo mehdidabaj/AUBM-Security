@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.actions.engine import done_action_keys, follow_up_for, is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
-from app.actions.rules import include_low, stale_days
+from app.actions.ranges import version_in_ranges
+from app.actions.rules import include_low, inventory_is_old, stale_days
 from app.actions.versions import is_outdated, parse_version
 from app.glpi.service import glpi_computer_url, latest_successful, visible_run
 from app.models.actions import ComputedAction
@@ -19,7 +20,7 @@ from app.models.inventory import CheckRun, ComputerRecord
 from app.models.sources import SourceRun
 from app.security_topics import KIND_LABELS, bulletin_kind
 from app.watches import follows, watched_keys
-from app.sources.cache import get_cache, payload_of, source_overview, version_target
+from app.sources.cache import get_cache, payload_of, source_freshness, source_overview, version_target
 from app.sources.catalog import PRODUCTS, match_key
 from app.sources.service import VULN_RECENT_DAYS
 from app.config import Settings
@@ -29,9 +30,12 @@ SEVERITY_LABELS = {
     "critique": "Critique",
     "important": "Important",
     "faible": "Faible",
+    "moyenne": "Moyenne",
     "a_jour": "À jour",
     "autre": "Autre",
     "lecture": "Lecture",
+    "a_verifier": "À vérifier",
+    "inconnue": "Gravité inconnue",
 }
 STATUS_LABELS = {"a_faire": "À faire", "en_cours": "En cours", "fait": "Fait"}
 
@@ -108,6 +112,10 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
                 "logiciels": names,
                 "lien": glpi_computer_url(settings, computer.glpi_id),
                 "modification": computer.last_inventory_at,
+                "inventaire": computer.inventory_updated_at,
+                "agent": computer.agent.last_contact if computer.agent is not None else None,
+                "inventaire_ancien": inventory_is_old(computer),
+                "raison": " ".join(item.explanation for item in actions if item.explanation)[:500],
             }
         )
     sort = params.get("tri") or "nom"
@@ -117,8 +125,8 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         if sort == "priorite":
             order = {"critique": 0, "important": 1, "faible": 2, "lecture": 3, "a_jour": 4}
             return order.get(row["priorite"], 9)
-        if sort == "modification":
-            return row["modification"] or datetime.min
+        if sort in {"modification", "inventaire", "agent"}:
+            return row.get(sort) or datetime.min
         value = row.get(sort, row["nom"])
         if isinstance(value, str):
             return value.lower()
@@ -190,6 +198,8 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "silencieux": silent,
         "resume": summary,
         "sources": source_overview(db),
+        "fraicheur": source_freshness(db),
+        "inventaires_anciens": sum(1 for computer in run.computers if inventory_is_old(computer) and is_up_to_date(grouped.get(computer.glpi_id, []), count_low)),
         "par_logiciel": per_product.most_common(12),
         "evolution": evolution,
     }
@@ -226,6 +236,7 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
         "hors_ligne": hors_ligne,
         "priorite": "lecture" if en_cours else priority_of(actions),
         "a_jour": False if en_cours else is_up_to_date(actions, include_low(db)),
+        "inventaire_ancien": inventory_is_old(computer),
         "en_cours": run.status == "running",
         "lien": glpi_computer_url(settings, glpi_id),
         "historique": list(
@@ -310,6 +321,9 @@ def security_bulletins(db: Session, *, mode: str = "") -> dict:
         raw = payload_of(get_cache(db, "certfr", "catalog")).get("bulletins") or []
     installed = _installed_slugs(db)
     followed = watched_keys(db)
+    flaws_by_ref = _flaws_by_reference(db)
+    installs = _parc_installs(db)
+    cves_by_ref = _cve_rows_by_reference(db)
     alertes: list[dict] = []
     avis: list[dict] = []
     lus = 0
@@ -333,6 +347,8 @@ def security_bulletins(db: Session, *, mode: str = "") -> dict:
             "closed": False,
             "alert": bool(row.get("alert")),
             "sujet": "",
+            "failles": flaws_by_ref.get(str(row.get("reference") or ""), []),
+            "postes": _postes_du_bulletin(title, str(row.get("reference") or ""), installs, cves_by_ref),
         }
         if mode == "parc" and not item["lie"]:
             continue
@@ -373,7 +389,9 @@ def concerned_alerts(db: Session) -> dict:
         sync_from_cache(db)
         watches = list(db.scalars(select(SecurityWatch).order_by(SecurityWatch.label)))
     installed = _installed_slugs(db)
-    lignes = [_watch_row(watch, installed) for watch in watches]
+    installs = _parc_installs(db)
+    cves_by_ref = _cve_rows_by_reference(db)
+    lignes = [_watch_row(watch, installed, installs, cves_by_ref) for watch in watches]
     lignes.sort(key=lambda item: item["revised"], reverse=True)
     lignes.sort(key=lambda item: not item["alert"])
     run = db.scalar(select(SourceRun).where(SourceRun.source == "toutes").order_by(SourceRun.id.desc()))
@@ -395,7 +413,7 @@ def _followed_bulletins(db: Session) -> dict:
     }
 
 
-def _watch_row(watch: SecurityWatch, installed: set[str]) -> dict:
+def _watch_row(watch: SecurityWatch, installed: set[str], installs: dict[str, list[dict]], cves_by_ref: dict[str, list[dict]]) -> dict:
     title = watch.current_title or watch.label
     logiciels = [PRODUCTS[slug].label for slug in _cited_on_park(title, installed)]
     return {
@@ -412,7 +430,35 @@ def _watch_row(watch: SecurityWatch, installed: set[str]) -> dict:
         "lie": bool(logiciels),
         "logiciels": logiciels,
         "suivi": True,
+        "postes": _postes_du_bulletin(title, watch.current_reference or "", installs, cves_by_ref),
     }
+
+
+def _flaws_by_reference(db: Session) -> dict[str, list[dict]]:
+    """Toutes les failles CVE rattachées à chaque bulletin du dernier avis utile."""
+    catalog = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(catalog, dict):
+        return {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for cve_id, row in catalog.items():
+        if not isinstance(row, dict):
+            continue
+        reference = str(row.get("reference") or "")
+        if not reference:
+            continue
+        cvss = row.get("cvss")
+        grouped[reference].append(
+            {
+                "id": str(cve_id),
+                "cvss": cvss if isinstance(cvss, (int, float)) else None,
+                "severite": row.get("severite") or "",
+                "url": row.get("url") or "",
+            }
+        )
+    rank = {"critique": 0, "important": 1, "moyenne": 2, "faible": 3}
+    for items in grouped.values():
+        items.sort(key=lambda item: (rank.get(item["severite"], 9), -(item["cvss"] or 0), item["id"]))
+    return grouped
 
 
 def bulletin_title(db: Session, reference: str) -> str:
@@ -442,6 +488,122 @@ def _installed_slugs(db: Session) -> set[str]:
             if slug:
                 found.add(slug)
     return found
+
+
+def software_rollout(db: Session) -> list[dict]:
+    """Pour chaque mise à jour, nombre de postes et services concernés."""
+    run = latest_successful(db)
+    if run is None:
+        return []
+    grouped = actions_by_computer(db, run)
+    buckets: dict[str, dict] = {}
+    for computer in _computers(db, run):
+        for action in grouped.get(computer.glpi_id, []):
+            if action.severity in {"autre", "a_verifier"} or not action.product_slug:
+                continue
+            bucket = buckets.setdefault(
+                action.product_slug,
+                {
+                    "slug": action.product_slug,
+                    "nom": PRODUCTS[action.product_slug].label if action.product_slug in PRODUCTS else action.title,
+                    "postes": set(),
+                    "services": set(),
+                    "cible": action.target_version,
+                    "titre": action.title,
+                },
+            )
+            bucket["postes"].add(computer.name)
+            if computer.group_name:
+                bucket["services"].add(computer.group_name)
+            if action.target_version:
+                bucket["cible"] = action.target_version
+    rows = []
+    for bucket in buckets.values():
+        rows.append(
+            {
+                "nom": bucket["nom"],
+                "titre": bucket["titre"],
+                "cible": bucket["cible"],
+                "postes": len(bucket["postes"]),
+                "services": sorted(bucket["services"]),
+            }
+        )
+    rows.sort(key=lambda item: (-item["postes"], item["nom"].casefold()))
+    return rows
+
+
+def _parc_installs(db: Session) -> dict[str, list[dict]]:
+    """Versions installées du parc, indexées par produit du catalogue."""
+    run = visible_run(db)
+    if run is None:
+        return {}
+    found: dict[str, list[dict]] = defaultdict(list)
+    for computer in _computers(db, run):
+        labels: list[tuple[str, str]] = []
+        if computer.os_name:
+            labels.append((f"{computer.os_name} {computer.os_version}".strip(), computer.os_build or computer.os_version))
+            labels.append((computer.os_name, computer.os_version or computer.os_build))
+        for software in computer.software:
+            labels.append((software.name, software.version))
+        seen: set[str] = set()
+        for name, version in labels:
+            slug = resolve_slug(db, name)
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            found[slug].append(
+                {
+                    "id": computer.glpi_id,
+                    "nom": computer.name,
+                    "service": computer.group_name,
+                    "version": version or "",
+                }
+            )
+    return found
+
+
+def _cve_rows_by_reference(db: Session) -> dict[str, list[dict]]:
+    catalog = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(catalog, dict):
+        return {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in catalog.values():
+        if isinstance(row, dict) and row.get("reference"):
+            grouped[str(row["reference"])].append(row)
+    return grouped
+
+
+def _postes_du_bulletin(title: str, reference: str, installs: dict[str, list[dict]], cves_by_ref: dict[str, list[dict]]) -> list[dict]:
+    """Postes dont un logiciel cité est dans la plage du bulletin. Sans plage, toute installation compte."""
+    rows = cves_by_ref.get(reference) or []
+    ranges_by_product: dict[str, list] = defaultdict(list)
+    products: set[str] = set()
+    for row in rows:
+        for slug in row.get("products") or []:
+            if slug in installs:
+                products.add(slug)
+                ranges_by_product[slug].extend(row.get("ranges") or [])
+    if not products:
+        products = set(_cited_on_park(title, set(installs)))
+    postes: dict[int, dict] = {}
+    for slug in products:
+        ranges = ranges_by_product.get(slug) or []
+        label = PRODUCTS[slug].label if slug in PRODUCTS else slug
+        for install in installs.get(slug, []):
+            if ranges and version_in_ranges(install["version"], ranges) is False:
+                continue
+            current = postes.get(install["id"])
+            if current is None:
+                postes[install["id"]] = {
+                    "id": install["id"],
+                    "nom": install["nom"],
+                    "service": install["service"],
+                    "version": install["version"],
+                    "logiciel": label,
+                }
+            elif label not in current["logiciel"]:
+                current["logiciel"] = f"{current['logiciel']}, {label}"
+    return sorted(postes.values(), key=lambda item: (item["service"].casefold(), item["nom"].casefold()))
 
 
 def _cited_on_park(title: str, installed: set[str]) -> list[str]:

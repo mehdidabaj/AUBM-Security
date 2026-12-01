@@ -470,6 +470,22 @@ def test_page_securite_liste_avis_et_alertes_hors_parc(client, app, admin):
     assert "CERTFR-2026-AVI-0099" in page.text
     assert "CERTFR-2026-AVI-0100" in page.text
     assert "Google Chrome" in page.text
+    def _ligne(html: str, reference: str) -> str:
+        import re
+
+        match = re.search(rf"<tr>(?:(?!</tr>).)*{reference}(?:(?!</tr>).)*</tr>", html, re.S)
+        assert match, reference
+        return match.group(0)
+
+    alerte = _ligne(page.text, "CERTFR-2026-ALE-001")
+    assert 'href="/postes/9"' in alerte
+    assert "PC-INFO-01" in alerte
+    assert "PC-RH-01" not in alerte
+    windows = _ligne(page.text, "CERTFR-2026-AVI-0101")
+    assert "PC-COMPTA-01" in windows
+    assert "PC-ANCIEN" not in windows
+    hors = _ligne(page.text, "CERTFR-2026-AVI-0099")
+    assert 'href="/postes/' not in hors
     lies = client.get("/securite", params={"lien": "parc"})
     assert "CERTFR-2026-ALE-001" in lies.text
     assert "CERTFR-2026-AVI-0101" in lies.text
@@ -573,7 +589,7 @@ def test_types_et_suivi_hors_parc(client, app, admin):
         "/securite/suivi",
         data={
             "csrf_token": csrf_from(suivis.text),
-            "subject": "sujet:zoom",
+            "subject": "logiciel:zoom",
             "retour": "suivis",
         },
         follow_redirects=True,
