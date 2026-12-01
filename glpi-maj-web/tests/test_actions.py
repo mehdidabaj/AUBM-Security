@@ -403,7 +403,7 @@ def test_parc_demo_couvre_les_cas_demandes(app):
         assert not any(row.kind == "windows_update" for row in by_computer[4])
         assert any(row.kind == "office_migration" and row.product_slug == "office-2021" for row in by_computer[7])
         assert any(row.kind == "advanced_ip" for row in by_computer[12])
-        assert any(row.kind == "linux" for row in by_computer[16])
+        assert any(row.kind == "debian_paquet" for row in by_computer[16])
         assert not any(row.kind == "agent_silencieux" for row in by_computer.get(17, []))
         assert not any(row.kind == "agent_silencieux" for row in by_computer.get(18, []))
         assert any(row.kind == "sans_logiciel" for row in by_computer[19])

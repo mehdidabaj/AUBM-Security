@@ -1,0 +1,16 @@
+# Journal des changements
+
+## Non publié
+
+- Historique MSRC sur douze mois. Un build plus ancien que l'historique connu est critique.
+- Le tableau de bord répartit les postes en critique, important, faible, à vérifier, non évalué et à jour. La somme égale les postes analysés.
+- Historique des décisions sur les failles et journal d'audit réservé à l'administrateur.
+- Windows Server 2016, 2019, 2022 et 2025 suivent le correctif MSRC. 2008, 2012 et 2012 R2 sont en fin de support.
+- Paquets Debian comparés au Security Tracker, cache de 24 heures.
+- Microsoft 365 Apps comparé par canal, sinon au build le plus ancien des canaux connus.
+- Référentiel local `app/referentiel/fins_de_support.json`.
+- Minuteur `glpi-maj-web-verif.timer` à `AUTO_CHECK_TIME` (02:00 GMT par défaut).
+- Attente puis cache en cas de quota GitHub.
+- Bandeau « DONNÉES D'EXEMPLE » tant que les jetons GLPI sont vides.
+- `deploy/restore.sh` restaure une sauvegarde quotidienne.
+- Parc d'exemple de vingt postes couvrant les cas de classement.
