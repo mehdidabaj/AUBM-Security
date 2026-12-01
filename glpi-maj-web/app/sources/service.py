@@ -347,13 +347,17 @@ def _collect_winget(db, settings, products, runner, now, force: bool = False) ->
 
 
 def _collect_github(db, settings, client, products, sleep, now, force: bool = False) -> int:
+    from app.sources.github_budget import noter_reponse, peut_appeler, planifier
+
     count = 0
     failures: list[str] = []
-    for product in _wanted(products, lambda item: item.github):
+    for product in planifier(db, settings, products, now, force=force):
         cached = get_cache(db, "github", product.slug)
         if not force and cached and cached.checked_at and cached.checked_at.date() == now.date() and not cached.last_error:
             count += 1
             continue
+        if not peut_appeler(db, settings, now):
+            break
         headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
         if settings.github_token:
             headers["Authorization"] = f"Bearer {settings.github_token}"
@@ -371,6 +375,7 @@ def _collect_github(db, settings, client, products, sleep, now, force: bool = Fa
                 headers=headers,
                 sleep=sleep,
             )
+            noter_reponse(db, response, now)
             if response.status_code == 429:
                 response = _github_after_limit(client, release_url, headers, response, sleep)
             if response.status_code == 304 and cached is not None:
