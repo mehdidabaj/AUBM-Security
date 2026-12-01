@@ -371,6 +371,8 @@ def _collect_github(db, settings, client, products, sleep, now) -> int:
                 headers=headers,
                 sleep=sleep,
             )
+            if response.status_code == 429:
+                response = _github_after_limit(client, release_url, headers, response, sleep)
             if response.status_code == 304 and cached is not None:
                 mark_checked(db, cached, now)
                 count += 1
@@ -398,6 +400,16 @@ def _collect_github(db, settings, client, products, sleep, now) -> int:
     if failures:
         raise SourceWarning(count, " ; ".join(failures))
     return count
+
+
+def _github_after_limit(client, url: str, headers: dict, response, sleep) -> object:
+    """Attend le délai annoncé, puis réessaie. Le cache déjà connu n'est pas remplacé si ça échoue encore."""
+    wait = 1
+    raw = response.headers.get("retry-after") or ""
+    if str(raw).isdigit():
+        wait = min(int(raw), 60)
+    sleep(wait)
+    return get_with_retries(client, url, headers=headers, sleep=sleep, attempts=1)
 
 
 def _collect_endoflife(db, client, products, sleep, now) -> int:

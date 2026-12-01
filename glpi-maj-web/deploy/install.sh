@@ -98,6 +98,9 @@ install -m 0644 "$HERE/glpi-maj-web-backup.timer" /etc/systemd/system/glpi-maj-w
 systemctl daemon-reload
 systemctl enable --now glpi-maj-web.service
 systemctl enable --now glpi-maj-web-backup.timer
+# shellcheck source=verif-timer.sh
+. "$HERE/verif-timer.sh"
+install_verif_timer "$CONFIG"
 
 if command -v apache2ctl >/dev/null 2>&1; then
     install -m 0644 "$HERE/apache-listen-8090.conf" /etc/apache2/conf-available/glpi-maj-listen-8090.conf

@@ -62,6 +62,7 @@ def story_for(model: dict) -> list:
     story = [
         Paragraph("Plan de mise à jour du parc", styles["title"]),
         Paragraph(f"Édité le {model['date']} (heure GMT)", styles["meta"]),
+        Paragraph("DONNÉES D'EXEMPLE", styles["h"]) if model.get("exemple") else Spacer(1, 0),
         Spacer(1, 0.3 * cm),
     ]
     story.append(Paragraph(SECTIONS[0], styles["h"]))

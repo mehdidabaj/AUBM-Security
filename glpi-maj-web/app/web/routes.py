@@ -55,6 +55,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "csrf_token": csrf,
         "role_rank": ROLE_RANK,
         "gravites": SEVERITY_LABELS,
+        "donnees_exemple": _donnees_exemple(request),
     }
     payload.update(context)
     response = _templates(request).TemplateResponse(request, name, payload, status_code=status_code)
@@ -63,12 +64,17 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
     return _no_store(response)
 
 
+def _donnees_exemple(request: Request) -> bool:
+    settings = request.app.state.settings
+    return not (settings.glpi_app_token.strip() and settings.glpi_user_token.strip())
+
+
 def login_page(request: Request, error: str | None = None, status_code: int = 200) -> HTMLResponse:
     token = new_token()
     response = _templates(request).TemplateResponse(
         request,
         "login.html",
-        {"request": request, "user": None, "csrf_token": token, "error": error},
+        {"request": request, "user": None, "csrf_token": token, "error": error, "donnees_exemple": _donnees_exemple(request)},
         status_code=status_code,
     )
     response.set_cookie(CSRF_COOKIE, token, **_cookie_kwargs(request, 3600))
