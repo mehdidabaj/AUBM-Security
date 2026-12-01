@@ -29,4 +29,4 @@ Un poste n'est jamais « à jour » par défaut. `priority_of` retient la sévé
 - Migrations Alembic sans perte de données, rejouables, compatibles avec `update.sh`. Ne pas écraser `config.env`.
 - Chaque réglage nouveau est dans `app/config.py` et `config.env.example`, avec une valeur par défaut, et il est documenté dans le README.
 - Point ambigu : la solution la plus prudente, puis une note dans `docs/AVANCEMENT.md`.
-- Aucun secret dans le dépôt. Interface et commentaires en français. Heures en GMT.
+- Aucun secret dans le dépôt. Interface et commentaires en français. Heures en GMT, sans conversion vers un fuseau local.

@@ -8,6 +8,17 @@
     <span class="badge {{ detail.priorite }}">{{ gravites.get(detail.priorite, detail.priorite) }}</span>
   </div>
   <p class="muted">{% if detail.en_cours and not detail.actions %}Lecture en cours{% elif detail.priorite == "non_evalue" %}Non évalué{% elif detail.a_jour %}À jour{% else %}À mettre à jour{% endif %}</p>
+  {% if detail.priorite == "non_evalue" %}
+  <p class="notice">Ce poste n'est pas à jour : aucun fait contrôlable n'a permis de le classer.
+    {% for item in detail.actions if item.action.severity == "non_evalue" %}{{ item.action.explanation }} {% endfor %}
+    {% set systeme = (detail.computer.os_name or "")|lower %}
+    {% if "debian" in systeme or "linux" in systeme %}
+    Action conseillée : activer l'inventaire des paquets dans l'agent GLPI, puis relancer une vérification.
+    {% else %}
+    Action conseillée : activer l'inventaire des logiciels dans l'agent GLPI, puis relancer une vérification.
+    {% endif %}
+  </p>
+  {% endif %}
   <dl class="facts">
     <div><dt>Service</dt><dd>{{ detail.computer.group_name or "—" }}</dd></div>
     <div><dt>Système</dt><dd>{{ detail.computer.os_name }} {{ detail.computer.os_version }}{% if detail.computer.os_build %} ({{ detail.computer.os_build }}){% endif %}</dd></div>
