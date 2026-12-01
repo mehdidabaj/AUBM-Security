@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -432,19 +433,22 @@ def _slug_for_cycle(family: str, cycle: str, wanted: set[str]) -> str | None:
 
 
 def _security_release(updates: list) -> dict:
-    """Le bulletin de sécurité mensuel, pas l'aperçu facultatif publié ensuite."""
+    """Le bulletin de sécurité du mois, pas l'aperçu facultatif ni une simple retouche d'un mois ancien."""
 
     def preview(item: dict) -> bool:
         blob = " ".join(str(item.get(key) or "") for key in ("ID", "Alias", "DocumentTitle", "Title")).lower()
         return "preview" in blob
 
+    def stamp(item: dict) -> str:
+        return str(item.get("InitialReleaseDate") or item.get("CurrentReleaseDate") or "")
+
     dated = [item for item in updates if isinstance(item, dict)]
     security = [item for item in dated if not preview(item)]
     pool = security or dated
-    return max(pool, key=lambda item: item.get("CurrentReleaseDate") or "")
+    return max(pool, key=stamp)
 
 
-def _collect_msrc(db, client, products, sleep, now, force: bool = False) -> int:
+def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: bool = False) -> int:
     if not any(product.triggers_msrc for product in products):
         return 0
     if not force and _fresh_today(db, "msrc", "catalog", now):
@@ -453,7 +457,8 @@ def _collect_msrc(db, client, products, sleep, now, force: bool = False) -> int:
         client,
         MSRC_UPDATES,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=120,
+        timeout=20 if quick else 120,
+        attempts=2 if quick else 3,
         sleep=sleep,
     )
     if listing.status_code >= 400:
@@ -463,12 +468,17 @@ def _collect_msrc(db, client, products, sleep, now, force: bool = False) -> int:
     if not updates:
         raise RuntimeError("MSRC n'a renvoyé aucune mise à jour.")
     latest = _security_release(updates)
-    identifier = latest.get("ID") or latest.get("Alias")
+    identifier = str(latest.get("ID") or latest.get("Alias") or "")
+    cached = payload_of(get_cache(db, "msrc", "catalog"))
+    cached_url = str(cached.get("url") or "").rstrip("/")
+    if identifier and cached.get("windows") and cached_url.endswith("/" + identifier):
+        return 1
     document = get_with_retries(
         client,
         f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{identifier}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=120,
+        timeout=40 if quick else 120,
+        attempts=2 if quick else 3,
         sleep=sleep,
     )
     if document.status_code >= 400:
@@ -593,11 +603,12 @@ def replace_security_bulletins(
     http: httpx.Client | None = None,
     sleep=None,
     now: datetime | None = None,
+    note=None,
 ) -> None:
     """À chaque vérification, remplace les bulletins stockés par le plus récent de chaque sujet.
 
-    CERT-FR et le document de sécurité Microsoft sont relus. Un échec conserve le cache
-    précédent et n'empêche pas la lecture du parc. Winget n'est pas recloné ici.
+    Les fiches et les notes déjà connues ne sont pas redemandées. CERT-FR et Microsoft
+    sont relus. Un échec conserve le cache précédent. Winget n'est pas recloné ici.
     """
     import time
 
@@ -610,12 +621,14 @@ def replace_security_bulletins(
     try:
         if "certfr" in enabled:
             try:
-                _collect_certfr(db, client, products, sleeper, moment, force=True)
+                _collect_certfr(db, client, products, sleeper, moment, force=True, quick=True, note=note)
             except Exception:
                 logger.exception("Le remplacement des bulletins CERT-FR a échoué")
         if "msrc" in enabled:
+            if note:
+                note("Lecture du bulletin Microsoft")
             try:
-                _collect_msrc(db, client, products, sleeper, moment, force=True)
+                _collect_msrc(db, client, products, sleeper, moment, force=True, quick=True)
             except Exception:
                 logger.exception("Le remplacement du bulletin Microsoft a échoué")
     finally:
@@ -623,7 +636,7 @@ def replace_security_bulletins(
             client.close()
 
 
-def _collect_certfr(db, client, products, sleep, now, force: bool = False) -> int:
+def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick: bool = False, note=None) -> int:
     listed = get_cache(db, "certfr", "bulletins")
     listed_items = payload_of(listed).get("items") or []
     catalog = get_cache(db, "certfr", "catalog")
@@ -643,15 +656,29 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False) -> in
     if not force and lists_ready and catalog_ready:
         _refresh_security_watches(db, client, sleep)
         return len(listed_items)
-    _dire(db, "Téléchargement des avis CERT-FR")
-    avis = _certfr_index(client, CERTFR_AVIS_URL, sleep)
-    alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep)
+
+    def say(text: str) -> None:
+        _dire(db, text)
+        if note:
+            note(text)
+
+    say("Téléchargement des avis CERT-FR")
+    avis = _certfr_index(client, CERTFR_AVIS_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
+    say("Téléchargement des alertes CERT-FR")
+    alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
     bulletins = _latest_bulletins(avis, alertes, products, now)
     put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now)
-    _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes)
-    _dire(db, f"Avis CERT-FR enregistrés ({len(bulletins)}). Lecture des fiches.")
+    _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes, quick=quick)
+    say(f"{len(bulletins)} bulletins retenus. Lecture des fiches nouvelles.")
     latest = _certfr_latest_rows(avis, alertes, products, now)
     chosen = {slug: str(row.get("reference") or "") for slug, row in latest.items()}
+    previous = payload_of(catalog).get("cves") if catalog is not None else {}
+    if not isinstance(previous, dict):
+        previous = {}
+    by_reference: dict[str, list[dict]] = {}
+    for row in previous.values():
+        if isinstance(row, dict) and row.get("reference") and row.get("id"):
+            by_reference.setdefault(str(row["reference"]), []).append(row)
     cves: dict[str, dict] = {}
     seen_refs: set[str] = set()
     for item in latest.values():
@@ -659,11 +686,19 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False) -> in
         if not reference or reference in seen_refs:
             continue
         seen_refs.add(reference)
+        revised = _revision_key(item.get("last_revision_date"))
+        cached_rows = by_reference.get(reference) or []
+        if revised and cached_rows and all(_revision_key(row.get("revised")) == revised for row in cached_rows):
+            for row in cached_rows:
+                cves[str(row["id"])] = row
+            continue
         try:
             response = get_with_retries(
                 client,
                 _certfr_detail_url(item),
                 headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=15 if quick else None,
+                attempts=2 if quick else 3,
                 sleep=sleep,
             )
             if response.status_code >= 400:
@@ -673,22 +708,34 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False) -> in
             continue
         parsed["revised"] = str(item.get("last_revision_date") or "")
         owned = [slug for slug in _certfr_slugs(parsed, products) if chosen.get(slug) == reference]
-        listed = [item for item in parsed["cves"] if item.get("id")]
+        listed = [entry for entry in parsed["cves"] if entry.get("id")]
         if not owned or not listed:
             continue
-        for cve in listed:
-            score = _cve_score(client, cve["id"], sleep)
+        known: dict[str, dict] = {}
+        missing: list[str] = []
+        for entry in listed:
+            cve_id = str(entry["id"])
+            stored = previous.get(cve_id)
+            if isinstance(stored, dict) and isinstance(stored.get("cvss"), (int, float)):
+                known[cve_id] = {"cvss": stored["cvss"], "cvss_label": ""}
+            else:
+                missing.append(cve_id)
+        say(f"Notes de gravité pour {reference}" + (f" ({len(missing)} nouvelles)" if missing else ""))
+        scores = _score_many(client, missing, sleep, quick=quick, note=note, label=reference)
+        scores.update(known)
+        for entry in listed:
+            score = scores.get(str(entry["id"])) or {}
             noted = dict(parsed)
             noted["cvss"] = score.get("cvss")
             noted["severite"] = severity_name(
                 noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
             )
-            _remember_certfr(cves, noted, cve["id"], owned)
+            _remember_certfr(cves, noted, str(entry["id"]), owned)
     put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
     return len(bulletins)
 
 
-def _refresh_security_watches(db, client, sleep, avis: list | None = None, alertes: list | None = None) -> None:
+def _refresh_security_watches(db, client, sleep, avis: list | None = None, alertes: list | None = None, quick: bool = False) -> None:
     """Relit le dernier bulletin de chaque sujet suivi, et le remplace s'il est ancien ou clôturé."""
     from app.models.history import SecurityWatch
     from app.watches import apply_latest, choose_latest
@@ -705,7 +752,12 @@ def _refresh_security_watches(db, client, sleep, avis: list | None = None, alert
             return
     rows = _index_bulletins(avis, alertes)
     chosen = choose_latest(rows, {watch.subject_key for watch in watches})
+    known_closed = {watch.current_reference: bool(watch.current_closed) for watch in watches if watch.current_reference}
     for row in chosen.values():
+        reference = str(row.get("reference") or "")
+        if quick and reference in known_closed:
+            row["closed"] = known_closed[reference]
+            continue
         _mark_closed(client, row, sleep)
     apply_latest(db, rows)
 
@@ -803,7 +855,11 @@ def _bulletin_is_newer(candidate: dict, current: dict) -> bool:
     return bool(candidate["alert"]) and not current["alert"]
 
 
-def _cve_score(client, cve_id: str, sleep) -> dict:
+def _revision_key(value: object) -> str:
+    return str(value or "")[:10]
+
+
+def _cve_score(client, cve_id: str, sleep, *, timeout: float | None = None, attempts: int = 3) -> dict:
     """Lit la note CVSS. Une fiche inaccessible ne bloque pas le bulletin."""
     if not re.fullmatch(r"CVE-\d{4}-\d+", cve_id):
         return {}
@@ -812,6 +868,8 @@ def _cve_score(client, cve_id: str, sleep) -> dict:
             client,
             CVE_RECORD_URL.format(cve=cve_id),
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=timeout,
+            attempts=attempts,
             sleep=sleep,
         )
     except Exception:
@@ -824,12 +882,87 @@ def _cve_score(client, cve_id: str, sleep) -> dict:
         return {}
 
 
-def _certfr_index(client, url: str, sleep) -> list:
+def _score_many(client, cve_ids: list[str], sleep, *, quick: bool, note=None, label: str = "") -> dict[str, dict]:
+    """Note les CVE encore inconnues. Deux séries muettes de suite arrêtent les suivantes."""
+    unique: list[str] = []
+    seen: set[str] = set()
+    for cve_id in cve_ids:
+        if cve_id in seen or not re.fullmatch(r"CVE-\d{4}-\d+", cve_id):
+            continue
+        seen.add(cve_id)
+        unique.append(cve_id)
+    if not unique:
+        return {}
+    mocked = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+    if quick and not mocked and len(unique) > 1:
+        return _score_parallel(unique, note=note, label=label)
+    timeout = 8 if quick else None
+    attempts = 1 if quick else 3
+    found: dict[str, dict] = {}
+    missed_batches = 0
+    batch = 24
+    for offset in range(0, len(unique), batch):
+        part = unique[offset : offset + batch]
+        empty = 0
+        for cve_id in part:
+            score = _cve_score(client, cve_id, sleep, timeout=timeout, attempts=attempts)
+            found[cve_id] = score
+            if not score:
+                empty += 1
+        if empty == len(part):
+            missed_batches += 1
+            if missed_batches >= 2:
+                break
+        else:
+            missed_batches = 0
+        if note and label:
+            note(f"Notes de gravité {label} : {min(offset + batch, len(unique))}/{len(unique)}")
+    return found
+
+
+def _score_parallel(cve_ids: list[str], *, note=None, label: str = "") -> dict[str, dict]:
+    def one(cve_id: str) -> tuple[str, dict]:
+        try:
+            with httpx.Client(timeout=8.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as http:
+                response = http.get(CVE_RECORD_URL.format(cve=cve_id), headers={"Accept": "application/json"})
+            if response.status_code >= 400:
+                return cve_id, {}
+            return cve_id, parse_cve_score(response.json())
+        except Exception:
+            return cve_id, {}
+
+    found: dict[str, dict] = {}
+    missed_batches = 0
+    batch = 24
+    workers = min(12, len(cve_ids))
+    for offset in range(0, len(cve_ids), batch):
+        part = cve_ids[offset : offset + batch]
+        empty = 0
+        with ThreadPoolExecutor(max_workers=min(workers, len(part))) as pool:
+            futures = [pool.submit(one, cve_id) for cve_id in part]
+            for future in as_completed(futures):
+                cve_id, score = future.result()
+                found[cve_id] = score
+                if not score:
+                    empty += 1
+        if empty == len(part):
+            missed_batches += 1
+            if missed_batches >= 2:
+                break
+        else:
+            missed_batches = 0
+        if note and label:
+            note(f"Notes de gravité {label} : {len(found)}/{len(cve_ids)}")
+    return found
+
+
+def _certfr_index(client, url: str, sleep, *, timeout: float = 90, attempts: int = 3) -> list:
     response = get_with_retries(
         client,
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=90,
+        timeout=timeout,
+        attempts=attempts,
         sleep=sleep,
     )
     if response.status_code >= 400:

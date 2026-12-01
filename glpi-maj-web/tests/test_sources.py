@@ -98,6 +98,80 @@ def test_les_bulletins_restent_listes_si_une_fiche_echoue(app):
         db.close()
 
 
+def test_une_fiche_inchangee_n_est_pas_relue(app):
+    from app.sources.catalog import PRODUCTS
+    from app.sources.service import _collect_certfr
+
+    calls = {"detail": 0, "cve": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.rstrip("/").endswith("/avis/json"):
+            return httpx.Response(200, json=json.loads(_read("certfr_avis_index.json")))
+        if url.rstrip("/").endswith("/alerte/json"):
+            return httpx.Response(200, json=json.loads(_read("certfr_alerte_index.json")))
+        if "cveawg.mitre.org/api/cve/" in url:
+            calls["cve"] += 1
+            return httpx.Response(
+                200,
+                json={"containers": {"adp": [{"metrics": [{"cvssV3_1": {"baseScore": 8.8, "baseSeverity": "HIGH"}}]}]}},
+            )
+        if "CERTFR-2026-ALE-001" in url:
+            calls["detail"] += 1
+            return httpx.Response(200, json=json.loads(_read("certfr_alerte_chrome.json")))
+        return httpx.Response(500, text="fiche indisponible")
+
+    db = app.state.SessionLocal()
+    try:
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        moment = datetime(2026, 11, 18)
+        _collect_certfr(db, http, list(PRODUCTS.values()), lambda _seconds: None, moment)
+        assert calls["detail"] == 1
+        assert calls["cve"] == 2
+        calls["detail"] = 0
+        calls["cve"] = 0
+        _collect_certfr(db, http, list(PRODUCTS.values()), lambda _seconds: None, moment, force=True, quick=True)
+        assert calls["detail"] == 0
+        assert calls["cve"] == 0
+        references = {row["reference"] for row in payload_of(get_cache(db, "certfr", "bulletins"))["items"]}
+        assert "CERTFR-2026-ALE-001" in references
+    finally:
+        db.close()
+
+
+def test_le_document_microsoft_deja_connu_n_est_pas_retéléchargé(app):
+    from app.sources.cache import put_cache
+    from app.sources.catalog import PRODUCTS
+    from app.sources.service import _collect_msrc
+    from app.timeutils import utcnow
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if str(request.url).rstrip("/").endswith("/updates"):
+            return httpx.Response(200, json=json.loads(_read("msrc_updates.json")))
+        return httpx.Response(500, text="document")
+
+    db = app.state.SessionLocal()
+    try:
+        put_cache(
+            db,
+            "msrc",
+            "catalog",
+            {"windows": {"11-26H2": "26300.9974"}, "url": "https://msrc.microsoft.com/update-guide/releaseNote/2026-Nov"},
+            origin="live",
+            now=utcnow(),
+        )
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        count = _collect_msrc(db, http, list(PRODUCTS.values()), lambda _seconds: None, datetime(2026, 11, 20), force=True, quick=True)
+        assert count == 1
+        assert seen
+        assert all("cvrf/2026-Nov" not in url for url in seen)
+    finally:
+        db.close()
+
+
 def test_collecte_certfr_remplace_le_bulletin_suivi(app):
     from sqlalchemy import select
 
