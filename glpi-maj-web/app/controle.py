@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import sqlite3
+import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -33,6 +37,8 @@ def lignes(settings: Settings | None = None) -> list[tuple[str, str]]:
     db = factory()
     try:
         resultat.extend(_glpi(reglages))
+        resultat.extend(_courriel(reglages))
+        resultat.extend(_audit())
         resultat.extend(_sources(db, reglages))
         resultat.extend(_msrc(db))
         resultat.extend(_verification(db))
@@ -87,7 +93,73 @@ def _integrite(settings: Settings) -> list[tuple[str, str]]:
 def _glpi(settings: Settings) -> list[tuple[str, str]]:
     if not (settings.glpi_app_token.strip() and settings.glpi_user_token.strip()):
         return [("ATTENTION", "parc d'exemple affiché")]
-    return [("OK", "Jetons GLPI présents.")]
+    try:
+        _sonde_glpi(settings)
+    except Exception as exc:
+        return [("ÉCHEC", f"Connexion GLPI refusée : {exc}")]
+    return [("OK", "Connexion GLPI établie.")]
+
+
+def _sonde_glpi(settings: Settings) -> None:
+    """Ouvre puis ferme une session GLPI, en moins de cinq secondes."""
+    force = os.environ.get("GLPI_SONDE", "").strip().lower()
+    if force == "ok":
+        return
+    if force in {"echec", "échec"}:
+        from app.glpi.errors import GlpiError
+
+        raise GlpiError("ERROR_GLPI_LOGIN_USER_TOKEN")
+    import httpx
+
+    from app.glpi.client import GlpiClient
+    from app.glpi.errors import GlpiError
+
+    http = httpx.Client(timeout=httpx.Timeout(5.0, connect=5.0))
+    try:
+        with GlpiClient(settings, http=http) as client:
+            if not client.session_token:
+                raise GlpiError("ERROR_GLPI_LOGIN_USER_TOKEN")
+    finally:
+        http.close()
+
+
+def _courriel(settings: Settings) -> list[tuple[str, str]]:
+    if not bool(getattr(settings, "smtp_enabled", False)):
+        return [("OK", "Envoi d'e-mails désactivé.")]
+    return [("ATTENTION", "Envoi d'e-mails activé, le serveur SMTP n'est pas encore contrôlé.")]
+
+
+def _audit() -> list[tuple[str, str]]:
+    force = os.environ.get("PIP_AUDIT_RESULT", "").strip().lower()
+    if force == "ok":
+        return [("OK", "pip-audit : aucune vulnérabilité signalée (information).")]
+    if force == "absent":
+        return [("ATTENTION", "pip-audit n'est pas installé (information).")]
+    if force == "vuln":
+        return [("ATTENTION", "pip-audit signale des vulnérabilités (information).")]
+    return _audit_reel()
+
+
+def _audit_reel() -> list[tuple[str, str]]:
+    import importlib.util
+
+    racine = Path(__file__).resolve().parents[1]
+    exigences = racine / "requirements.txt"
+    if shutil.which("pip-audit"):
+        commande = ["pip-audit", "-r", str(exigences)]
+    elif importlib.util.find_spec("pip_audit") is not None:
+        commande = [sys.executable, "-m", "pip_audit", "-r", str(exigences)]
+    else:
+        return [("ATTENTION", "pip-audit n'est pas installé (information).")]
+    try:
+        resultat = subprocess.run(commande, capture_output=True, text=True, timeout=30, check=False)
+    except (subprocess.TimeoutExpired, OSError):
+        return [("ATTENTION", "pip-audit n'a pas répondu (information).")]
+    if resultat.returncode == 0:
+        return [("OK", "pip-audit : aucune vulnérabilité signalée (information).")]
+    extrait = (resultat.stdout or resultat.stderr or "voir la sortie").strip().splitlines()
+    detail = extrait[-1][:160] if extrait else "voir la sortie"
+    return [("ATTENTION", f"pip-audit signale des vulnérabilités (information) : {detail}")]
 
 
 def _sources(db, settings: Settings) -> list[tuple[str, str]]:

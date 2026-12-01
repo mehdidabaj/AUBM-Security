@@ -68,3 +68,18 @@ def test_check_sh_installation_saine(client, app, tmp_path, monkeypatch):
     assert resultat.returncode == 0, resultat.stdout + resultat.stderr
     assert "Aucun ÉCHEC." in resultat.stdout
     assert "ÉCHEC —" not in resultat.stdout
+    assert "Envoi d'e-mails désactivé." in resultat.stdout
+    assert "pip-audit" in resultat.stdout
+
+
+def test_connexion_glpi_et_pip_audit(app, monkeypatch):
+    reglages = type(app.state.settings)(**{**app.state.settings.__dict__, "glpi_app_token": "jeton-app", "glpi_user_token": "jeton-user"})
+    monkeypatch.setenv("GLPI_SONDE", "ok")
+    monkeypatch.setenv("PIP_AUDIT_RESULT", "vuln")
+    lignes_ok = lignes(reglages)
+    assert any(niveau == "OK" and message == "Connexion GLPI établie." for niveau, message in lignes_ok)
+    assert any(niveau == "ATTENTION" and "pip-audit" in message for niveau, message in lignes_ok)
+    assert not any(niveau == "ÉCHEC" and "pip-audit" in message for niveau, message in lignes_ok)
+    monkeypatch.setenv("GLPI_SONDE", "echec")
+    refuse = lignes(reglages)
+    assert any(niveau == "ÉCHEC" and message.startswith("Connexion GLPI refusée") for niveau, message in refuse)

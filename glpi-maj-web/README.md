@@ -111,7 +111,7 @@ Sans argument, le code et la base reviennent au couple noté dans `dernier-deplo
 sudo bash /opt/glpi-maj-web/deploy/check.sh
 ```
 
-Chaque ligne commence par `OK`, `ATTENTION` ou `ÉCHEC`. `Aucun ÉCHEC.` et un code de sortie 0 indiquent que le contrôle passe. Une ligne `ÉCHEC` donne un code de sortie non nul. `ATTENTION — parc d'exemple affiché` signifie que les jetons GLPI sont vides.
+Chaque ligne commence par `OK`, `ATTENTION` ou `ÉCHEC`. `Aucun ÉCHEC.` et un code de sortie 0 indiquent que le contrôle passe. Une ligne `ÉCHEC` donne un code de sortie non nul. `ATTENTION — parc d'exemple affiché` signifie que les jetons GLPI sont vides. Quand ils sont renseignés, le contrôle ouvre une session GLPI (cinq secondes au plus) puis la ferme : un refus est un `ÉCHEC`. L'envoi d'e-mails, tant qu'il est désactivé, est un `OK`. `pip-audit` est une information : une vulnérabilité de dépendance est une `ATTENTION`, jamais un `ÉCHEC`.
 
 ## Sécuriser l'accès
 
