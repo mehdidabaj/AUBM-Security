@@ -107,18 +107,19 @@ def windows_update_level(
 
     Pendant le délai de grâce, le dernier cumul publié n'est pas exigé : le build est
     comparé aux cumuls précédents seulement. Un seul cumul de retard est important.
-    Deux ou plus, ou un correctif hors délai qui ferme une CVE KEV, est critique.
+    Deux ou plus, un build plus ancien que tout l'historique connu, ou un correctif
+    hors délai qui ferme une CVE KEV, est critique.
     """
     from datetime import datetime as clock
-    from datetime import timedelta
 
     moment = now or clock.utcnow()
     ordered = _ordered_builds(target)
     if not ordered:
         return None
-    published = _calendar_date(target.get("release_date"))
-    in_grace = published is not None and grace_days > 0 and moment < published + timedelta(days=grace_days)
+    in_grace = _in_grace(target, moment, grace_days)
     compared = ordered[:-1] if in_grace else ordered
+    if compared and windows_patch_behind(installed, compared[0]):
+        return "critique"
     lag = len({version for version in compared if windows_patch_behind(installed, version)})
     if lag <= 0:
         return None
@@ -128,6 +129,42 @@ def windows_update_level(
     if lag >= 2 or fixed.intersection(kev_ids or set()):
         return "critique"
     return "important"
+
+
+def windows_beyond_history(
+    installed: object,
+    target: dict,
+    *,
+    now: datetime | None = None,
+    grace_days: int = 14,
+) -> bool:
+    """Vrai si le build est plus ancien que le plus ancien cumul connu de la branche.
+
+    Pendant le délai de grâce, le cumul qui vient d'être publié n'est pas encore exigé :
+    le plancher est alors le plus ancien des cumuls précédents.
+    """
+    compared = _builds_in_force(target, now=now, grace_days=grace_days)
+    if not compared:
+        return False
+    return windows_patch_behind(installed, compared[0])
+
+
+def _builds_in_force(target: dict, *, now: datetime | None, grace_days: int) -> list[str]:
+    """Cumuls exigés, du plus ancien au plus récent. Le dernier publié est omis pendant le délai."""
+    from datetime import datetime as clock
+
+    ordered = _ordered_builds(target)
+    if not ordered:
+        return []
+    moment = now or clock.utcnow()
+    return ordered[:-1] if _in_grace(target, moment, grace_days) else ordered
+
+
+def _in_grace(target: dict, moment: datetime, grace_days: int) -> bool:
+    from datetime import timedelta
+
+    published = _calendar_date(target.get("release_date"))
+    return published is not None and grace_days > 0 and moment < published + timedelta(days=grace_days)
 
 
 def _ordered_builds(target: dict) -> list[str]:

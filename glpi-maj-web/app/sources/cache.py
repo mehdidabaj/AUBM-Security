@@ -121,6 +121,18 @@ def msrc_build_history(db: Session, branch: str) -> list[dict]:
     return [{"version": row.version, "date": row.release_date} for row in rows]
 
 
+def msrc_history_by_branch(db: Session) -> list[dict]:
+    """Nombre de mois distincts déjà enregistrés pour chaque branche Windows."""
+    found: dict[str, set[str]] = {}
+    for row in db.scalars(select(MsrcBuild).order_by(MsrcBuild.branch)):
+        month = str(row.release_date or "")[:7]
+        if len(month) == 7 and month[4] == "-":
+            found.setdefault(row.branch, set()).add(month)
+        else:
+            found.setdefault(row.branch, set())
+    return [{"branche": branch, "mois": len(months)} for branch, months in sorted(found.items())]
+
+
 def record_forced_replacement(
     db: Session,
     *,

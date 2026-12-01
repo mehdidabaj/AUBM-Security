@@ -355,7 +355,7 @@ def test_correctif_windows_grace_retard_et_kev(app):
             now=moment,
             grace_days=14,
         )
-        == "important"
+        == "critique"
     )
     assert (
         windows_update_level(
@@ -552,3 +552,147 @@ def test_le_bouton_forcer_est_reserve_a_l_admin(client, app, admin):
     assert "Forcer le remplacement" not in hidden.text
     refused = client.post("/sources/forcer", data={"csrf_token": csrf_from(hidden.text)})
     assert refused.status_code == 403
+
+
+def _bulletin_26h2(build: str) -> dict:
+    return {
+        "ProductTree": {
+            "FullProductName": [{"ProductID": "1", "Value": "Windows 11 Version 26H2 for x64-based Systems"}]
+        },
+        "Vulnerability": [
+            {
+                "CVE": "CVE-2026-1",
+                "Remediations": [{"ProductID": ["1"], "Description": {"Value": build}}],
+            }
+        ],
+    }
+
+
+def test_remplissage_initial_de_douze_mois_sans_doublon(app):
+    from sqlalchemy import func, select
+
+    from app.models.sources import MsrcBuild
+    from app.sources.service import fill_msrc_history
+
+    moment = datetime(2026, 12, 15)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        calls.append(url)
+        if url.rstrip("/").endswith("/updates"):
+            updates = [
+                {
+                    "ID": f"2026-{month:02d}",
+                    "CurrentReleaseDate": f"2026-{month:02d}-10T00:00:00",
+                    "DocumentTitle": "Security Updates",
+                }
+                for month in range(1, 13)
+            ]
+            updates.append(
+                {
+                    "ID": "2026-Dec-Preview",
+                    "CurrentReleaseDate": "2026-12-12T00:00:00",
+                    "DocumentTitle": "December 2026 Preview Updates",
+                }
+            )
+            return httpx.Response(200, json={"value": updates})
+        month = int(url.rstrip("/").rsplit("-", 1)[-1])
+        return httpx.Response(200, json=_bulletin_26h2(f"10.0.26300.{1000 + month}"))
+
+    db = app.state.SessionLocal()
+    try:
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        fill_msrc_history(db, http, lambda _seconds: None, moment, quick=True)
+        assert db.scalar(select(func.count()).select_from(MsrcBuild)) == 12
+        versions = set(db.scalars(select(MsrcBuild.version)))
+        assert len(versions) == 12
+        assert "26300.1012" in versions
+        seen = len(calls)
+        fill_msrc_history(db, http, lambda _seconds: None, moment, quick=True)
+        assert db.scalar(select(func.count()).select_from(MsrcBuild)) == 12
+        assert len(calls) == seen
+    finally:
+        db.close()
+
+
+def test_build_plus_ancien_que_l_historique_est_critique(app):
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        remember_msrc_build(db, "26H2", "26300.4000", "2026-06-10")
+        remember_msrc_build(db, "26H2", "26300.8000", "2026-10-14")
+        db.commit()
+        put_cache(
+            db,
+            "msrc",
+            "windows-26h2",
+            {"version": "26300.9974", "release_date": "2026-11-10", "url": "https://msrc.microsoft.com/update-guide"},
+            origin="live",
+        )
+        save_check(db, [_machine(os_build="26300.1000")], "demo")
+        action = _kinds(db, 1)["windows_update:windows-26h2"]
+        assert action.severity == "critique"
+        assert action.title == "Retard supérieur à l'historique connu"
+        assert "retard supérieur à l'historique connu" in action.explanation.lower()
+    finally:
+        db.close()
+
+
+def test_echec_msrc_termine_la_verification_sans_toucher_l_historique(app):
+    import json
+    from sqlalchemy import func, select
+
+    from app.glpi.service import run_verification
+    from app.models.sources import MsrcBuild, SourceRun
+    from tests.test_glpi import FIXTURE, _client_factory
+
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    app.state.settings.demo_mode = "off"
+    app.state.settings.glpi_app_token = "app-token"
+    app.state.settings.glpi_user_token = "user-token"
+    glpi = _client_factory(payload, {})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "msrc.microsoft.com" in str(request.url):
+            return httpx.Response(500, text="panne")
+        return glpi(request)
+
+    db = app.state.SessionLocal()
+    try:
+        remember_msrc_build(db, "26H2", "26300.1000", "2026-01-14", datetime(2026, 1, 14))
+        db.commit()
+        run = run_verification(
+            db,
+            app.state.settings,
+            http=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+        assert run.status == "success"
+        assert db.scalar(select(func.count()).select_from(MsrcBuild)) == 1
+        assert db.scalar(select(MsrcBuild.version)) == "26300.1000"
+        journal = db.scalar(select(SourceRun).where(SourceRun.source == "msrc"))
+        assert journal is not None
+        assert journal.status == "error"
+        assert "Historique MSRC" in (journal.error or "")
+    finally:
+        db.close()
+
+
+def test_sources_affiche_les_mois_par_branche(client, app, admin):
+    from tests.conftest import login
+
+    db = app.state.SessionLocal()
+    try:
+        remember_msrc_build(db, "26H2", "26300.1000", "2026-01-14")
+        remember_msrc_build(db, "26H2", "26300.2000", "2026-02-10")
+        remember_msrc_build(db, "25H2", "26200.1000", "2026-03-10")
+        db.commit()
+    finally:
+        db.close()
+    login(client, "admin", "motdepasse-admin")
+    page = client.get("/sources")
+    assert "Historique MSRC" in page.text
+    assert "26H2" in page.text
+    assert "25H2" in page.text
+    assert ">2<" in page.text
+    assert ">1<" in page.text

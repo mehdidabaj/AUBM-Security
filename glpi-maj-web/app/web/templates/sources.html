@@ -59,6 +59,22 @@
   </table>
 </section>
 <section class="card">
+  <h2>Historique MSRC</h2>
+  <table>
+    <thead><tr><th>Branche</th><th>Mois connus</th></tr></thead>
+    <tbody>
+      {% for ligne in historique_msrc %}
+      <tr>
+        <td>{{ ligne.branche }}</td>
+        <td>{{ ligne.mois }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="2">Aucun historique MSRC.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
   <h2>Remplacements forcés</h2>
   <table>
     <thead><tr><th>Date GMT</th><th>Compte</th><th>Source</th><th>Avant</th><th>Après</th></tr></thead>

@@ -62,6 +62,7 @@ class Settings:
     bulletin_min_ratio: float
     cve_max_age_days: int
     windows_patch_grace_days: int
+    msrc_history_months: int
 
     @property
     def demo_active(self) -> bool:
@@ -111,6 +112,7 @@ def load_settings(env_file: str | None = None) -> Settings:
         bulletin_min_ratio=_ratio(get("BULLETIN_MIN_RATIO", "0.8"), 0.8),
         cve_max_age_days=_non_negative(get("CVE_MAX_AGE_DAYS", "365"), 365),
         windows_patch_grace_days=_non_negative(get("WINDOWS_PATCH_GRACE_DAYS", "14"), 14),
+        msrc_history_months=_positive(get("MSRC_HISTORY_MONTHS", "12"), 12),
     )
 
 

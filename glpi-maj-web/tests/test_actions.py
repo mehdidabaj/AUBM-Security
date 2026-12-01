@@ -167,7 +167,7 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert is_up_to_date(list(kinds.values()), False) is True
 
         wu = _kinds(db, 2)
-        assert wu["windows_update:windows-26h2"].severity == "important"
+        assert wu["windows_update:windows-26h2"].severity == "critique"
         assert wu["windows_update:windows-26h2"].installed_version == "26300.9818"
         assert wu["windows_update:windows-26h2"].target_version == "26300.9974"
         assert wu["version:m365"].severity == "faible"
@@ -183,7 +183,7 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert "CVE-2026-1000" in chrome.cves_json
         assert "cert.cyber.gouv.fr" in chrome.source_url
         assert _kinds(db, 4)["windows_upgrade:windows-25h2"].severity == "important"
-        assert _kinds(db, 4)["windows_update:windows-25h2"].severity == "important"
+        assert _kinds(db, 4)["windows_update:windows-25h2"].severity == "critique"
 
         java = _kinds(db, 5)["version:java8"]
         assert java.installed_version == "8u401"
