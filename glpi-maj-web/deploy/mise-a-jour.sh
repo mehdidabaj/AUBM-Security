@@ -124,6 +124,21 @@ with open(os.environ["DEST"], "w", encoding="utf-8") as fichier:
 PY
 }
 
+migrer_ou_revenir() {
+    local commande="$1"
+    local retour="$2"
+    if bash -c "$commande"; then
+        return 0
+    fi
+    echo "Migration en échec. Retour en arrière." >&2
+    if [ -f "$retour" ]; then
+        bash "$retour" || echo "Le retour en arrière a échoué." >&2
+    else
+        echo "Retour en arrière introuvable (${retour})." >&2
+    fi
+    return 1
+}
+
 controler_sante_ou_revenir() {
     local check="$1"
     local retour="$2"
