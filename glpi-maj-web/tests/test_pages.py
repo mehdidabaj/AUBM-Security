@@ -26,7 +26,7 @@ def test_modification_glpi_et_poste_sans_connexion(client, admin):
     ancien = client.get("/postes/17")
     assert "depuis plus de 3 jours" in ancien.text
     assert "forcer l" in ancien.text
-    assert "depuis plus de 3 jours" not in ancien.text.split("<h2>Actions</h2>", 1)[-1]
+    assert "depuis plus de 3 jours" not in ancien.text.split("<h2>Plan d'action</h2>", 1)[-1]
     assert "heure GMT" in ancien.text
 
 

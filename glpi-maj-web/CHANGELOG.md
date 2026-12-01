@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Interface : barre latérale par sections, recherche, thèmes clair et sombre, fiches en onglets, badges communs à l'écran, au PDF et à l'Excel.
 - Le référentiel local des fins de support ajoute Windows 10, Windows 11 (date future) et Office 2021. Une date se modifie dans le fichier.
 - `check.sh` ouvre une session GLPI lorsque les jetons sont renseignés. L'envoi d'e-mails désactivé est signalé. `pip-audit` reste une information.
 - GitHub Releases reste utilisable sans jeton : 60 appels par heure, ETag, et aucun appel si une autre source couvre déjà le logiciel.

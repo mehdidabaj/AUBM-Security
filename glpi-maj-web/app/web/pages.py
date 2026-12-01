@@ -38,7 +38,7 @@ def _nom_export() -> str:
 
 
 def _params(request: Request) -> dict[str, str]:
-    return {key: request.query_params.get(key, "") for key in ("service", "priorite", "a_jour", "logiciel", "q", "tri", "sens")}
+    return {key: request.query_params.get(key, "") for key in ("service", "priorite", "a_jour", "logiciel", "q", "tri", "sens", "page")}
 
 
 def _live_inchange(request: Request, db: Session) -> bool:
@@ -68,6 +68,10 @@ def _chart(data: dict) -> dict:
             "labels": [point["label"] for point in evolution],
             "actions": [point["actions"] for point in evolution],
         },
+        "repartition": [
+            data.get("repartition", {}).get(cle, 0)
+            for cle in ("critique", "important", "faible", "a_verifier", "non_evalue", "a_jour")
+        ],
     }
 
 
@@ -84,6 +88,20 @@ def board(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         chart=_chart(data),
         progression=verification_view(db, settings=request.app.state.settings),
     )
+
+
+@router.get("/recherche", response_class=HTMLResponse)
+def recherche(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.web.queries import rechercher
+
+    return render(request, "recherche.html", resultat=rechercher(db, request.query_params.get("q", "")))
+
+
+@router.get("/notifications", response_class=HTMLResponse)
+def notifications(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    return render(request, "notifications.html")
 
 
 @router.get("/postes", response_class=HTMLResponse)

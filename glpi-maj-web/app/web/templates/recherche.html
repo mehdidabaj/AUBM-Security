@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Recherche{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Recherche</h1>
+  {% if resultat.terme|length < 2 %}
+  <p class="muted">Saisissez au moins deux caractères : un poste, un logiciel ou une CVE.</p>
+  {% else %}
+  <p class="muted">Résultats pour « {{ resultat.terme }} ».</p>
+  <h2>Postes</h2>
+  {% if resultat.postes %}
+  <ul class="liste">
+    {% for poste in resultat.postes %}
+    <li><a href="/postes/{{ poste.glpi_id }}">{{ poste.nom }}</a> <span class="muted">{{ poste.service }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Aucun poste.</p>
+  {% endif %}
+  <h2>Logiciels</h2>
+  {% if resultat.logiciels %}
+  <ul class="liste">
+    {% for logiciel in resultat.logiciels %}
+    <li>{{ logiciel.nom }} <span class="muted">sur <a href="/postes/{{ logiciel.glpi_id }}">{{ logiciel.poste }}</a></span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Aucun logiciel.</p>
+  {% endif %}
+  <h2>CVE</h2>
+  {% if resultat.cves %}
+  <ul class="liste">
+    {% for cve in resultat.cves %}
+    <li>{% if cve.url %}<a href="{{ cve.url }}">{{ cve.id }}</a>{% else %}{{ cve.id }}{% endif %} <span class="muted">poste {{ cve.poste }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Aucune CVE.</p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

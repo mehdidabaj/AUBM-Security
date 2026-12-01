@@ -10,18 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.exports.model import build_model
+from app.presentation import FONDS, texte_badge
 
 SHEET_PC = "PC – actions à faire"
 SHEET_PLAN = "Plan d'action par PC"
 
 HEADER_FILL = PatternFill("solid", fgColor="1B2832")
 HEADER_FONT = Font(color="FFFFFF", bold=True, name="Calibri")
-FILLS = {
-    "critique": PatternFill("solid", fgColor="FECACA"),
-    "important": PatternFill("solid", fgColor="FED7AA"),
-    "faible": PatternFill("solid", fgColor="BFDBFE"),
-    "a_jour": PatternFill("solid", fgColor="A7F3D0"),
-}
+FILLS = {cle: PatternFill("solid", fgColor=fond) for cle, fond in FONDS.items()}
 LINK_FONT = Font(color="0F6E6B", underline="single", name="Calibri")
 WRAP = Alignment(wrap_text=True, vertical="center")
 
@@ -113,7 +109,7 @@ def _write_group(sheet, postes: list[dict], model: dict) -> None:
             poste["inventaire_maj"],
             poste["agent"],
             poste["a_jour"],
-            poste["priorite_libelle"],
+            texte_badge(poste["priorite"]),
             poste["nombre"],
             poste["autres"],
             poste["inventaire_ancien"],
@@ -146,7 +142,7 @@ def _write_postes(sheet, model: dict, headers: list[str]) -> list[int]:
             poste["inventaire_maj"],
             poste["agent"],
             poste["a_jour"],
-            poste["priorite_libelle"],
+            texte_badge(poste["priorite"]),
             poste["nombre"],
             poste["autres"],
             poste["inventaire_ancien"],

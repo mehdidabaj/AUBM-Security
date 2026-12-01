@@ -66,7 +66,7 @@ def _computers(db: Session, run: CheckRun) -> list[ComputerRecord]:
 def computer_views(db: Session, settings: Settings, params: dict) -> dict:
     run = visible_run(db)
     if run is None:
-        return {"run": None, "en_cours": False, "lus": 0, "installations": 0, "rows": [], "services": [], "logiciels": []}
+        return {"run": None, "en_cours": False, "lus": 0, "installations": 0, "rows": [], "total": 0, "page": 1, "pages": 1, "services": [], "logiciels": []}
     grouped = actions_by_computer(db, run)
     count_low = include_low(db)
     en_cours = run.status == "running"
@@ -134,12 +134,25 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         return value
 
     rows.sort(key=key, reverse=reverse)
+    try:
+        page = max(1, int(params.get("page") or "1"))
+    except ValueError:
+        page = 1
+    taille = 50
+    total = len(rows)
+    pages = max(1, (total + taille - 1) // taille)
+    if page > pages:
+        page = pages
+    debut = (page - 1) * taille
     return {
         "run": run,
         "en_cours": en_cours,
         "lus": lus,
         "installations": installations,
-        "rows": rows,
+        "rows": rows[debut : debut + taille],
+        "total": total,
+        "page": page,
+        "pages": pages,
         "services": sorted(item for item in services if item),
         "logiciels": sorted(logiciels),
     }
@@ -209,9 +222,89 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "sources": source_overview(db),
         "fraicheur": source_freshness(db),
         "inventaires_anciens": sum(1 for computer in run.computers if inventory_is_old(computer) and is_up_to_date(grouped.get(computer.glpi_id, []), count_low)),
-        "par_logiciel": per_product.most_common(12),
+        "par_logiciel": per_product.most_common(10),
         "evolution": evolution,
+        "top_postes": _top_postes(run, grouped),
+        "services_exposes": _services_exposes(run, grouped),
+        "kev": _kev_presentes(grouped),
     }
+
+
+def _top_postes(run: CheckRun, grouped: dict[int, list[ComputedAction]]) -> list[dict]:
+    ordre = {"critique": 0, "important": 1, "faible": 2, "a_verifier": 3, "non_evalue": 4, "a_jour": 5}
+    lignes = []
+    for computer in run.computers:
+        actions = grouped.get(computer.glpi_id, [])
+        priorite = priority_of(actions)
+        lignes.append(
+            {
+                "glpi_id": computer.glpi_id,
+                "nom": computer.name,
+                "service": computer.group_name or "Sans service",
+                "priorite": priorite,
+                "actions": len([item for item in actions if item.severity != "autre"]),
+            }
+        )
+    lignes.sort(key=lambda row: (ordre.get(row["priorite"], 9), row["nom"].lower()))
+    return [row for row in lignes if row["priorite"] != "a_jour"][:10]
+
+
+def _services_exposes(run: CheckRun, grouped: dict[int, list[ComputedAction]]) -> list[dict]:
+    comptes: dict[str, dict[str, int]] = {}
+    for computer in run.computers:
+        service = computer.group_name or "Sans service"
+        priorite = priority_of(grouped.get(computer.glpi_id, []))
+        ligne = comptes.setdefault(service, {"service": service, "critique": 0, "important": 0, "postes": 0})
+        ligne["postes"] += 1
+        if priorite in {"critique", "important"}:
+            ligne[priorite] += 1
+    lignes = [ligne for ligne in comptes.values() if ligne["critique"] or ligne["important"]]
+    lignes.sort(key=lambda row: (-row["critique"], -row["important"], row["service"].lower()))
+    return lignes[:8]
+
+
+def _kev_presentes(grouped: dict[int, list[ComputedAction]]) -> list[dict]:
+    vues: dict[str, dict] = {}
+    for actions in grouped.values():
+        for action in actions:
+            for cve in json.loads(action.cves_json or "[]"):
+                if not isinstance(cve, dict) or not cve.get("kev") or not cve.get("id"):
+                    continue
+                vues[str(cve["id"])] = {"id": cve["id"], "url": cve.get("url") or ""}
+    return list(vues.values())[:10]
+
+
+def rechercher(db: Session, q: str) -> dict:
+    terme = (q or "").strip()
+    vide = {"terme": terme, "postes": [], "logiciels": [], "cves": []}
+    if len(terme) < 2:
+        return vide
+    run = latest_successful(db)
+    if run is None:
+        return vide
+    aiguille = terme.lower()
+    postes = []
+    logiciels = []
+    cves = []
+    vus_logiciels: set[str] = set()
+    vus_cves: set[str] = set()
+    for computer in _computers(db, run):
+        if aiguille in computer.name.lower() and len(postes) < 20:
+            postes.append({"glpi_id": computer.glpi_id, "nom": computer.name, "service": computer.group_name or "—"})
+        for logiciel in computer.software:
+            nom = logiciel.name or ""
+            if aiguille in nom.lower() and nom.lower() not in vus_logiciels and len(logiciels) < 20:
+                vus_logiciels.add(nom.lower())
+                logiciels.append({"nom": nom, "poste": computer.name, "glpi_id": computer.glpi_id})
+    for action in db.scalars(select(ComputedAction).where(ComputedAction.check_run_id == run.id)):
+        for cve in json.loads(action.cves_json or "[]"):
+            if not isinstance(cve, dict):
+                continue
+            identifiant = str(cve.get("id") or "")
+            if aiguille in identifiant.lower() and identifiant not in vus_cves and len(cves) < 20:
+                vus_cves.add(identifiant)
+                cves.append({"id": identifiant, "poste": action.glpi_computer_id, "url": cve.get("url") or ""})
+    return {"terme": terme, "postes": postes, "logiciels": logiciels, "cves": cves}
 
 
 def _delta(db: Session, run: CheckRun, current: dict[str, int]) -> dict[str, int]:
