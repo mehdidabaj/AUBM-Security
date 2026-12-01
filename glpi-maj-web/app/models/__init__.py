@@ -3,7 +3,7 @@
 from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction, Guide, SoftwareMapping
 from app.models.audit import AlertDecision, AuditEvent
 from app.models.auth import AppSetting, SessionToken, User
-from app.models.history import SecurityWatch, SoftwareChange
+from app.models.history import DocumentGenere, SecurityWatch, SoftwareChange
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
 from app.models.sources import BulletinForce, MsrcBuild, SourceCache, SourceRun
 from app.models.taches import Synthese, Tache
@@ -18,6 +18,7 @@ __all__ = [
     "MsrcBuild",
     "AppSetting",
     "ComputedAction",
+    "DocumentGenere",
     "Guide",
     "CheckRun",
     "ComputerRecord",

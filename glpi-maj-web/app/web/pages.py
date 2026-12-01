@@ -426,6 +426,9 @@ def script_poste(glpi_id: int, request: Request, db: Session = Depends(get_db)) 
         [item["guide"] for item in detail["actions"]],
         format_gmt(utcnow()),
     )
+    from app.history import memoriser_document
+
+    memoriser_document(db, f"poste:{glpi_id}", "script", detail["run_id"], detail["empreinte"])
     return Response(
         content=texte.encode("utf-8"),
         media_type="text/plain; charset=utf-8",
@@ -451,6 +454,9 @@ def fiche_poste(glpi_id: int, request: Request, db: Session = Depends(get_db)) -
         ],
         format_gmt(utcnow()),
     )
+    from app.history import memoriser_document
+
+    memoriser_document(db, f"poste:{glpi_id}", "fiche", detail["run_id"], detail["empreinte"])
     return Response(
         content=payload,
         media_type="application/pdf",
@@ -477,6 +483,7 @@ def fiche_service(request: Request, db: Session = Depends(get_db)) -> Response:
     grouped = actions_by_computer(db, run)
     guides = index_guides(db)
     lignes = []
+    cles = []
     postes = db.scalars(
         select(ComputerRecord).where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name == service)
     )
@@ -486,10 +493,14 @@ def fiche_service(request: Request, db: Session = Depends(get_db)) -> Response:
             lignes.append(
                 {"titre": f"{poste.name} — {action.title}", "duree": guide["duree"], "redemarrage": guide["redemarrage"]}
             )
+            cles.append(action.action_key)
     if not lignes and not db.scalar(
         select(ComputerRecord.id).where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name == service)
     ):
         raise HTTPException(status_code=404, detail="Service inconnu.")
+    from app.history import memoriser_document
+
+    memoriser_document(db, f"service:{service}", "fiche", run.id, "|".join(sorted(cles)))
     payload = build_fiche(f"Fiche d'intervention — {service}", "Service", lignes, format_gmt(utcnow()))
     return Response(
         content=payload,

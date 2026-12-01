@@ -120,6 +120,9 @@
   </p>
   <p class="muted">L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé.</p>
   {% endif %}
+  {% if detail.documents_perimes %}
+  <p class="notice">Le document déjà généré ne correspond plus au plan. Régénérer.</p>
+  {% endif %}
   {% if role_rank[user.role] >= role_rank["technicien"] %}
   <p>
     <a href="/postes/{{ detail.computer.glpi_id }}/script">Script à relire</a>
