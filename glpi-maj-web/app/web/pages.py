@@ -20,9 +20,15 @@ from app.web.queries import (
     journal,
     security_bulletins,
 )
+from app.timeutils import utcnow
 from app.web.routes import render
 
 router = APIRouter()
+
+
+def _nom_export() -> str:
+    """Nom de fichier daté en heure GMT, sans conversion locale."""
+    return utcnow().strftime("%Y%m%d-%H%M") + "-GMT"
 
 
 def _params(request: Request) -> dict[str, str]:
@@ -395,7 +401,7 @@ def export_excel(request: Request, db: Session = Depends(get_db)) -> Response:
     return Response(
         content=payload,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="plan-maj.xlsx"'},
+        headers={"Content-Disposition": f'attachment; filename="plan-maj-{_nom_export()}.xlsx"'},
     )
 
 
@@ -408,7 +414,7 @@ def export_pdf(request: Request, db: Session = Depends(get_db)) -> Response:
     return Response(
         content=payload,
         media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="plan-maj.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="plan-maj-{_nom_export()}.pdf"'},
     )
 
 

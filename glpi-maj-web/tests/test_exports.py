@@ -9,10 +9,54 @@ from app.exports.pdf import SECTIONS, story_for
 from tests.conftest import login
 
 
+def test_export_sans_bandeau_quand_les_jetons_sont_remplis(client, admin, app):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.exports.model import build_model
+    from app.exports.pdf import story_for
+
+    login(client, "admin", "motdepasse-admin")
+    app.state.settings.glpi_app_token = "jeton-app"
+    app.state.settings.glpi_user_token = "jeton-user"
+    classeur = client.get("/exports/excel")
+    book = load_workbook(BytesIO(classeur.content))
+    valeurs = [cell.value for row in book["Résumé"].iter_rows() for cell in row]
+    assert "DONNÉES D'EXEMPLE" not in valeurs
+    db = app.state.SessionLocal()
+    try:
+        story = story_for(build_model(db, app.state.settings))
+    finally:
+        db.close()
+    textes = [item.getPlainText() for item in story if hasattr(item, "getPlainText")]
+    assert "DONNÉES D'EXEMPLE" not in textes
+
+
+def test_fiche_non_evalue_explique_l_action(client, admin, app):
+    from sqlalchemy import select
+
+    from app.models.inventory import ComputerRecord
+
+    login(client, "admin", "motdepasse-admin")
+    db = app.state.SessionLocal()
+    try:
+        poste = db.scalar(select(ComputerRecord).where(ComputerRecord.name == "PC-STOCK-01").order_by(ComputerRecord.id.desc()))
+        assert poste is not None
+        identifiant = poste.glpi_id
+    finally:
+        db.close()
+    page = client.get(f"/postes/{identifiant}")
+    assert page.status_code == 200
+    assert "n'est pas à jour" in page.text
+    assert "activer l'inventaire des logiciels dans l'agent GLPI" in page.text
+
+
 def test_classeur_formules_liens_et_couleurs(client, admin):
     login(client, "admin", "motdepasse-admin")
     response = client.get("/exports/excel")
     assert response.status_code == 200
+    assert "-GMT.xlsx" in response.headers["content-disposition"]
     book = load_workbook(BytesIO(response.content))
     assert book.sheetnames[:2] == ["PC – actions à faire", "Plan d'action par PC"]
     pc = book["PC – actions à faire"]

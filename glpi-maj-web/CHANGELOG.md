@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Les exports portent la date et l'heure GMT dans leur nom. La fiche d'un poste non évalué indique l'action conseillée. Les heures restent en GMT, sans conversion locale.
 - `check.sh` affiche OK, ATTENTION ou ÉCHEC pour le service, la base, les sources et la sauvegarde. Un ÉCHEC donne un code de sortie non nul.
 - `rollback.sh` ramène le code et la base au dernier déploiement, ou à un tag, sans modifier `config.env`.
 - `update.sh` s'arrête si la sauvegarde du jour est absente ou illisible, si le dépôt est modifié, si l'espace manque ou si une vérification reste en cours. `--force-reset` copie le code local avant de l'écarter.

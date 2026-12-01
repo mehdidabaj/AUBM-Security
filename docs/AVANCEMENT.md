@@ -20,8 +20,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | F2 — fréquences | fait | [#21](https://github.com/mehdidabaj/AUBM-Security/pull/21) | `e1ddada` |
 | F3 — déploiement sûr | fait | [#22](https://github.com/mehdidabaj/AUBM-Security/pull/22) | `c4475f3` |
 | F4 — retour en arrière | fait | [#23](https://github.com/mehdidabaj/AUBM-Security/pull/23) | `3cd7d85` |
-| F5 — contrôle après déploiement | fait | pull request de cette branche | squash « F5 » |
-| F6 — corrections diverses | à faire | — | — |
+| F5 — contrôle après déploiement | fait | [#24](https://github.com/mehdidabaj/AUBM-Security/pull/24) | `3d3f223` |
+| F6 — corrections diverses | fait | pull request de cette branche | squash « F6 » |
 | F7 — test virtuel et clôture | à faire | — | — |
 
 ## Décisions
@@ -41,6 +41,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - `/docs`, `/redoc` et `/openapi.json` sont toujours fermés : l'application créée est celle de production. `style-src 'unsafe-inline'` reste autorisé pour la barre de progression déjà écrite en attribut `style`.
 - `AUTO_CHECK_HOURS` vaut 1. La vérification horaire relit GLPI en incrémental et recalcule tous les postes avec le cache. Au démarrage, elle ne part que si la dernière réussite est plus ancienne que ce délai (au plus égal : on ne relance pas). `0` ou vide désactive, sans avertissement si la valeur `1` est déjà dans `config.env`.
 - Jetons GLPI absents : `check.sh` dit ATTENTION « parc d'exemple affiché », ce n'est pas un ÉCHEC. Une connexion GLPI refusée alors que les jetons sont remplis sera traitée au déploiement réel ; le contrôle actuel confirme leur présence. Un poste non évalué est une ATTENTION, pas un ÉCHEC.
+- Les heures restent libellées « heure GMT ». Aucun texte ne les présente comme l'heure civile d'un fuseau, celui-ci pouvant changer dans l'année. La fiche d'un poste non évalué reprend l'explication déjà calculée et conseille d'activer l'inventaire des logiciels, ou des paquets pour un système Debian ou Linux. Le bandeau « DONNÉES D'EXEMPLE » des exports était déjà lié à l'absence des jetons : le test le verrouille.
 - `rollback.sh` sans argument reprend le couple commit + sauvegarde de `dernier-deploiement.json`. Avec un tag, la sauvegarde retenue est la plus récente dont l'horodatage du nom n'est pas postérieur au commit : une base plus récente n'est pas ouverte par un code plus ancien. L'état courant est copié dans `glpi-maj-avant-retour-….db` avant le retour. `config.env` n'est pas modifié.
 - `update.sh` exige 200 Mo libres, une sauvegarde du jour dont `PRAGMA integrity_check` vaut `ok`, un dépôt sans modification locale et aucune vérification `running` (attente de 10 minutes). Le commit d'avant la mise à jour et le fichier de sauvegarde sont écrits dans `dernier-deploiement.json`. Le contrôle de santé et le retour en arrière sont appelés dès que `check.sh` et `rollback.sh` sont en place (étapes F5 et F4).
 - Les sources suivent `REFRESH_CERTFR_HOURS` 4, `REFRESH_KEV_HOURS` 6, `REFRESH_DEBIAN_HOURS` 12, `REFRESH_MSRC_HOURS` 24, `REFRESH_EPSS_HOURS` 24, `REFRESH_GITHUB_HOURS` 24. `WINGET_MAX_AGE_HOURS` reste 24. Les notes MITRE ne sont pas reprogrammées : seulement une CVE nouvelle ou sans note. Un échec est retenté aux trois passages suivants, puis au délai normal. « Lancer une vérification » continue de remplacer les bulletins comme avant ; le passage automatique, lui, respecte ces délais.

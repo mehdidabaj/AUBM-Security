@@ -86,6 +86,55 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
   bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli create-admin --force'
 ```
 
+## Déployer
+
+Une commande, sur le serveur, après avoir aligné le clone sur `main` :
+
+```bash
+sudo bash /opt/glpi-maj-web/deploy/update.sh
+```
+
+Elle sauvegarde la base, refuse un dépôt modifié, une sauvegarde illisible, un disque trop plein ou une vérification encore en cours, puis met à jour. La fin affiche `Mise à jour terminée`, la version, les fréquences et l'adresse `http://195.200.200.16:8090/`. `config.env` n'est pas écrasé. `--force-reset` copie les modifications locales avant de les écarter.
+
+## Revenir en arrière
+
+```bash
+sudo bash /opt/glpi-maj-web/deploy/rollback.sh
+sudo bash /opt/glpi-maj-web/deploy/rollback.sh sauvegarde-avant-phases
+```
+
+Sans argument, le code et la base reviennent au couple noté dans `dernier-deploiement.json`. Avec un tag ou un commit, la sauvegarde choisie n'est pas plus récente que cette version. `config.env` n'est pas modifié.
+
+## Vérifier l'état
+
+```bash
+sudo bash /opt/glpi-maj-web/deploy/check.sh
+```
+
+Chaque ligne commence par `OK`, `ATTENTION` ou `ÉCHEC`. `Aucun ÉCHEC.` et un code de sortie 0 indiquent que le contrôle passe. Une ligne `ÉCHEC` donne un code de sortie non nul. `ATTENTION — parc d'exemple affiché` signifie que les jetons GLPI sont vides.
+
+## Sécuriser l'accès
+
+Apache n'accepte sur le port 8090 que les adresses de `ALLOWED_NETWORKS`. Le défaut est `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`. Si la ligne est absente ou vide, `install.sh` et `update.sh` utilisent ce défaut et affichent un avertissement. `127.0.0.1` reste nécessaire pour les contrôles lancés sur le serveur. L'adresse `::1` n'est pas incluse.
+
+L'adresse du serveur, `195.200.200.16`, n'est pas dans ces réseaux privés. Pour ouvrir l'application aux postes du parc qui s'y trouvent, ajoutez leur réseau dans `/etc/glpi-maj-web/config.env`, par exemple :
+
+```
+ALLOWED_NETWORKS=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 195.200.200.0/24 127.0.0.1
+```
+
+Puis relancez `sudo bash /opt/glpi-maj-web/deploy/update.sh`. Une adresse hors liste reçoit un refus 403 d'Apache, avant d'atteindre l'application.
+
+`HTTPS_ENABLED` vaut `non` par défaut : le port 8090 reste en HTTP et l'administrateur voit le bandeau « Connexion non chiffrée ». Pour passer en HTTPS, générez un certificat auto-signé ou déposez celui de l'organisation :
+
+```bash
+sudo bash /opt/glpi-maj-web/deploy/https.sh
+```
+
+Le script écrit `/etc/glpi-maj-web/tls/certificat.pem` et `cle.pem`. Il ne modifie pas `config.env`. Ajoutez ensuite `HTTPS_ENABLED=oui`, `HTTPS_CERT` et `HTTPS_KEY`, puis relancez `update.sh`. Le cookie de session devient `Secure` et l'en-tête HSTS est envoyé. Si `HTTPS_ENABLED=oui` mais que le certificat ou la clé manque, le port reste en HTTP et un avertissement est affiché.
+
+Les réponses portent `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` et une politique de contenu qui n'autorise que les scripts servis par l'application (htmx et Chart.js). `/docs`, `/redoc` et `/openapi.json` répondent 404.
+
 ## Fréquences
 
 `AUTO_CHECK_HOURS` (défaut `1`) relit le parc en mode incrémental : seuls les postes nouveaux ou modifiés sont redemandés à GLPI, puis le classement de tous les postes est recalculé avec les sources déjà en cache. `0` coupe la vérification automatique. Au démarrage du serveur, ce passage n'a lieu que si la dernière vérification réussie est plus ancienne que ce délai.
@@ -111,28 +160,6 @@ Les notes MITRE ne sont demandées que pour une CVE nouvelle ou encore sans scor
 ## Restauration
 
 `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db` arrête le service, remplace la base par la sauvegarde choisie, puis redémarre le service. L'ancienne base est copiée à côté, avec le suffixe `.avant-restauration`.
-
-## Accès et HTTPS
-
-Apache n'accepte sur le port 8090 que les adresses de `ALLOWED_NETWORKS`. Le défaut est `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`. Si la ligne est absente ou vide, `install.sh` et `update.sh` utilisent ce défaut et affichent un avertissement. `127.0.0.1` reste nécessaire pour les contrôles lancés sur le serveur. L'adresse `::1` n'est pas incluse.
-
-L'adresse du serveur, `195.200.200.16`, n'est pas dans ces réseaux privés. Pour ouvrir l'application aux postes du parc qui s'y trouvent, ajoutez leur réseau dans `/etc/glpi-maj-web/config.env`, par exemple :
-
-```
-ALLOWED_NETWORKS=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 195.200.200.0/24 127.0.0.1
-```
-
-Puis relancez `sudo bash /opt/glpi-maj-web/deploy/update.sh`. Une adresse hors liste reçoit un refus 403 d'Apache, avant d'atteindre l'application.
-
-`HTTPS_ENABLED` vaut `non` par défaut : le port 8090 reste en HTTP et l'administrateur voit le bandeau « Connexion non chiffrée ». Pour passer en HTTPS, générez un certificat auto-signé ou déposez celui de l'organisation :
-
-```bash
-sudo bash /opt/glpi-maj-web/deploy/https.sh
-```
-
-Le script écrit `/etc/glpi-maj-web/tls/certificat.pem` et `cle.pem`. Il ne modifie pas `config.env`. Ajoutez ensuite `HTTPS_ENABLED=oui`, `HTTPS_CERT` et `HTTPS_KEY`, puis relancez `update.sh`. Le cookie de session devient `Secure` et l'en-tête HSTS est envoyé. Si `HTTPS_ENABLED=oui` mais que le certificat ou la clé manque, le port reste en HTTP et un avertissement est affiché.
-
-Les réponses portent `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` et une politique de contenu qui n'autorise que les scripts servis par l'application (htmx et Chart.js). `/docs`, `/redoc` et `/openapi.json` répondent 404.
 
 ## Mise à jour
 
@@ -223,7 +250,7 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 - Le Security Tracker Debian ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est traité comme une CVE sans note.
 - Windows Server 2022 « version 23H2 » n'est pas comparé au build LTSC 20348.
 - Une correspondance sous le seuil de `MATCH_THRESHOLD` (85) ne crée une action « à vérifier » que si le logiciel est par ailleurs en retard ou cité par un bulletin.
-- Les heures affichées sont en GMT.
+- Les heures affichées sont en GMT, sans conversion vers un fuseau local. Le décalage civil peut changer dans l'année.
 
 ## Choix techniques
 
