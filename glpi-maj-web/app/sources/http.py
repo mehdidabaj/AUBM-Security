@@ -8,7 +8,12 @@ from app.sources.catalog import USER_AGENT
 
 
 def make_client() -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(30.0), follow_redirects=True, trust_env=True, headers={"User-Agent": USER_AGENT})
+    return httpx.Client(
+        timeout=httpx.Timeout(30.0, connect=5.0),
+        follow_redirects=True,
+        trust_env=True,
+        headers={"User-Agent": USER_AGENT},
+    )
 
 
 def get_with_retries(

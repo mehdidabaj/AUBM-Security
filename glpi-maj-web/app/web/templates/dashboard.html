@@ -169,7 +169,7 @@
   </table>
 </section>
 <div id="chart-data" hidden data-chart="{{ chart|tojson|e }}"></div>
-<script src="/static/vendor/chart.umd.min.js" defer></script>
+<script src="/static/vendor/chart.umd.min.js?v={{ version }}" defer></script>
 <script src="/static/dashboard.js?v={{ version }}" defer></script>
 {% endif %}
 {% endblock %}

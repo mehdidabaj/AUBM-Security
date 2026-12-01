@@ -44,9 +44,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             load_fallback_if_needed(db)
             enable_new_sources(db)
             seed_mappings(db)
-            from app.glpi.service import abandon_running
+            from app.taches import nettoyer_orphelines
 
-            abandon_running(db)
+            nettoyer_orphelines(db)
             if settings.demo_active:
                 from app.demo.loader import seed_demo_if_needed
 
@@ -85,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         if settings.https_enabled:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if request.url.path.startswith("/static/") and request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
     @app.exception_handler(HTTPException)

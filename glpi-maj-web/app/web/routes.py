@@ -88,11 +88,20 @@ def _donnees_exemple(request: Request) -> bool:
 
 
 def login_page(request: Request, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+    from app.version import VERSION
+
     token = new_token()
     response = _templates(request).TemplateResponse(
         request,
         "login.html",
-        {"request": request, "user": None, "csrf_token": token, "error": error, "donnees_exemple": _donnees_exemple(request)},
+        {
+            "request": request,
+            "user": None,
+            "csrf_token": token,
+            "error": error,
+            "donnees_exemple": _donnees_exemple(request),
+            "version": VERSION,
+        },
         status_code=status_code,
     )
     response.set_cookie(CSRF_COOKIE, token, **_cookie_kwargs(request, 3600))

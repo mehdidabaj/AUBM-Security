@@ -27,7 +27,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | 2 — GitHub sans jeton | fait | [#28](https://github.com/mehdidabaj/AUBM-Security/pull/28) | `776c070` |
 | 3 — contrôle GLPI, courriel, pip-audit | fait | [#29](https://github.com/mehdidabaj/AUBM-Security/pull/29) | `ef13c6e` |
 | 4 — détection et classement | fait | [#30](https://github.com/mehdidabaj/AUBM-Security/pull/30) | `e2980fd` |
-| 5 — design | fait | pull request de cette branche | squash « Étape 5 » |
+| 5 — design | fait | [#31](https://github.com/mehdidabaj/AUBM-Security/pull/31) | `5776073` |
+| 6 — performance | en cours | pull request de cette branche | squash « Étape 6 » |
 
 ## Décisions
 
@@ -55,6 +56,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache. Sans jeton, 60 appels par heure au plus, lus dans `X-RateLimit-Remaining` et `X-RateLimit-Reset`. Les postes les plus nombreux passent d'abord. Winget, MSRC, CERT-FR ou Debian déjà frais pour un logiciel évitent l'appel. L'écran Sources affiche les appels restants.
 - Étape 4 : la correspondance, les versions, l'âge des CVE, la bascule des bulletins, l'historique MSRC, Microsoft 365 et Debian étaient déjà conformes. Le référentiel local gagne Windows 10 (fin 2025-10-14), Windows 11 (date future, donc sans effet) et Office 2021 (fin 2026-10-13). Une date se change dans le fichier, sans code. La migration Windows 10 vers Windows 11 reste l'action principale déjà testée.
 - Étape 5 : variables CSS, thèmes clair et sombre, barre latérale par sections, recherche globale, fiches en onglets, badges identiques dans l'interface, le PDF et l'Excel. Le score 0-100 et les retards ne sont pas encore calculés : le tableau de bord le dit, et les postes sont classés par priorité. La cloche ouvre une liste vide en attendant les événements.
+- Étape 6 : la file est toujours écrite quand `TACHES_EXTERNE=oui`. Le service systemd le pose, donc le web répond et `glpi-maj-web-taches` exécute. Sans ce réglage, le fil déjà testé continue, pour que les tests n'attendent pas un service. Une vérification qui publie encore son avancement n'est pas coupée à 15 minutes : seules 15 minutes sans battement sont un échec. L'arrêt répond tout de suite ; une lecture déjà partie s'arrête au plus tard au bout du délai de 30 secondes. Les exports à l'écran restent directs. Le tableau de bord relit une synthèse tant que le parc et les suivis n'ont pas changé.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
 - Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
 - Revue : les requêtes passent par SQLAlchemy, les pages Jinja échappent le texte, les jetons GLPI ne sont envoyés que dans les en-têtes HTTP. Aucun correctif de comportement n'a été nécessaire.

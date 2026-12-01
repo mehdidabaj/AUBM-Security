@@ -1,4 +1,7 @@
 (function () {
+  if (window.htmx) {
+    window.htmx.config.timeout = 10000;
+  }
   var racine = document.documentElement;
   var bouton = document.getElementById("theme");
   if (bouton) {
@@ -19,9 +22,19 @@
     if (!(form instanceof HTMLFormElement)) {
       return;
     }
+    if (form.dataset.envoi === "1") {
+      event.preventDefault();
+      return;
+    }
     var message = form.getAttribute("data-confirm");
     if (message && !window.confirm(message)) {
       event.preventDefault();
+      return;
+    }
+    form.dataset.envoi = "1";
+    var bouton = form.querySelector("button[type=submit]");
+    if (bouton) {
+      bouton.disabled = true;
     }
   });
   document.body.addEventListener("htmx:sendError", function () {

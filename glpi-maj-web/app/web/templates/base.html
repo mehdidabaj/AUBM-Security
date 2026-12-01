@@ -10,7 +10,7 @@
   {% endif %}
   <link rel="stylesheet" href="/static/app.css?v={{ version }}">
   <script src="/static/theme.js?v={{ version }}"></script>
-  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/htmx.min.js?v={{ version }}" defer></script>
   <script src="/static/shell.js?v={{ version }}" defer></script>
 </head>
 <body {% if csrf_token %}hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% endif %}>
@@ -29,7 +29,7 @@
     <aside class="sidebar" id="navigation">
       <p class="brand">Mises à jour</p>
       <p class="brand-sub">Parc GLPI</p>
-      <nav aria-label="Sections">
+      <nav aria-label="Sections" hx-boost="true">
         <details open>
           <summary>Pilotage</summary>
           <a href="/" {% if request.url.path == "/" %}class="active" aria-current="page"{% endif %}>Tableau de bord</a>
@@ -70,7 +70,7 @@
         {% if role_rank[user.role] >= role_rank["technicien"] %}
         <form method="post" action="/verification">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="compact" hx-post="/verification" hx-target="#verif-lancement" hx-swap="outerHTML"{% if verif_en_cours %} disabled{% endif %}>Lancer une vérification</button>
+          <button type="submit" class="compact" hx-post="/verification" hx-target="#verif-lancement" hx-swap="outerHTML" hx-disabled-elt="this" hx-indicator="this"{% if verif_en_cours %} disabled{% endif %}>Lancer une vérification</button>
         </form>
         {% endif %}
         <a class="cloche" href="/notifications" aria-label="Notifications, aucune non lue">

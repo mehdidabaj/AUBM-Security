@@ -1202,7 +1202,7 @@ def _score_many(client, cve_ids: list[str], sleep, *, quick: bool, note=None, la
 def _score_parallel(cve_ids: list[str], *, note=None, label: str = "") -> dict[str, dict]:
     def one(cve_id: str) -> tuple[str, dict]:
         try:
-            with httpx.Client(timeout=8.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as http:
+            with httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0), follow_redirects=True, headers={"User-Agent": USER_AGENT}) as http:
                 response = http.get(CVE_RECORD_URL.format(cve=cve_id), headers={"Accept": "application/json"})
             if response.status_code >= 400:
                 return cve_id, {}
@@ -1213,7 +1213,7 @@ def _score_parallel(cve_ids: list[str], *, note=None, label: str = "") -> dict[s
     found: dict[str, dict] = {}
     missed_batches = 0
     batch = 24
-    workers = min(12, len(cve_ids))
+    workers = min(4, len(cve_ids))
     for offset in range(0, len(cve_ids), batch):
         part = cve_ids[offset : offset + batch]
         empty = 0

@@ -153,6 +153,8 @@ GitHub Releases fonctionne sans jeton : au plus 60 appels par heure, en lisant `
 
 `AUTO_CHECK_HOURS` (défaut `1`) lance une vérification une minute après le démarrage du serveur, puis toutes les heures. `0` ou une valeur vide la désactive. Le bandeau « Vérification automatique terminée le … (heure GMT) » s'affiche ensuite sur les pages. `python -m app.cli verifier` ne démarre rien si une vérification est déjà en cours. L'ancien réglage `AUTO_CHECK_TIME` n'est plus une heure fixe : une ligne vide continue de désactiver le minuteur.
 
+`WEB_WORKERS` (défaut `2`) est le nombre de processus Uvicorn. `TACHES_EXTERNE=oui`, posé par le service web, met la vérification, le rafraîchissement des sources, le forçage, l'historique MSRC, les exports lourds et les courriels dans une file. Le service `glpi-maj-web-taches` la vide. Une tâche sans nouveau battement depuis 15 minutes est un échec. Au redémarrage, une tâche restée en cours est marquée interrompue. Sans ce service (tests, lancement manuel), le processus web exécute encore la vérification lui-même. Les appels externes ont 5 secondes pour se connecter et 30 secondes pour répondre. Après trois échecs, une source reste coupée pendant son délai normal. Les objectifs de temps sont dans `docs/PERFORMANCE.md`.
+
 ## Restauration
 
 `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db` arrête le service, remplace la base par la sauvegarde choisie, puis redémarre le service. L'ancienne base est copiée à côté, avec le suffixe `.avant-restauration`.
