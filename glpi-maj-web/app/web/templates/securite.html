@@ -47,7 +47,7 @@
 <section class="card">
   <h2>Alertes</h2>
   <table>
-    <thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Titre</th><th>Parc</th><th>Suivi</th></tr></thead>
+    <thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Titre</th><th>Parc</th><th>Postes concernés</th><th>Suivi</th></tr></thead>
     <tbody>
       {% for row in vue.alertes %}
       <tr>
@@ -58,10 +58,11 @@
           {% if row.failles %}<ul class="flaw-inline">{% for faille in row.failles %}<li>{% if faille.url %}<a href="{{ faille.url }}" target="_blank" rel="noopener">{{ faille.id }}</a>{% else %}{{ faille.id }}{% endif %}{% if faille.severite %} <span class="badge {{ faille.severite }}">{{ gravites.get(faille.severite, faille.severite) }}</span>{% endif %}{% if faille.cvss is not none %} {{ faille.cvss }}{% endif %}</li>{% endfor %}</ul>{% endif %}
         </td>
         <td>{% if row.lie %}<span class="badge critique">Parc</span> {{ row.logiciels|join(", ") }}{% else %}—{% endif %}</td>
+        <td>{% include "securite_postes.html" %}</td>
         <td>{% include "securite_suivi.html" %}</td>
       </tr>
       {% else %}
-      <tr><td colspan="6">{% if vue.lien == "parc" and vue.lus %}Aucune alerte ne cite le parc.{% elif vue.lien == "logiciel" and vue.lus %}Aucune alerte logiciel.{% elif vue.lien == "materiel" and vue.lus %}Aucune alerte matériel.{% elif vue.lien == "ransomware" and vue.lus %}Aucune alerte de rançongiciel.{% elif vue.lien == "suivis" and vue.lus %}Aucune alerte suivie.{% elif vue.en_cours %}Lecture du CERT-FR en cours.{% else %}Aucune alerte récente. Lancez « Mettre à jour les sources ».{% endif %}</td></tr>
+      <tr><td colspan="7">{% if vue.lien == "parc" and vue.lus %}Aucune alerte ne cite le parc.{% elif vue.lien == "logiciel" and vue.lus %}Aucune alerte logiciel.{% elif vue.lien == "materiel" and vue.lus %}Aucune alerte matériel.{% elif vue.lien == "ransomware" and vue.lus %}Aucune alerte de rançongiciel.{% elif vue.lien == "suivis" and vue.lus %}Aucune alerte suivie.{% elif vue.en_cours %}Lecture du CERT-FR en cours.{% else %}Aucune alerte récente. Lancez « Mettre à jour les sources ».{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -70,7 +71,7 @@
 <section class="card">
   <h2>Avis</h2>
   <table>
-    <thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Titre</th><th>Parc</th><th>Suivi</th></tr></thead>
+    <thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Titre</th><th>Parc</th><th>Postes concernés</th><th>Suivi</th></tr></thead>
     <tbody>
       {% for row in vue.avis %}
       <tr>
@@ -81,10 +82,11 @@
           {% if row.failles %}<ul class="flaw-inline">{% for faille in row.failles %}<li>{% if faille.url %}<a href="{{ faille.url }}" target="_blank" rel="noopener">{{ faille.id }}</a>{% else %}{{ faille.id }}{% endif %}{% if faille.severite %} <span class="badge {{ faille.severite }}">{{ gravites.get(faille.severite, faille.severite) }}</span>{% endif %}{% if faille.cvss is not none %} {{ faille.cvss }}{% endif %}</li>{% endfor %}</ul>{% endif %}
         </td>
         <td>{% if row.lie %}<span class="badge important">Parc</span> {{ row.logiciels|join(", ") }}{% else %}—{% endif %}</td>
+        <td>{% include "securite_postes.html" %}</td>
         <td>{% include "securite_suivi.html" %}</td>
       </tr>
       {% else %}
-      <tr><td colspan="6">{% if vue.lien == "parc" and vue.lus %}Aucun avis ne cite le parc.{% elif vue.lien == "logiciel" and vue.lus %}Aucun avis logiciel.{% elif vue.lien == "materiel" and vue.lus %}Aucun avis matériel.{% elif vue.lien == "ransomware" and vue.lus %}Aucun avis de rançongiciel.{% elif vue.lien == "suivis" and vue.lus %}Aucun avis suivi. Utilisez « Me concerne » sur un bulletin.{% elif vue.en_cours %}Lecture du CERT-FR en cours.{% else %}Aucun avis récent. Lancez « Mettre à jour les sources ».{% endif %}</td></tr>
+      <tr><td colspan="7">{% if vue.lien == "parc" and vue.lus %}Aucun avis ne cite le parc.{% elif vue.lien == "logiciel" and vue.lus %}Aucun avis logiciel.{% elif vue.lien == "materiel" and vue.lus %}Aucun avis matériel.{% elif vue.lien == "ransomware" and vue.lus %}Aucun avis de rançongiciel.{% elif vue.lien == "suivis" and vue.lus %}Aucun avis suivi. Utilisez « Me concerne » sur un bulletin.{% elif vue.en_cours %}Lecture du CERT-FR en cours.{% else %}Aucun avis récent. Lancez « Mettre à jour les sources ».{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -16,6 +16,7 @@ from app.glpi.service import latest_successful, save_check
 from app.glpi.types import AgentItem, SoftwareItem
 from app.sources.cache import get_cache, payload_of, put_cache
 from app.sources.service import _merge_cves, load_fallback_if_needed, replace_security_bulletins
+from app.web.queries import _postes_du_bulletin
 from app.timeutils import utcnow
 from tests.test_actions import _kinds, _machine
 
@@ -61,6 +62,24 @@ def test_plages_de_bulletins():
     assert version_in_ranges("115.4", [item for item in ranges if item["kind"] == "lt"]) is False
     assert version_in_ranges("120", [item for item in ranges if item["kind"] == "le"]) is True
     assert any(item["kind"] == "all" for item in ranges)
+
+
+def test_un_bulletin_ne_liste_que_les_postes_dans_la_plage():
+    installs = {
+        "firefox": [
+            {"id": 10, "nom": "PC-INFO-02", "service": "Informatique", "version": "115.0"},
+            {"id": 3, "nom": "PC-RH-01", "service": "RH", "version": "140.0"},
+        ]
+    }
+    cves = {
+        "CERTFR-2026-AVI-0009": [
+            {"products": ["firefox"], "ranges": [{"kind": "lt", "high": "120"}]},
+        ]
+    }
+    postes = _postes_du_bulletin("Vulnérabilité dans Firefox", "CERTFR-2026-AVI-0009", installs, cves)
+    assert [item["nom"] for item in postes] == ["PC-INFO-02"]
+    tous = _postes_du_bulletin("Vulnérabilité dans Firefox", "CERTFR-2026-AVI-0099", installs, {})
+    assert {item["nom"] for item in tous} == {"PC-INFO-02", "PC-RH-01"}
 
 
 def test_normalisation_et_vingt_logiciels(app):

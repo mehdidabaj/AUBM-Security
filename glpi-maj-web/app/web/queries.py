@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.actions.engine import done_action_keys, follow_up_for, is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
+from app.actions.ranges import version_in_ranges
 from app.actions.rules import include_low, inventory_is_old, stale_days
 from app.actions.versions import is_outdated, parse_version
 from app.glpi.service import glpi_computer_url, latest_successful, visible_run
@@ -321,6 +322,8 @@ def security_bulletins(db: Session, *, mode: str = "") -> dict:
     installed = _installed_slugs(db)
     followed = watched_keys(db)
     flaws_by_ref = _flaws_by_reference(db)
+    installs = _parc_installs(db)
+    cves_by_ref = _cve_rows_by_reference(db)
     alertes: list[dict] = []
     avis: list[dict] = []
     lus = 0
@@ -345,6 +348,7 @@ def security_bulletins(db: Session, *, mode: str = "") -> dict:
             "alert": bool(row.get("alert")),
             "sujet": "",
             "failles": flaws_by_ref.get(str(row.get("reference") or ""), []),
+            "postes": _postes_du_bulletin(title, str(row.get("reference") or ""), installs, cves_by_ref),
         }
         if mode == "parc" and not item["lie"]:
             continue
@@ -385,7 +389,9 @@ def concerned_alerts(db: Session) -> dict:
         sync_from_cache(db)
         watches = list(db.scalars(select(SecurityWatch).order_by(SecurityWatch.label)))
     installed = _installed_slugs(db)
-    lignes = [_watch_row(watch, installed) for watch in watches]
+    installs = _parc_installs(db)
+    cves_by_ref = _cve_rows_by_reference(db)
+    lignes = [_watch_row(watch, installed, installs, cves_by_ref) for watch in watches]
     lignes.sort(key=lambda item: item["revised"], reverse=True)
     lignes.sort(key=lambda item: not item["alert"])
     run = db.scalar(select(SourceRun).where(SourceRun.source == "toutes").order_by(SourceRun.id.desc()))
@@ -407,7 +413,7 @@ def _followed_bulletins(db: Session) -> dict:
     }
 
 
-def _watch_row(watch: SecurityWatch, installed: set[str]) -> dict:
+def _watch_row(watch: SecurityWatch, installed: set[str], installs: dict[str, list[dict]], cves_by_ref: dict[str, list[dict]]) -> dict:
     title = watch.current_title or watch.label
     logiciels = [PRODUCTS[slug].label for slug in _cited_on_park(title, installed)]
     return {
@@ -424,6 +430,7 @@ def _watch_row(watch: SecurityWatch, installed: set[str]) -> dict:
         "lie": bool(logiciels),
         "logiciels": logiciels,
         "suivi": True,
+        "postes": _postes_du_bulletin(title, watch.current_reference or "", installs, cves_by_ref),
     }
 
 
@@ -523,6 +530,80 @@ def software_rollout(db: Session) -> list[dict]:
         )
     rows.sort(key=lambda item: (-item["postes"], item["nom"].casefold()))
     return rows
+
+
+def _parc_installs(db: Session) -> dict[str, list[dict]]:
+    """Versions installées du parc, indexées par produit du catalogue."""
+    run = visible_run(db)
+    if run is None:
+        return {}
+    found: dict[str, list[dict]] = defaultdict(list)
+    for computer in _computers(db, run):
+        labels: list[tuple[str, str]] = []
+        if computer.os_name:
+            labels.append((f"{computer.os_name} {computer.os_version}".strip(), computer.os_build or computer.os_version))
+            labels.append((computer.os_name, computer.os_version or computer.os_build))
+        for software in computer.software:
+            labels.append((software.name, software.version))
+        seen: set[str] = set()
+        for name, version in labels:
+            slug = resolve_slug(db, name)
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            found[slug].append(
+                {
+                    "id": computer.glpi_id,
+                    "nom": computer.name,
+                    "service": computer.group_name,
+                    "version": version or "",
+                }
+            )
+    return found
+
+
+def _cve_rows_by_reference(db: Session) -> dict[str, list[dict]]:
+    catalog = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(catalog, dict):
+        return {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in catalog.values():
+        if isinstance(row, dict) and row.get("reference"):
+            grouped[str(row["reference"])].append(row)
+    return grouped
+
+
+def _postes_du_bulletin(title: str, reference: str, installs: dict[str, list[dict]], cves_by_ref: dict[str, list[dict]]) -> list[dict]:
+    """Postes dont un logiciel cité est dans la plage du bulletin. Sans plage, toute installation compte."""
+    rows = cves_by_ref.get(reference) or []
+    ranges_by_product: dict[str, list] = defaultdict(list)
+    products: set[str] = set()
+    for row in rows:
+        for slug in row.get("products") or []:
+            if slug in installs:
+                products.add(slug)
+                ranges_by_product[slug].extend(row.get("ranges") or [])
+    if not products:
+        products = set(_cited_on_park(title, set(installs)))
+    postes: dict[int, dict] = {}
+    for slug in products:
+        ranges = ranges_by_product.get(slug) or []
+        label = PRODUCTS[slug].label if slug in PRODUCTS else slug
+        for install in installs.get(slug, []):
+            if ranges and version_in_ranges(install["version"], ranges) is False:
+                continue
+            current = postes.get(install["id"])
+            if current is None:
+                postes[install["id"]] = {
+                    "id": install["id"],
+                    "nom": install["nom"],
+                    "service": install["service"],
+                    "version": install["version"],
+                    "logiciel": label,
+                }
+            elif label not in current["logiciel"]:
+                current["logiciel"] = f"{current['logiciel']}, {label}"
+    return sorted(postes.values(), key=lambda item: (item["service"].casefold(), item["nom"].casefold()))
 
 
 def _cited_on_park(title: str, installed: set[str]) -> list[str]:
