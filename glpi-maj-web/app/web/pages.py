@@ -26,6 +26,12 @@ from app.web.routes import render
 router = APIRouter()
 
 
+def _github_restant(db: Session, request: Request) -> int:
+    from app.sources.github_budget import restants
+
+    return restants(db, request.app.state.settings)
+
+
 def _nom_export() -> str:
     """Nom de fichier daté en heure GMT, sans conversion locale."""
     return utcnow().strftime("%Y%m%d-%H%M") + "-GMT"
@@ -199,6 +205,7 @@ def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespons
         journal=journal(db),
         forcages=forced_replacements(db),
         historique_msrc=msrc_history_by_branch(db),
+        github_restant=_github_restant(db, request),
         progression=_progress(db),
     )
 

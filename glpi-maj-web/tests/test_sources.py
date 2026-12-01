@@ -420,7 +420,7 @@ def test_collecte_limitee_a_linventaire_etag_et_remplacement(app, tmp_path):
         assert clock.sleeps == []
         assert version_target(db, "chrome")["version"] == "158.0.0.0"
         assert version_target(db, "chrome")["source"] == "winget"
-        assert payload_of(get_cache(db, "github", "notepadpp"))["version"] == "8.9.7"
+        assert get_cache(db, "github", "notepadpp") is None
         assert not any(
             host in url
             for url in seen
@@ -444,12 +444,9 @@ def test_collecte_limitee_a_linventaire_etag_et_remplacement(app, tmp_path):
         assert any("ALE-001" in url for url in seen)
         assert not any("firefox" in url or "api.msrc" in url or "endoflife" in url for url in seen)
 
+        assert github_calls["n"] == 0
         update_sources(db, app.state.settings, now=NOW, **common)
-        assert github_calls["etag"] == 1
-        assert github_calls["n"] == 2
-        before = github_calls["n"]
-        update_sources(db, app.state.settings, now=NOW, **common)
-        assert github_calls["n"] == before
+        assert github_calls["n"] == 0
     finally:
         db.close()
 

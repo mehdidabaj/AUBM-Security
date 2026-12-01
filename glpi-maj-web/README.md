@@ -147,7 +147,7 @@ Les sources ont leur propre délai. Un échec conserve les données précédente
 | winget | `WINGET_MAX_AGE_HOURS` | 24 |
 | GitHub Releases | `REFRESH_GITHUB_HOURS` | 24 |
 
-Les notes MITRE ne sont demandées que pour une CVE nouvelle ou encore sans score. Le bouton « Lancer une vérification » ne change pas. Sur l'écran Sources, « Actualiser maintenant » ignore le délai d'une source, pour un technicien ou un administrateur, et laisse une ligne d'audit.
+GitHub Releases fonctionne sans jeton : au plus 60 appels par heure, en lisant `X-RateLimit-Remaining` et `X-RateLimit-Reset`, avec des requêtes conditionnelles (ETag). Les logiciels installés sur le plus de postes passent d'abord, puis les caches les plus anciens. Aucun appel n'est fait si Winget, MSRC, CERT-FR ou Debian couvre déjà le logiciel. L'écran Sources indique les appels restants. Les notes MITRE ne sont demandées que pour une CVE nouvelle ou encore sans score. Le bouton « Lancer une vérification » ne change pas. Sur l'écran Sources, « Actualiser maintenant » ignore le délai d'une source, pour un technicien ou un administrateur, et laisse une ligne d'audit.
 
 ## Vérification automatique
 
