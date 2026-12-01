@@ -41,7 +41,10 @@ def test_check_sh_installation_saine(client, app, tmp_path, monkeypatch):
         (binaire / nom).chmod(mode | stat.S_IEXEC)
 
     vhost = tmp_path / "glpi-maj.conf"
-    vhost.write_text("Require ip 10.0.0.0/8 127.0.0.1\n", encoding="utf-8")
+    vhost.write_text(
+        "Require ip 195.200.200.0/24 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1\n",
+        encoding="utf-8",
+    )
     copies = tmp_path / "sauvegardes"
     copies.mkdir()
     (copies / "glpi-maj-20261201-120000.db").write_bytes(b"sauvegarde")

@@ -16,7 +16,7 @@ Python 3.11, FastAPI, Uvicorn, Jinja2, htmx, Chart.js, SQLAlchemy 2, Alembic, SQ
 - Retour en arrière : `sudo bash /opt/glpi-maj-web/deploy/rollback.sh` ou avec un tag, par exemple `sauvegarde-avant-phases`.
 - Contrôle : `sudo bash /opt/glpi-maj-web/deploy/check.sh`. Une ligne `ÉCHEC` donne un code de sortie non nul.
 - Vérification automatique : au démarrage du serveur, puis toutes les `AUTO_CHECK_HOURS` heures (défaut 1). `0` la coupe. Chaque source a son délai (`REFRESH_CERTFR_HOURS` 4, `REFRESH_KEV_HOURS` 6, `REFRESH_DEBIAN_HOURS` 12, les autres 24).
-- Accès : Apache n'ouvre le port 8090 qu'aux réseaux de `ALLOWED_NETWORKS` (privés et `127.0.0.1` par défaut). `HTTPS_ENABLED` vaut `non`.
+- Accès : Apache écoute sur 8090. `ALLOWED_NETWORKS` vaut par défaut le réseau `195.200.200.0/24`, les plages privées et `127.0.0.1`. Une ligne déjà présente n'est pas réécrite. `0.0.0.0/0` est refusé. `HTTPS_ENABLED` vaut `non`.
 - Restauration d'une copie choisie : `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db`.
 - Ne pas lancer ces scripts sur le serveur de production depuis un agent.
 

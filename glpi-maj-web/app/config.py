@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_ALLOWED_NETWORKS = "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1"
+DEFAULT_ALLOWED_NETWORKS = "195.200.200.0/24 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1"
 _NETWORK_RE = re.compile(r"^[0-9A-Fa-f.:/ ]+$")
 
 
@@ -150,7 +150,7 @@ def load_settings(env_file: str | None = None) -> Settings:
 
 
 def _allowed_networks(get, file_values: dict[str, str]) -> str:
-    """Réseaux autorisés sur le port 8090. Absent, vide ou invalide : réseaux privés."""
+    """Réseaux autorisés. Absent, vide ou invalide : réseau du serveur et plages privées."""
     present = "ALLOWED_NETWORKS" in os.environ or "ALLOWED_NETWORKS" in file_values
     raw = " ".join(get("ALLOWED_NETWORKS", "").split())
     if not present or not raw or _NETWORK_RE.fullmatch(raw) is None:

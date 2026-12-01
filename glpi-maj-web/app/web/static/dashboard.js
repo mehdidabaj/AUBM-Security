@@ -3,7 +3,7 @@
   if (!node || !window.Chart) {
     return;
   }
-  var data = JSON.parse(node.textContent);
+  var data = JSON.parse(node.getAttribute("data-chart"));
   var logiciels = document.getElementById("chart-logiciels");
   if (logiciels) {
     new window.Chart(logiciels, {

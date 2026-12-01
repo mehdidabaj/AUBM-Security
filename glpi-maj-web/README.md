@@ -115,15 +115,11 @@ Chaque ligne commence par `OK`, `ATTENTION` ou `ÉCHEC`. `Aucun ÉCHEC.` et un c
 
 ## Sécuriser l'accès
 
-Apache n'accepte sur le port 8090 que les adresses de `ALLOWED_NETWORKS`. Le défaut est `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`. Si la ligne est absente ou vide, `install.sh` et `update.sh` utilisent ce défaut et affichent un avertissement. `127.0.0.1` reste nécessaire pour les contrôles lancés sur le serveur. L'adresse `::1` n'est pas incluse.
+Apache écoute sur le port 8090 de toutes les interfaces. Uvicorn reste sur `127.0.0.1:8001`. Le défaut de `ALLOWED_NETWORKS` est `195.200.200.0/24 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1` : le réseau du serveur, les plages privées et le serveur lui-même. Si la ligne est absente, `update.sh` détecte le réseau réel (`ip -4 addr`), l'ajoute à ce défaut s'il n'y est pas, et l'affiche. Si la ligne existe déjà, elle n'est jamais réécrite ; un avertissement signale un réseau de serveur absent. `0.0.0.0/0` et toute plage publique autre que le réseau du serveur arrêtent `update.sh`.
 
-L'adresse du serveur, `195.200.200.16`, n'est pas dans ces réseaux privés. Pour ouvrir l'application aux postes du parc qui s'y trouvent, ajoutez leur réseau dans `/etc/glpi-maj-web/config.env`, par exemple :
+Pour un autre site ou un VPN, ajoutez son sous-réseau à la ligne existante, par exemple `10.50.0.0/16`, puis relancez `update.sh`. Une adresse hors liste reçoit un refus 403.
 
-```
-ALLOWED_NETWORKS=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 195.200.200.0/24 127.0.0.1
-```
-
-Puis relancez `sudo bash /opt/glpi-maj-web/deploy/update.sh`. Une adresse hors liste reçoit un refus 403 d'Apache, avant d'atteindre l'application.
+Si un pare-feu local est actif et ne mentionne pas le port 8090, `check.sh` affiche la commande `ufw` à lancer. Il ne modifie pas le pare-feu.
 
 `HTTPS_ENABLED` vaut `non` par défaut : le port 8090 reste en HTTP et l'administrateur voit le bandeau « Connexion non chiffrée ». Pour passer en HTTPS, générez un certificat auto-signé ou déposez celui de l'organisation :
 
@@ -131,7 +127,7 @@ Puis relancez `sudo bash /opt/glpi-maj-web/deploy/update.sh`. Une adresse hors l
 sudo bash /opt/glpi-maj-web/deploy/https.sh
 ```
 
-Le script écrit `/etc/glpi-maj-web/tls/certificat.pem` et `cle.pem`. Il ne modifie pas `config.env`. Ajoutez ensuite `HTTPS_ENABLED=oui`, `HTTPS_CERT` et `HTTPS_KEY`, puis relancez `update.sh`. Le cookie de session devient `Secure` et l'en-tête HSTS est envoyé. Si `HTTPS_ENABLED=oui` mais que le certificat ou la clé manque, le port reste en HTTP et un avertissement est affiché.
+Le script écrit `/etc/glpi-maj-web/tls/certificat.pem` et `cle.pem`. Il ne modifie pas `config.env`. Ajoutez ensuite `HTTPS_ENABLED=oui`, `HTTPS_CERT` et `HTTPS_KEY`, puis relancez `update.sh`. Le cookie de session devient `Secure`, l'en-tête HSTS est envoyé et HTTP/2 est activé. Si `HTTPS_ENABLED=oui` mais que le certificat ou la clé manque, le port reste en HTTP et un avertissement est affiché.
 
 Les réponses portent `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` et une politique de contenu qui n'autorise que les scripts servis par l'application (htmx et Chart.js). `/docs`, `/redoc` et `/openapi.json` répondent 404.
 
