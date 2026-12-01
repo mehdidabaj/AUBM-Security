@@ -94,6 +94,11 @@ def story_for(model: dict) -> list:
     if len(rows) == 1:
         rows.append(["Aucun logiciel reconnu", "—", "—", "—", "—"])
     story.append(_table(rows, styles))
+    story.append(Paragraph("Fraîcheur des sources (heure GMT)", styles["h"]))
+    fresh = [["Source", "Dernière donnée", "Conservation"]]
+    for source in model.get("fraicheur") or []:
+        fresh.append([source["libelle"], source["fraicheur"], source["erreur"] or "—"])
+    story.append(_table(fresh, styles))
     story.append(Paragraph(SECTIONS[2], styles["h"]))
     for line in model["vigilance"]:
         story.append(Paragraph("• " + escape(line), styles["body"]))
@@ -102,14 +107,14 @@ def story_for(model: dict) -> list:
         story,
         model["postes"],
         styles,
-        ["Poste", "Priorité", "À jour", "Actions", "Inventaire", "Agent"],
+        ["Poste", "Priorité", "À jour", "Inventaire ancien", "Actions", "Raison"],
         lambda poste: [
             poste["nom"],
             poste["priorite_libelle"],
             poste["a_jour"],
+            poste.get("inventaire_ancien") or "Non",
             str(poste["nombre"]),
-            poste["inventaire_maj"],
-            poste["agent"],
+            (poste.get("raison") or "")[:180],
         ],
     )
     story.append(Paragraph(SECTIONS[4], styles["h"]))
@@ -123,7 +128,7 @@ def story_for(model: dict) -> list:
         story.append(Paragraph(escape(poste["nom"]), styles["poste"]))
         story.append(
             Paragraph(
-                f"Inventaire {escape(poste['inventaire_maj'])} · Agent {escape(poste['agent'])}",
+                f"Inventaire {escape(poste['inventaire_maj'])} · Agent {escape(poste['agent'])} · Inventaire ancien : {escape(poste.get('inventaire_ancien') or 'Non')}",
                 styles["meta"],
             )
         )

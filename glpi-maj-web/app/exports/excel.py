@@ -35,6 +35,8 @@ FIXED = [
     "Priorité",
     "Nombre d'actions",
     "Autres actions",
+    "Inventaire ancien",
+    "Raison",
     "Lien GLPI",
 ]
 SERVICE_FILL = PatternFill("solid", fgColor="E7EEF3")
@@ -81,6 +83,8 @@ def _write_postes(sheet, model: dict, headers: list[str]) -> list[int]:
             poste["priorite_libelle"],
             poste["nombre"],
             poste["autres"],
+            poste["inventaire_ancien"],
+            poste["raison"],
             poste["lien"],
         ]
         for product in model["produits"]:

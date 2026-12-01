@@ -18,6 +18,9 @@
   {% if detail.hors_ligne %}
   <p class="notice">Ce poste n'a pas été modifié dans GLPI depuis plus de 3 jours. Le démarrer ou forcer l'agent installé.</p>
   {% endif %}
+  {% if detail.inventaire_ancien %}
+  <p class="notice">Inventaire ancien : le contact agent ou la mise à jour d'inventaire dépasse le délai configuré. {% if detail.a_jour %}Le poste est à jour seulement avec cette réserve.{% endif %}</p>
+  {% endif %}
   <p><a href="{{ detail.lien }}" target="_blank" rel="noopener">Fiche GLPI</a></p>
 </section>
 
@@ -58,6 +61,9 @@
   {% for item in detail.actions %}
   <article class="action action-{{ item.action.severity }}">
     <h3><span class="badge {{ item.action.severity }}">{{ gravites.get(item.action.severity, item.action.severity) }}</span> {{ item.action.title }}</h3>
+    {% if item.action.explanation %}
+    <p>{{ item.action.explanation }}</p>
+    {% endif %}
     {% if item.action.installed_version or item.action.target_version %}
     <div class="version-compare">
       <div><span>Installé</span><strong>{{ item.action.installed_version or "—" }}</strong></div>
@@ -78,12 +84,34 @@
             <td>{% if cve.url %}<a href="{{ cve.url }}" target="_blank" rel="noopener">{{ cve.id }}</a>{% else %}{{ cve.id }}{% endif %}</td>
             <td>{% if cve.severite %}<span class="badge {{ cve.severite }}">{{ gravites.get(cve.severite, cve.severite) }}</span>{% else %}—{% endif %}</td>
             <td>{% if cve.cvss is not none %}{{ cve.cvss }}{% else %}—{% endif %}</td>
-            <td>{% if cve.certfr %}{% if cve.certfr_url and cve.certfr_url != cve.url %}<a href="{{ cve.certfr_url }}" target="_blank" rel="noopener">CERT-FR{% if cve.certfr_alert %} alerte{% endif %}</a>{% else %}CERT-FR{% if cve.certfr_alert %} alerte{% endif %}{% endif %}{% else %}—{% endif %}</td>
+            <td>{% if cve.certfr %}{% if cve.certfr_url and cve.certfr_url != cve.url %}<a href="{{ cve.certfr_url }}" target="_blank" rel="noopener">CERT-FR{% if cve.certfr_alert %} alerte{% endif %}</a>{% else %}CERT-FR{% if cve.certfr_alert %} alerte{% endif %}{% endif %}{% else %}—{% endif %}{% if cve.kev %} · KEV{% endif %}{% if cve.epss is not none %} · EPSS {{ cve.epss }}{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% endif %}
+    {% if role_rank[user.role] >= role_rank["technicien"] and item.cves %}
+    {% for cve in item.cves %}
+    <form method="post" action="/postes/{{ detail.computer.glpi_id }}/alerte" class="suivi">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="product_slug" value="{{ item.action.product_slug }}">
+      <input type="hidden" name="installed_version" value="{{ item.action.installed_version }}">
+      <input type="hidden" name="cve_id" value="{{ cve.id }}">
+      <label>{{ cve.id }}
+        <select name="status">
+          <option value="nouveau">Nouveau</option>
+          <option value="confirme">Confirmé</option>
+          <option value="a_verifier">À vérifier</option>
+          <option value="faux_positif">Faux positif</option>
+          <option value="risque_accepte">Risque accepté</option>
+          <option value="corrige">Corrigé</option>
+        </select>
+      </label>
+      <label class="wide">Commentaire <input name="comment" placeholder="Obligatoire pour écarter ou accepter"></label>
+      <button type="submit">Enregistrer la décision</button>
+    </form>
+    {% endfor %}
     {% endif %}
     {% if item.action.source_url %}
     <p><a href="{{ item.action.source_url }}" target="_blank" rel="noopener">Source de la recommandation</a></p>

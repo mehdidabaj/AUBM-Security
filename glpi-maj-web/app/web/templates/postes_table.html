@@ -22,7 +22,7 @@
         <td>{{ row.agent|gmt }}</td>
         <td><span class="badge {{ row.priorite }}">{{ row.priorite_libelle }}</span></td>
         <td>{{ row.actions }}</td>
-        <td>{% if row.priorite == "lecture" %}—{% elif row.a_jour %}Oui{% else %}Non{% endif %}</td>
+        <td>{% if row.priorite == "lecture" %}—{% elif row.a_jour %}Oui{% else %}Non{% endif %}{% if row.inventaire_ancien %} — inventaire ancien{% endif %}</td>
         <td><a href="{{ row.lien }}" target="_blank" rel="noopener">Ouvrir</a></td>
       </tr>
       {% else %}

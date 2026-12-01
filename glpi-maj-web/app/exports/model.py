@@ -4,14 +4,14 @@ from sqlalchemy.orm import Session
 
 from app.actions.engine import is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
-from app.actions.rules import include_low
+from app.actions.rules import include_low, inventory_is_old
 from app.actions.versions import highest_version, parse_version
 from app.config import Settings
 from app.glpi.service import glpi_computer_url, latest_successful
 from app.sources.catalog import PRODUCTS
 from app.timeutils import format_gmt, utcnow
 from app.web.queries import SEVERITY_LABELS, _computers, actions_by_computer, dashboard, software_rows
-from app.sources.cache import source_overview
+from app.sources.cache import source_freshness, source_overview
 
 
 _PRIORITE = {"critique": 0, "important": 1, "faible": 2}
@@ -50,6 +50,8 @@ def build_model(db: Session, settings: Settings) -> dict:
                     "nombre": len([item for item in actions if item.severity != "autre"]),
                     "autres": " ; ".join(autres),
                     "lien": glpi_computer_url(settings, computer.glpi_id),
+                    "inventaire_ancien": "Oui" if inventory_is_old(computer) else "Non",
+                    "raison": " ".join(item.explanation for item in actions if item.explanation),
                     "cellules": cellules,
                     "actions": [
                         {
@@ -68,6 +70,10 @@ def build_model(db: Session, settings: Settings) -> dict:
         critiques = [item["nom"] for item in postes if item["priorite"] == "critique"]
         if critiques:
             vigilance.append("Postes critiques : " + ", ".join(critiques))
+    fraicheur = source_freshness(db)
+    for source in fraicheur:
+        if source["erreur"]:
+            vigilance.append(f"{source['libelle']} : {source['erreur']}")
     for source in source_overview(db):
         if source["etat"] != "ok":
             vigilance.append(f"{source['libelle']} : {source['etat']}")
@@ -85,6 +91,7 @@ def build_model(db: Session, settings: Settings) -> dict:
         },
         "logiciels": software_rows(db),
         "vigilance": vigilance,
+        "fraicheur": fraicheur,
         "postes": postes,
         "produits": [{"slug": slug, "label": produits[slug]} for slug in ordre],
     }

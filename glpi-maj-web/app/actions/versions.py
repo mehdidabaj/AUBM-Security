@@ -6,13 +6,19 @@ from app.glpi.normalize import normalize_name
 
 _JAVA_UPDATE = re.compile(r"^8u(\d+)$", re.IGNORECASE)
 _JAVA_LEGACY = re.compile(r"^1\.8\.0[._](\d+)$")
+_CHANNEL = re.compile(
+    r"^(?P<core>\d+(?:\.\d+)*)(?:[.\-_ ]?(?P<tag>alpha|beta|rc|pre|preview|dev|esr|lts)(?P<n>\d+)?)?$",
+    re.IGNORECASE,
+)
+# Une version finale est au-dessus d'une préversion. ESR et LTS restent des versions finales.
+_PRE_RANK = {"alpha": 1, "pre": 1, "preview": 1, "dev": 1, "beta": 2, "rc": 3}
 
 
-def parse_version(value: object) -> tuple[int, ...] | None:
-    """Transforme une version en tuple numérique.
+def version_key(value: object) -> tuple[tuple[int, ...], int, int] | None:
+    """Clé de tri : nombres, rang de maturité, numéro de préversion.
 
-    Les formats inattendus (lettres, texte libre) donnent None.
-    Java 8u511 et 1.8.0_511 deviennent (8, 0, 511).
+    Le rang 9 est une version finale. beta et rc sont en dessous.
+    Un texte libre (« voir site ») ou une lettre inattendue donne None.
     """
     text = normalize_name(value)
     if not text:
@@ -21,32 +27,63 @@ def parse_version(value: object) -> tuple[int, ...] | None:
         text = text[1:]
     java_update = _JAVA_UPDATE.fullmatch(text)
     if java_update:
-        return (8, 0, int(java_update.group(1)))
+        return ((8, 0, int(java_update.group(1))), 9, 0)
     java_legacy = _JAVA_LEGACY.fullmatch(text)
     if java_legacy:
-        return (8, 0, int(java_legacy.group(1)))
+        return ((8, 0, int(java_legacy.group(1))), 9, 0)
+    channel = _CHANNEL.fullmatch(text)
+    if channel:
+        parts = tuple(int(part) for part in channel.group("core").split("."))
+        tag = (channel.group("tag") or "").lower()
+        number = int(channel.group("n") or 0)
+        if tag in {"", "esr", "lts"}:
+            return (parts, 9, 0)
+        return (parts, _PRE_RANK.get(tag, 0), number)
     if re.search(r"[A-Za-z]", text) or not re.search(r"\d", text):
         return None
-    return tuple(int(part) for part in re.findall(r"\d+", text))
+    return (tuple(int(part) for part in re.findall(r"\d+", text)), 9, 0)
+
+
+def parse_version(value: object) -> tuple[int, ...] | None:
+    """Transforme une version en tuple numérique.
+
+    Les formats inattendus (lettres, texte libre) donnent None.
+    Java 8u511 et 1.8.0_511 deviennent (8, 0, 511).
+    Un suffixe beta, rc ou esr reste comparable : la partie numérique est renvoyée.
+    """
+    key = version_key(value)
+    if key is None:
+        return None
+    return key[0]
 
 
 def compare_versions(left: object, right: object) -> int | None:
-    parsed_left = parse_version(left)
-    parsed_right = parse_version(right)
+    parsed_left = version_key(left)
+    parsed_right = version_key(right)
     if parsed_left is None or parsed_right is None:
         return None
-    width = max(len(parsed_left), len(parsed_right))
-    padded_left = parsed_left + (0,) * (width - len(parsed_left))
-    padded_right = parsed_right + (0,) * (width - len(parsed_right))
-    return (padded_left > padded_right) - (padded_left < padded_right)
+    left_parts, left_rank, left_pre = parsed_left
+    right_parts, right_rank, right_pre = parsed_right
+    width = max(len(left_parts), len(right_parts))
+    padded_left = left_parts + (0,) * (width - len(left_parts))
+    padded_right = right_parts + (0,) * (width - len(right_parts))
+    if padded_left != padded_right:
+        return (padded_left > padded_right) - (padded_left < padded_right)
+    if left_rank != right_rank:
+        return (left_rank > right_rank) - (left_rank < right_rank)
+    return (left_pre > right_pre) - (left_pre < right_pre)
 
 
 def highest_version(values: list[str]) -> str | None:
-    ranked = [(parse_version(value), value) for value in values]
-    ranked = [(parsed, value) for parsed, value in ranked if parsed is not None]
+    ranked = [value for value in values if version_key(value) is not None]
     if not ranked:
         return None
-    return max(ranked, key=lambda item: item[0] + (0,))[1]
+    best = ranked[0]
+    for value in ranked[1:]:
+        compared = compare_versions(value, best)
+        if compared is not None and compared > 0:
+            best = value
+    return best
 
 
 def is_outdated(installed: object, target: object, mode: str = "ge") -> bool | None:

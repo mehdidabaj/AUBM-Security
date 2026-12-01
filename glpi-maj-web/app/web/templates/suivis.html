@@ -13,7 +13,7 @@
 <section class="card">
   <table>
     <thead>
-      <tr><th>Date</th><th>Sujet</th><th>Type</th><th>Référence</th><th>Titre</th><th>État</th><th>Parc</th><th></th></tr>
+      <tr><th>Date</th><th>Sujet</th><th>Type</th><th>Référence</th><th>Titre</th><th>État</th><th>Parc</th><th>Postes concernés</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in vue.lignes %}
@@ -25,6 +25,7 @@
         <td>{{ row.title or "—" }}</td>
         <td>{% if row.closed %}<span class="badge cloture">Clôturée</span>{% elif row.reference %}<span class="badge ok">En cours</span>{% else %}—{% endif %}</td>
         <td>{% if row.lie %}<span class="badge critique">Parc</span> {{ row.logiciels|join(", ") }}{% elif row.reference %}Hors parc{% else %}—{% endif %}</td>
+        <td>{% include "securite_postes.html" %}</td>
         <td>
           {% if role_rank[user.role] >= role_rank["technicien"] %}
           <form method="post" action="/securite/suivi">
@@ -37,7 +38,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="8">Aucun suivi. Sur la page Sécurité, utilisez « Me concerne ».</td></tr>
+      <tr><td colspan="9">Aucun suivi. Sur la page Sécurité, utilisez « Me concerne ».</td></tr>
       {% endfor %}
     </tbody>
   </table>

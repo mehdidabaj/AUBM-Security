@@ -192,8 +192,11 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert _kinds(db, 7)["advanced_ip:advanced-ip"].severity == "important"
         assert _kinds(db, 8)["version:notepadpp"].installed_version == "8.7.1"
         assert _kinds(db, 9)["version:vlc"].severity == "faible"
-        assert _kinds(db, 10)["version:firefox"].severity == "faible"
-        assert json.loads(_kinds(db, 10)["version:firefox"].cves_json)[0]["id"] == "CVE-2026-4000"
+        firefox = _kinds(db, 10)["version:firefox"]
+        assert firefox.severity == "important"
+        assert "gravité inconnue" in firefox.explanation or "inconnue" in firefox.explanation or "Failles" in firefox.explanation
+        assert json.loads(firefox.cves_json)[0]["id"] == "CVE-2026-4000"
+        assert json.loads(firefox.cves_json)[0]["severite"] == "inconnue"
         assert _kinds(db, 11)["sans_logiciel:"].title == "Poste sans logiciel remonté"
         assert _kinds(db, 12)["linux:"].title == "Appliquer les mises à jour Debian"
         assert "sans_logiciel:" not in _kinds(db, 12)
@@ -201,7 +204,7 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert "agent_silencieux:" not in _kinds(db, 14)
         assert priority_of(list(_kinds(db, 4).values())) == "critique"
         assert is_up_to_date(list(_kinds(db, 9).values()), False) is True
-        assert is_up_to_date(list(_kinds(db, 10).values()), False) is True
+        assert is_up_to_date(list(_kinds(db, 10).values()), False) is False
         assert is_up_to_date(list(_kinds(db, 10).values()), True) is False
 
         key = _kinds(db, 9)["version:vlc"].action_key

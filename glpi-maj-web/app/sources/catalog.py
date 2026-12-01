@@ -77,7 +77,43 @@ PRODUCTS: dict[str, Product] = {
         Product("powershell", "PowerShell 7", ("powershell",), "Microsoft.PowerShell", "PowerShell/PowerShell", endoflife="powershell", cpe="cpe:2.3:a:microsoft:powershell:*:*:*:*:*:*:*:*"),
         Product("glpi-agent", "GLPI Agent", ("glpi agent", "glpi-agent"), "GLPI-Project.GLPI-Agent", "glpi-project/glpi-agent"),
         Product("advanced-ip", "Advanced IP Scanner", ("advanced ip scanner",)),
+        Product("7zip", "7-Zip", ("7-zip", "7zip"), "7zip.7zip"),
+        Product("putty", "PuTTY", ("putty",), "PuTTY.PuTTY"),
+        Product("zoom", "Zoom", ("zoom", "zoom meetings"), "Zoom.Zoom"),
+        Product("teams", "Microsoft Teams", ("microsoft teams", "teams"), "Microsoft.Teams"),
     )
+}
+
+
+PUBLISHERS = {
+    "chrome": "google",
+    "edge": "microsoft",
+    "firefox": "mozilla",
+    "reader": "adobe",
+    "acrobat": "adobe",
+    "notepadpp": "notepad",
+    "teamviewer": "teamviewer",
+    "java8": "oracle",
+    "m365": "microsoft",
+    "windows-11": "microsoft",
+    "windows-10": "microsoft",
+    "office-2013": "microsoft",
+    "office-2016": "microsoft",
+    "office-2019": "microsoft",
+    "office-2021": "microsoft",
+    "winrar": "rarlab",
+    "vlc": "videolan",
+    "brave": "brave",
+    "eset-endpoint": "eset",
+    "eset-agent": "eset",
+    "photoshop": "adobe",
+    "powershell": "microsoft",
+    "glpi-agent": "teclib",
+    "advanced-ip": "famatech",
+    "7zip": "igor",
+    "putty": "putty",
+    "zoom": "zoom",
+    "teams": "microsoft",
 }
 
 
