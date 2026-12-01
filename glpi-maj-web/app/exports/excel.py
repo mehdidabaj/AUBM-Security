@@ -53,11 +53,75 @@ def build_workbook(db: Session, settings: Settings) -> bytes:
     sheet.append(headers)
     pc_rows = _write_postes(sheet, model, headers)
     _decorate(sheet, len(headers), pc_rows[-1] if pc_rows else 1)
+    _extra(sheet, "À vérifier", model.get("a_verifier") or [], model)
+    _extra(sheet, "Non évalué", model.get("non_evalue") or [], model)
     _plan(book, model, pc_rows)
+    _resume(book, model)
     _lists(book)
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+def _extra(sheet, title: str, postes: list[dict], model: dict) -> None:
+    sheet.append([])
+    sheet.append([title])
+    banner = sheet.cell(sheet.max_row, 1)
+    banner.font = SERVICE_FONT
+    banner.fill = SERVICE_FILL
+    if not postes:
+        sheet.append(["Aucun poste."])
+        return
+    _write_group(sheet, postes, model)
+
+
+def _resume(book: Workbook, model: dict) -> None:
+    sheet = book.create_sheet("Résumé")
+    chiffres = model["chiffres"]
+    sheet.append(["Indicateur", "Nombre"])
+    for label, key in (
+        ("Postes analysés", "analyses"),
+        ("Critiques", "critiques"),
+        ("Importants", "importants"),
+        ("Faibles", "faibles"),
+        ("À vérifier", "a_verifier"),
+        ("Non évalués", "non_evalue"),
+        ("À jour", "a_jour"),
+        ("Actions", "actions"),
+    ):
+        sheet.append([label, chiffres.get(key, 0)])
+
+
+def _write_group(sheet, postes: list[dict], model: dict) -> None:
+    last_service = None
+    width = len(FIXED) + len(model["produits"])
+    for poste in postes:
+        if poste["service"] != last_service:
+            sheet.append([f"Service : {poste['service']}"])
+            row = sheet.max_row
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=width)
+            banner = sheet.cell(row, 1)
+            banner.font = SERVICE_FONT
+            banner.fill = SERVICE_FILL
+            last_service = poste["service"]
+        values = [
+            poste["nom"],
+            poste["service"],
+            poste["inventaire"],
+            poste["inventaire_maj"],
+            poste["agent"],
+            poste["a_jour"],
+            poste["priorite_libelle"],
+            poste["nombre"],
+            poste["autres"],
+            poste["inventaire_ancien"],
+            poste["raison"],
+            poste["lien"],
+        ]
+        for product in model["produits"]:
+            cell = poste["cellules"].get(product["slug"])
+            values.append(cell["texte"] if cell else "")
+        sheet.append(values)
 
 
 def _write_postes(sheet, model: dict, headers: list[str]) -> list[int]:

@@ -27,6 +27,7 @@
         <a href="/sources" {% if request.url.path.startswith("/sources") %}class="active"{% endif %}>Sources</a>
         {% if role_rank[user.role] >= role_rank["admin"] %}
         <a href="/parametres" {% if request.url.path.startswith("/parametres") %}class="active"{% endif %}>Paramètres</a>
+        <a href="/audit" {% if request.url.path.startswith("/audit") %}class="active"{% endif %}>Journal d'audit</a>
         {% endif %}
       </nav>
     </aside>

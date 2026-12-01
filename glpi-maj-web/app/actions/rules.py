@@ -20,11 +20,13 @@ OFFICE_SLUGS = ("office-2013", "office-2016", "office-2019", "office-2021")
 SEVERITY_RANK = {
     "a_jour": 0,
     "autre": 0,
-    "a_verifier": 1,
-    "faible": 2,
-    "important": 3,
-    "critique": 4,
+    "non_evalue": 1,
+    "a_verifier": 2,
+    "faible": 3,
+    "important": 4,
+    "critique": 5,
 }
+PARTITION = ("critique", "important", "faible", "a_verifier", "non_evalue", "a_jour")
 
 
 def fixed_rules(db: Session) -> dict:

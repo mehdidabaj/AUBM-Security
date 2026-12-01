@@ -197,13 +197,15 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert "gravité inconnue" in firefox.explanation or "inconnue" in firefox.explanation or "Failles" in firefox.explanation
         assert json.loads(firefox.cves_json)[0]["id"] == "CVE-2026-4000"
         assert json.loads(firefox.cves_json)[0]["severite"] == "inconnue"
-        assert _kinds(db, 11)["sans_logiciel:"].title == "Poste sans logiciel remonté"
-        assert _kinds(db, 12)["linux:"].title == "Appliquer les mises à jour Debian"
+        assert _kinds(db, 11)["sans_logiciel:"].title == "Non évalué : aucun logiciel remonté"
+        assert _kinds(db, 11)["sans_logiciel:"].severity == "non_evalue"
+        assert _kinds(db, 12)["linux:"].title == "Non évalué : paquets Debian non contrôlés"
+        assert _kinds(db, 12)["linux:"].severity == "non_evalue"
         assert "sans_logiciel:" not in _kinds(db, 12)
         assert "agent_silencieux:" not in _kinds(db, 13)
         assert "agent_silencieux:" not in _kinds(db, 14)
         assert priority_of(list(_kinds(db, 4).values())) == "critique"
-        assert is_up_to_date(list(_kinds(db, 9).values()), False) is True
+        assert is_up_to_date(list(_kinds(db, 9).values()), False) is False
         assert is_up_to_date(list(_kinds(db, 10).values()), False) is False
         assert is_up_to_date(list(_kinds(db, 10).values()), True) is False
 

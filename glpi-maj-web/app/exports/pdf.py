@@ -25,6 +25,8 @@ SECTIONS = (
     "Points de vigilance",
     "Synthèse par poste",
     "Plan d'action détaillé",
+    "À vérifier",
+    "Non évalué",
 )
 
 
@@ -67,12 +69,24 @@ def story_for(model: dict) -> list:
     story.append(
         _table(
             [
-                ["Postes analysés", "À jour", "À mettre à jour", "Critiques", "Actions"],
+                [
+                    "Postes analysés",
+                    "Critiques",
+                    "Importants",
+                    "Faibles",
+                    "À vérifier",
+                    "Non évalués",
+                    "À jour",
+                    "Actions",
+                ],
                 [
                     str(chiffres["analyses"]),
+                    str(chiffres.get("critiques", 0)),
+                    str(chiffres.get("importants", 0)),
+                    str(chiffres.get("faibles", 0)),
+                    str(chiffres.get("a_verifier", 0)),
+                    str(chiffres.get("non_evalue", 0)),
                     str(chiffres["a_jour"]),
-                    str(chiffres["a_mettre_a_jour"]),
-                    str(chiffres["critiques"]),
                     str(chiffres["actions"]),
                 ],
             ],
@@ -147,12 +161,30 @@ def story_for(model: dict) -> list:
                 title = f'<link href="{escape(action["url"])}">{title}</link>'
             detail = escape(action["detail"]) if action["detail"] else ""
             story.append(Paragraph(f"{title} — {detail}" if detail else title, styles["body"]))
+    story.append(Paragraph(SECTIONS[5], styles["h"]))
+    _append_services(
+        story,
+        model.get("a_verifier") or [],
+        styles,
+        ["Poste", "Priorité", "Actions", "Raison"],
+        lambda poste: [poste["nom"], poste["priorite_libelle"], str(poste["nombre"]), (poste.get("raison") or "")[:180]],
+        "Aucun poste à vérifier.",
+    )
+    story.append(Paragraph(SECTIONS[6], styles["h"]))
+    _append_services(
+        story,
+        model.get("non_evalue") or [],
+        styles,
+        ["Poste", "Priorité", "Actions", "Raison"],
+        lambda poste: [poste["nom"], poste["priorite_libelle"], str(poste["nombre"]), (poste.get("raison") or "")[:180]],
+        "Aucun poste non évalué.",
+    )
     return story
 
 
-def _append_services(story, postes: list[dict], styles, header: list[str], row_of) -> None:
+def _append_services(story, postes: list[dict], styles, header: list[str], row_of, empty: str = "Aucun poste critique, important ou faible.") -> None:
     if not postes:
-        story.append(_table([header, ["Aucun poste critique, important ou faible."] + ["—"] * (len(header) - 1)], styles))
+        story.append(_table([header, [empty] + ["—"] * (len(header) - 1)], styles))
         return
     last = None
     batch = [header]

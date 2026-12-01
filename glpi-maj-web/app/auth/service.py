@@ -25,7 +25,7 @@ class AuthError(Exception):
         self.message = message
 
 
-def create_user(db: Session, username: str, password: str, role: str) -> User:
+def create_user(db: Session, username: str, password: str, role: str, actor: str = "système") -> User:
     username = username.strip()
     if not username:
         raise AuthError("L'identifiant est obligatoire.")
@@ -44,6 +44,9 @@ def create_user(db: Session, username: str, password: str, role: str) -> User:
         created_at=utcnow(),
     )
     db.add(user)
+    from app.auditlog import record_audit
+
+    record_audit(db, category="compte", account=actor or "système", summary=f"Compte créé : {username} ({role})")
     db.commit()
     db.refresh(user)
     return user

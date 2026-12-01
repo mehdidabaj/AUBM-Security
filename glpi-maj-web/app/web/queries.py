@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.actions.engine import done_action_keys, follow_up_for, is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
 from app.actions.ranges import version_in_ranges
-from app.actions.rules import include_low, inventory_is_old, stale_days
+from app.actions.rules import PARTITION, include_low, inventory_is_old, stale_days
 from app.actions.versions import is_outdated, parse_version
 from app.glpi.service import glpi_computer_url, latest_successful, visible_run
 from app.models.actions import ComputedAction
@@ -35,6 +35,7 @@ SEVERITY_LABELS = {
     "autre": "Autre",
     "lecture": "Lecture",
     "a_verifier": "À vérifier",
+    "non_evalue": "Non évalué",
     "inconnue": "Gravité inconnue",
 }
 STATUS_LABELS = {"a_faire": "À faire", "en_cours": "En cours", "fait": "Fait"}
@@ -123,7 +124,7 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
 
     def key(row):
         if sort == "priorite":
-            order = {"critique": 0, "important": 1, "faible": 2, "lecture": 3, "a_jour": 4}
+            order = {"critique": 0, "important": 1, "faible": 2, "a_verifier": 3, "non_evalue": 4, "lecture": 5, "a_jour": 6}
             return order.get(row["priorite"], 9)
         if sort in {"modification", "inventaire", "agent"}:
             return row.get(sort) or datetime.min
@@ -144,6 +145,15 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
     }
 
 
+def _partition(db: Session, run: CheckRun, grouped: dict[int, list[ComputedAction]] | None = None) -> dict[str, int]:
+    grouped = actions_by_computer(db, run) if grouped is None else grouped
+    counts = {key: 0 for key in PARTITION}
+    for computer in run.computers:
+        label = priority_of(grouped.get(computer.glpi_id, []))
+        counts[label if label in counts else "a_jour"] += 1
+    return counts
+
+
 def dashboard(db: Session, settings: Settings) -> dict:
     run = latest_successful(db)
     if run is None:
@@ -151,17 +161,14 @@ def dashboard(db: Session, settings: Settings) -> dict:
     grouped = actions_by_computer(db, run)
     count_low = include_low(db)
     analysed = len(run.computers)
-    up = 0
-    critical = 0
+    partition = _partition(db, run, grouped)
+    up = partition["a_jour"]
+    critical = partition["critique"]
     action_count = 0
     silent = []
     per_product: Counter[str] = Counter()
     for computer in run.computers:
         actions = grouped.get(computer.glpi_id, [])
-        if is_up_to_date(actions, count_low):
-            up += 1
-        if priority_of(actions) == "critique":
-            critical += 1
         for action in actions:
             if action.severity != "autre":
                 action_count += 1
@@ -194,6 +201,8 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "a_jour": up,
         "a_mettre_a_jour": analysed - up,
         "critiques": critical,
+        "repartition": partition,
+        "evolution_postes": _delta(db, run, partition),
         "actions": action_count,
         "silencieux": silent,
         "resume": summary,
@@ -203,6 +212,16 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "par_logiciel": per_product.most_common(12),
         "evolution": evolution,
     }
+
+
+def _delta(db: Session, run: CheckRun, current: dict[str, int]) -> dict[str, int]:
+    previous = db.scalar(
+        select(CheckRun)
+        .where(CheckRun.status == "success", CheckRun.id < run.id)
+        .order_by(CheckRun.id.desc())
+    )
+    before = _partition(db, previous) if previous is not None else {key: 0 for key in PARTITION}
+    return {key: current[key] - before[key] for key in PARTITION}
 
 
 def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | None:
@@ -239,6 +258,7 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
         "inventaire_ancien": inventory_is_old(computer),
         "en_cours": run.status == "running",
         "lien": glpi_computer_url(settings, glpi_id),
+        "decisions": _decisions_du_poste(db, computer),
         "historique": list(
             db.scalars(
                 select(SoftwareChange)
@@ -248,6 +268,26 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
             )
         ),
     }
+
+
+def _decisions_du_poste(db: Session, computer: ComputerRecord) -> list:
+    from app.models.audit import AlertDecision
+
+    slugs = set()
+    for software in computer.software:
+        slug = resolve_slug(db, software.name)
+        if slug:
+            slugs.add(slug)
+    if not slugs:
+        return []
+    return list(
+        db.scalars(
+            select(AlertDecision)
+            .where(AlertDecision.product_slug.in_(slugs))
+            .order_by(AlertDecision.id.desc())
+            .limit(40)
+        )
+    )
 
 
 def software_rows(db: Session) -> list[dict]:

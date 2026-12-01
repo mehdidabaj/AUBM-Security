@@ -7,7 +7,7 @@
     <h1>{{ detail.computer.name }}</h1>
     <span class="badge {{ detail.priorite }}">{{ gravites.get(detail.priorite, detail.priorite) }}</span>
   </div>
-  <p class="muted">{% if detail.en_cours and not detail.actions %}Lecture en cours{% elif detail.a_jour and detail.priorite == "a_jour" %}À jour{% elif detail.a_jour %}Action faible encore ouverte{% else %}À mettre à jour{% endif %}</p>
+  <p class="muted">{% if detail.en_cours and not detail.actions %}Lecture en cours{% elif detail.priorite == "non_evalue" %}Non évalué{% elif detail.a_jour %}À jour{% else %}À mettre à jour{% endif %}</p>
   <dl class="facts">
     <div><dt>Service</dt><dd>{{ detail.computer.group_name or "—" }}</dd></div>
     <div><dt>Système</dt><dd>{{ detail.computer.os_name }} {{ detail.computer.os_version }}{% if detail.computer.os_build %} ({{ detail.computer.os_build }}){% endif %}</dd></div>
@@ -33,6 +33,27 @@
     <li class="empty">Aucun logiciel inventorié.</li>
     {% endfor %}
   </ul>
+</section>
+
+<section class="card">
+  <h2>Décisions sur les failles</h2>
+  <table>
+    <thead><tr><th>Date GMT</th><th>Compte</th><th>CVE</th><th>Ancien</th><th>Nouveau</th><th>Commentaire</th></tr></thead>
+    <tbody>
+      {% for ligne in detail.decisions %}
+      <tr>
+        <td>{{ ligne.decided_at|gmt }}</td>
+        <td>{{ ligne.account }}</td>
+        <td>{{ ligne.cve_id }}</td>
+        <td>{{ ligne.old_status or "—" }}</td>
+        <td>{{ ligne.new_status }}</td>
+        <td>{{ ligne.comment or "—" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">Aucune décision enregistrée.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </section>
 
 <section class="card">

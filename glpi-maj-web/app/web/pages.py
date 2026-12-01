@@ -250,19 +250,27 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
 @router.post("/parametres/sources")
 async def sauver_sources(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
     await enforce_csrf(request, db)
-    require_user(request, db, "admin")
+    user = require_user(request, db, "admin")
     form = await request.form()
     set_setting(db, "sources_enabled", {key: key in form for key, _label in SOURCE_LABELS})
+    from app.auditlog import record_audit
+
+    record_audit(db, category="parametre", account=user.username, summary="Sources activées enregistrées")
+    db.commit()
     return _retour("Sources enregistrées.")
 
 
 @router.post("/parametres/historique")
 async def sauver_historique(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
     await enforce_csrf(request, db)
-    require_user(request, db, "admin")
+    user = require_user(request, db, "admin")
     form = await request.form()
     history = min(100, max(1, int(form.get("history_limit") or 10)))
     set_setting(db, "history_limit", history)
+    from app.auditlog import record_audit
+
+    record_audit(db, category="parametre", account=user.username, summary=f"Historique des vérifications : {history}")
+    db.commit()
     return _retour("Nombre de vérifications enregistré.")
 
 
@@ -322,13 +330,13 @@ def correspondances(request: Request, db: Session = Depends(get_db)) -> HTMLResp
 @router.post("/correspondances")
 async def decider_correspondance(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
     await enforce_csrf(request, db)
-    require_user(request, db, "technicien")
+    user = require_user(request, db, "technicien")
     form = await request.form()
     from app.actions.mapping import set_review
 
     decision = str(form.get("decision") or "")
     try:
-        set_review(db, str(form.get("nom") or ""), decision, str(form.get("produit") or ""))
+        set_review(db, str(form.get("nom") or ""), decision, str(form.get("produit") or ""), account=user.username)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RedirectResponse("/correspondances?message=Correspondance enregistrée.", status_code=303)
@@ -380,6 +388,15 @@ def export_pdf(request: Request, db: Session = Depends(get_db)) -> Response:
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="plan-maj.pdf"'},
     )
+
+
+@router.get("/audit", response_class=HTMLResponse)
+def audit(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db, "admin")
+    from app.models.audit import AuditEvent
+
+    events = list(db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(200)))
+    return render(request, "audit.html", events=events)
 
 
 def _retour(message: str) -> RedirectResponse:

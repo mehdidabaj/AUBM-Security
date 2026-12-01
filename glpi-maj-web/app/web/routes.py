@@ -136,7 +136,7 @@ async def logout(request: Request, db: Session = Depends(get_db)) -> RedirectRes
 @router.post("/comptes", response_class=HTMLResponse)
 async def create_account(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     await enforce_csrf(request, db)
-    require_user(request, db, "admin")
+    user = require_user(request, db, "admin")
     form = await request.form()
     try:
         create_user(
@@ -144,6 +144,7 @@ async def create_account(request: Request, db: Session = Depends(get_db)) -> HTM
             str(form.get("username") or ""),
             str(form.get("password") or ""),
             str(form.get("role") or "lecture"),
+            actor=user.username,
         )
     except AuthError as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc

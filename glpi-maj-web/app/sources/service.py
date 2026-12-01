@@ -837,6 +837,15 @@ def force_bulletin_replacement(db: Session, settings: Settings, actor: str, **kw
         count_before=before,
         count_after=after,
     )
+    from app.auditlog import record_audit
+
+    record_audit(
+        db,
+        category="source",
+        account=actor,
+        summary=f"Remplacement forcé CERT-FR : {before} → {after}",
+    )
+    db.commit()
     return before, after
 
 

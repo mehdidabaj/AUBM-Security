@@ -26,7 +26,10 @@ def build_model(db: Session, settings: Settings) -> dict:
     board = dashboard(db, settings)
     run = latest_successful(db)
     produits: dict[str, str] = {}
+    all_postes = []
     postes = []
+    a_verifier = []
+    non_evalue = []
     vigilance = []
     if run is not None:
         grouped = actions_by_computer(db, run)
@@ -37,7 +40,7 @@ def build_model(db: Session, settings: Settings) -> dict:
             autres = [item.title for item in actions if item.severity == "autre"]
             priority = priority_of(actions)
             contact = computer.agent.last_contact if computer.agent is not None else None
-            postes.append(
+            all_postes.append(
                 {
                     "nom": computer.name,
                     "service": computer.group_name or "—",
@@ -65,8 +68,14 @@ def build_model(db: Session, settings: Settings) -> dict:
                     ],
                 }
             )
-        postes = [item for item in postes if item["priorite"] in {"critique", "important", "faible"}]
-        postes.sort(key=lambda item: (item["service"].casefold(), _PRIORITE.get(item["priorite"], 9), item["nom"].casefold()))
+        def _take(keys: set[str]) -> list[dict]:
+            chosen = [item for item in all_postes if item["priorite"] in keys]
+            chosen.sort(key=lambda item: (item["service"].casefold(), _PRIORITE.get(item["priorite"], 9), item["nom"].casefold()))
+            return chosen
+
+        postes = _take({"critique", "important", "faible"})
+        a_verifier = _take({"a_verifier"})
+        non_evalue = _take({"non_evalue"})
         critiques = [item["nom"] for item in postes if item["priorite"] == "critique"]
         if critiques:
             vigilance.append("Postes critiques : " + ", ".join(critiques))
@@ -80,15 +89,22 @@ def build_model(db: Session, settings: Settings) -> dict:
     if not vigilance:
         vigilance.append("Aucun point de vigilance.")
     ordre = sorted(produits, key=lambda slug: produits[slug].lower())
+    parts = board.get("repartition") or {}
     return {
         "date": now_gmt(),
         "chiffres": {
             "analyses": board.get("analyses", 0),
-            "a_jour": board.get("a_jour", 0),
+            "a_jour": parts.get("a_jour", board.get("a_jour", 0)),
             "a_mettre_a_jour": board.get("a_mettre_a_jour", 0),
-            "critiques": board.get("critiques", 0),
+            "critiques": parts.get("critique", board.get("critiques", 0)),
+            "importants": parts.get("important", 0),
+            "faibles": parts.get("faible", 0),
+            "a_verifier": parts.get("a_verifier", 0),
+            "non_evalue": parts.get("non_evalue", 0),
             "actions": board.get("actions", 0),
         },
+        "a_verifier": a_verifier if run is not None else [],
+        "non_evalue": non_evalue if run is not None else [],
         "logiciels": software_rows(db),
         "vigilance": vigilance,
         "fraicheur": fraicheur,
