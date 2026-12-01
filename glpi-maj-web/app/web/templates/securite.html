@@ -12,7 +12,7 @@
     <span><strong>{{ (vue.alertes + vue.avis)|selectattr("lie")|list|length }}</strong> lié{{ "s" if (vue.alertes + vue.avis)|selectattr("lie")|list|length != 1 else "" }} au parc</span>
   </div>
   {% if vue.lien == "parc" %}
-  <p class="muted">Bulletins CERT-FR des {{ vue.jours }} derniers jours qui citent nommément un système ou un logiciel installé sur le parc.</p>
+  <p class="muted">Dernier bulletin CERT-FR de chaque sujet qui cite nommément un système ou un logiciel installé sur le parc. Une vérification remplace les avis et alertes précédents.</p>
   {% elif vue.lien == "logiciel" %}
   <p class="muted">Avis et alertes qui concernent un logiciel.</p>
   {% elif vue.lien == "materiel" %}
@@ -22,7 +22,7 @@
   {% elif vue.lien == "suivis" %}
   <p class="muted">Dernier bulletin de chaque sujet marqué « Me concerne », qu'il soit dans le parc ou non. La page <a href="/suivis">Me concerne</a> le détaille. Une mise à jour des sources remplace un bulletin plus ancien ou le marque clôturé.</p>
   {% else %}
-  <p class="muted">Bulletins CERT-FR des {{ vue.jours }} derniers jours, triés par type : rançongiciel, matériel, puis logiciel. « Me concerne » suit ensuite ce sujet, qu'il soit dans le parc ou non.</p>
+  <p class="muted">Dernier bulletin CERT-FR de chaque sujet, le plus récent en date, trié par type : rançongiciel, matériel, puis logiciel. Une vérification remplace les avis et alertes précédents. « Me concerne » suit ensuite ce sujet, qu'il soit dans le parc ou non.</p>
   {% endif %}
   {% if vue.en_cours %}
   <p>Mise à jour des sources en cours. Cette page se remplit dès que le CERT-FR est lu.</p>

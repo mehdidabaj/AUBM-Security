@@ -98,25 +98,35 @@ def story_for(model: dict) -> list:
     for line in model["vigilance"]:
         story.append(Paragraph("• " + escape(line), styles["body"]))
     story.append(Paragraph(SECTIONS[3], styles["h"]))
-    synthese = [["Poste", "Service", "Priorité", "À jour", "Actions"]]
-    for poste in model["postes"]:
-        synthese.append(
-            [
-                poste["nom"],
-                poste["service"],
-                poste["priorite_libelle"],
-                poste["a_jour"],
-                str(poste["nombre"]),
-            ]
-        )
-    if len(synthese) == 1:
-        synthese.append(["Aucun poste", "—", "—", "—", "—"])
-    story.append(_table(synthese, styles))
+    _append_services(
+        story,
+        model["postes"],
+        styles,
+        ["Poste", "Priorité", "À jour", "Actions", "Inventaire", "Agent"],
+        lambda poste: [
+            poste["nom"],
+            poste["priorite_libelle"],
+            poste["a_jour"],
+            str(poste["nombre"]),
+            poste["inventaire_maj"],
+            poste["agent"],
+        ],
+    )
     story.append(Paragraph(SECTIONS[4], styles["h"]))
     if not model["postes"]:
         story.append(Paragraph("Aucune action à détailler.", styles["body"]))
+    last_service = None
     for poste in model["postes"]:
+        if poste["service"] != last_service:
+            story.append(Paragraph("Service : " + escape(poste["service"]), styles["poste"]))
+            last_service = poste["service"]
         story.append(Paragraph(escape(poste["nom"]), styles["poste"]))
+        story.append(
+            Paragraph(
+                f"Inventaire {escape(poste['inventaire_maj'])} · Agent {escape(poste['agent'])}",
+                styles["meta"],
+            )
+        )
         story.append(
             Paragraph(
                 f'<link href="{escape(poste["lien"])}">Fiche GLPI</link>',
@@ -133,6 +143,24 @@ def story_for(model: dict) -> list:
             detail = escape(action["detail"]) if action["detail"] else ""
             story.append(Paragraph(f"{title} — {detail}" if detail else title, styles["body"]))
     return story
+
+
+def _append_services(story, postes: list[dict], styles, header: list[str], row_of) -> None:
+    if not postes:
+        story.append(_table([header, ["Aucun poste critique, important ou faible."] + ["—"] * (len(header) - 1)], styles))
+        return
+    last = None
+    batch = [header]
+    for poste in postes:
+        if poste["service"] != last:
+            if len(batch) > 1:
+                story.append(_table(batch, styles))
+            story.append(Paragraph("Service : " + escape(poste["service"]), styles["poste"]))
+            batch = [header]
+            last = poste["service"]
+        batch.append(row_of(poste))
+    if len(batch) > 1:
+        story.append(_table(batch, styles))
 
 
 def _register_fonts() -> None:

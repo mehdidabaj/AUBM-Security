@@ -89,9 +89,10 @@ def test_les_bulletins_restent_listes_si_une_fiche_echoue(app):
     try:
         http = httpx.Client(transport=httpx.MockTransport(handler))
         count = _collect_certfr(db, http, list(PRODUCTS.values()), lambda _seconds: None, datetime(2026, 11, 18))
-        assert count == 3
+        assert count == 2
         references = {row["reference"] for row in payload_of(get_cache(db, "certfr", "bulletins"))["items"]}
-        assert "CERTFR-2026-AVI-0002" in references
+        assert references == {"CERTFR-2026-ALE-001", "CERTFR-2026-AVI-0002"}
+        assert "CERTFR-2026-AVI-0001" not in references
         assert "CERTFR-2024-AVI-0001" not in references
     finally:
         db.close()
@@ -360,7 +361,7 @@ def test_collecte_limitee_a_linventaire_etag_et_remplacement(app, tmp_path):
         assert certfr["CVE-2026-9999"]["severite"] == "critique"
         assert certfr["CVE-2026-1000"]["severite"] == "critique"
         bulletins = {row["reference"]: row for row in payload_of(get_cache(db, "certfr", "bulletins"))["items"]}
-        assert set(bulletins) == {"CERTFR-2026-ALE-001", "CERTFR-2026-AVI-0001", "CERTFR-2026-AVI-0002"}
+        assert set(bulletins) == {"CERTFR-2026-ALE-001", "CERTFR-2026-AVI-0002"}
         assert bulletins["CERTFR-2026-ALE-001"]["alert"] is True
         assert bulletins["CERTFR-2026-ALE-001"]["products"] == ["chrome"]
         assert bulletins["CERTFR-2026-AVI-0002"]["products"] == []

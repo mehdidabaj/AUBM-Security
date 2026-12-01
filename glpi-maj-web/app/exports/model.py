@@ -14,6 +14,9 @@ from app.web.queries import SEVERITY_LABELS, _computers, actions_by_computer, da
 from app.sources.cache import source_overview
 
 
+_PRIORITE = {"critique": 0, "important": 1, "faible": 2}
+
+
 def now_gmt() -> str:
     return format_gmt(utcnow())
 
@@ -33,11 +36,14 @@ def build_model(db: Session, settings: Settings) -> dict:
             cellules = _cells(db, computer, actions, produits)
             autres = [item.title for item in actions if item.severity == "autre"]
             priority = priority_of(actions)
+            contact = computer.agent.last_contact if computer.agent is not None else None
             postes.append(
                 {
                     "nom": computer.name,
                     "service": computer.group_name or "—",
                     "inventaire": format_gmt(computer.last_inventory_at),
+                    "inventaire_maj": format_gmt(computer.inventory_updated_at),
+                    "agent": format_gmt(contact),
                     "a_jour": "Oui" if is_up_to_date(actions, count_low) else "Non",
                     "priorite": priority,
                     "priorite_libelle": SEVERITY_LABELS.get(priority, priority),
@@ -57,6 +63,8 @@ def build_model(db: Session, settings: Settings) -> dict:
                     ],
                 }
             )
+        postes = [item for item in postes if item["priorite"] in {"critique", "important", "faible"}]
+        postes.sort(key=lambda item: (item["service"].casefold(), _PRIORITE.get(item["priorite"], 9), item["nom"].casefold()))
         critiques = [item["nom"] for item in postes if item["priorite"] == "critique"]
         if critiques:
             vigilance.append("Postes critiques : " + ", ".join(critiques))

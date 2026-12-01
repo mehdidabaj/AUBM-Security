@@ -152,6 +152,7 @@ button.linkish, .linkish {
 .badge.ok, .badge.a-jour { background: var(--ok); }
 
 table { width: 100%; border-collapse: collapse; background: #fff; }
+.table-scroll { overflow-x: auto; }
 th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: 0.78rem; color: var(--muted); font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; }
 tbody tr:hover { background: #f7fafb; }

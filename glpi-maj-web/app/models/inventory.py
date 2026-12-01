@@ -46,6 +46,7 @@ class ComputerRecord(Base):
     os_version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     os_build: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     last_inventory_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    inventory_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     check_run: Mapped[CheckRun] = relationship(back_populates="computers")
     software: Mapped[list["SoftwareInstall"]] = relationship(

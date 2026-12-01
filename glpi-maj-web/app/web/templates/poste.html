@@ -12,6 +12,8 @@
     <div><dt>Service</dt><dd>{{ detail.computer.group_name or "—" }}</dd></div>
     <div><dt>Système</dt><dd>{{ detail.computer.os_name }} {{ detail.computer.os_version }}{% if detail.computer.os_build %} ({{ detail.computer.os_build }}){% endif %}</dd></div>
     <div><dt>Dernière modification GLPI</dt><dd>{{ detail.computer.last_inventory_at|gmt }} (heure GMT)</dd></div>
+    <div><dt>Dernière mise à jour de l'inventaire</dt><dd>{{ detail.computer.inventory_updated_at|gmt }} (heure GMT)</dd></div>
+    <div><dt>Dernier contact agent</dt><dd>{% if detail.computer.agent %}{{ detail.computer.agent.last_contact|gmt }}{% else %}—{% endif %} (heure GMT)</dd></div>
   </dl>
   {% if detail.hors_ligne %}
   <p class="notice">Ce poste n'a pas été modifié dans GLPI depuis plus de 3 jours. Le démarrer ou forcer l'agent installé.</p>
