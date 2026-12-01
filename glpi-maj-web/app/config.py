@@ -65,6 +65,7 @@ class Settings:
     msrc_history_months: int
     debian_tracker_url: str
     debian_tracker_hours: int
+    auto_check_time: str
 
     @property
     def demo_active(self) -> bool:
@@ -120,7 +121,20 @@ def load_settings(env_file: str | None = None) -> Settings:
             "https://security-tracker.debian.org/tracker/data/json",
         ),
         debian_tracker_hours=_positive(get("DEBIAN_TRACKER_HOURS", "24"), 24),
+        auto_check_time=_clock(get("AUTO_CHECK_TIME", "02:00")),
     )
+
+
+def _clock(value: str) -> str:
+    """Heure GMT HH:MM. Une valeur vide désactive la vérification automatique."""
+    import re
+
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", text):
+        return text
+    return "02:00"
 
 
 def _positive(value: str, default: int) -> int:

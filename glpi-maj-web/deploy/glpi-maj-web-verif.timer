@@ -1,0 +1,10 @@
+[Unit]
+Description=Planifie la vérification quotidienne de glpi-maj-web
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+Unit=glpi-maj-web-verif.service
+
+[Install]
+WantedBy=timers.target

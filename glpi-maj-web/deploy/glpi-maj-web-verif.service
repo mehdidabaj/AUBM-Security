@@ -1,0 +1,12 @@
+[Unit]
+Description=Vérification planifiée du parc GLPI
+After=glpi-maj-web.service
+
+[Service]
+Type=oneshot
+User=glpimaj
+Group=glpimaj
+WorkingDirectory=/opt/glpi-maj-web
+Environment=GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env
+ExecStart=/opt/glpi-maj-web/.venv/bin/python -m app.cli verifier
+SyslogIdentifier=glpi-maj-web-verif

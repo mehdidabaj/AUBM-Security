@@ -72,12 +72,23 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--username", default="")
     admin.add_argument("--password", default="")
     admin.add_argument("--force", action="store_true", help="Remplace le mot de passe s'il existe déjà")
+    sub.add_parser("verifier", help="Lance la vérification planifiée si aucune n'est en cours")
 
     args = parser.parse_args(argv)
     settings = load_settings()
     if args.command == "upgrade":
         upgrade_database()
         print("Base à jour.")
+        return 0
+    if args.command == "verifier":
+        from app.glpi.service import run_scheduled_verification
+
+        factory = make_session_factory(make_engine(settings.database_url))
+        db = factory()
+        try:
+            print(run_scheduled_verification(db, settings))
+        finally:
+            db.close()
         return 0
     if args.command == "create-admin":
         username = args.username or settings.admin_user or "admin"

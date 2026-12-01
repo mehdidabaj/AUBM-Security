@@ -92,6 +92,7 @@ def build_model(db: Session, settings: Settings) -> dict:
     parts = board.get("repartition") or {}
     return {
         "date": now_gmt(),
+        "exemple": not (settings.glpi_app_token.strip() and settings.glpi_user_token.strip()),
         "chiffres": {
             "analyses": board.get("analyses", 0),
             "a_jour": parts.get("a_jour", board.get("a_jour", 0)),

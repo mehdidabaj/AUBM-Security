@@ -78,6 +78,8 @@ def _extra(sheet, title: str, postes: list[dict], model: dict) -> None:
 def _resume(book: Workbook, model: dict) -> None:
     sheet = book.create_sheet("Résumé")
     chiffres = model["chiffres"]
+    if model.get("exemple"):
+        sheet.append(["DONNÉES D'EXEMPLE"])
     sheet.append(["Indicateur", "Nombre"])
     for label, key in (
         ("Postes analysés", "analyses"),

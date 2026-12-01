@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  {% if donnees_exemple %}
+  <p class="notice">DONNÉES D'EXEMPLE</p>
+  {% endif %}
   <main class="auth-wrap">
     <form class="card auth-card" method="post" action="/connexion">
       <p class="eyebrow">Application interne</p>

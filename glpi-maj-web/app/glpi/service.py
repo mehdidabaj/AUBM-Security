@@ -907,6 +907,21 @@ def _spawn_verification(app, run_id: int) -> None:
     threading.Thread(target=worker, name="glpi-maj-verification", daemon=True).start()
 
 
+def run_scheduled_verification(db: Session, settings: Settings) -> str:
+    """Vérification lancée par le minuteur. Ne démarre pas si une autre est déjà en cours."""
+    if not (settings.auto_check_time or "").strip():
+        return "desactivee"
+    current = db.scalar(select(CheckRun).where(CheckRun.status == "running").order_by(CheckRun.id.desc()))
+    if current is not None:
+        current = _expire_if_stale(db, current)
+    if current is not None and current.status == "running":
+        return "deja"
+    origin = "demo" if settings.demo_active else "glpi"
+    run = _open_run(db, origin)
+    run_verification(db, settings, run_id=run.id)
+    return "terminee"
+
+
 def start_verification(app, db: Session) -> CheckRun:
     """Démarre une vérification si aucune n'est déjà en cours, et la renvoie."""
     with _VERIFICATION_LOCK:

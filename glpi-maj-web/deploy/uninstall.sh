@@ -16,9 +16,13 @@ fi
 
 systemctl disable --now glpi-maj-web.service 2>/dev/null || true
 systemctl disable --now glpi-maj-web-backup.timer 2>/dev/null || true
+systemctl disable --now glpi-maj-web-verif.timer 2>/dev/null || true
 rm -f /etc/systemd/system/glpi-maj-web.service \
     /etc/systemd/system/glpi-maj-web-backup.service \
-    /etc/systemd/system/glpi-maj-web-backup.timer
+    /etc/systemd/system/glpi-maj-web-backup.timer \
+    /etc/systemd/system/glpi-maj-web-verif.service \
+    /etc/systemd/system/glpi-maj-web-verif.timer
+rm -rf /etc/systemd/system/glpi-maj-web-verif.timer.d
 systemctl daemon-reload
 
 if command -v a2dissite >/dev/null 2>&1; then

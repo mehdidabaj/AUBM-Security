@@ -86,6 +86,18 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
   bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli create-admin --force'
 ```
 
+## Vérification automatique
+
+`AUTO_CHECK_TIME` (défaut `02:00`, heure GMT) installe le minuteur `glpi-maj-web-verif.timer` via `install.sh` et `update.sh`. Une valeur vide le désactive. La commande `python -m app.cli verifier` ne démarre rien si une vérification est déjà en cours.
+
+## Restauration
+
+`sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db` arrête le service, remplace la base par la sauvegarde choisie, puis redémarre le service. L'ancienne base est copiée à côté, avec le suffixe `.avant-restauration`.
+
+## HTTPS
+
+Apache publie déjà le service sur le port 8090 et le relaie vers `127.0.0.1:8001`. Pour un certificat interne, créez-le avec l'autorité de l'organisation, puis ajoutez dans le site Apache un hôte `*:8090` avec `SSLEngine on`, `SSLCertificateFile` et `SSLCertificateKeyFile`. Activez `ssl` (`a2enmod ssl`) et gardez le mandataire vers `http://127.0.0.1:8001/`. Les cookies de session peuvent alors passer en `SESSION_COOKIE_SECURE=1`.
+
 ## Mise à jour
 
 Depuis le clone d'origine enregistré dans `/etc/glpi-maj-web/repo_root` :

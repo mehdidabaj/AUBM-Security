@@ -35,4 +35,7 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web.service /etc/systemd/system/glpi-maj-web.service
 systemctl daemon-reload
 systemctl restart glpi-maj-web
+# shellcheck source=verif-timer.sh
+. "$(cd "$(dirname "$0")" && pwd)/verif-timer.sh"
+install_verif_timer /etc/glpi-maj-web/config.env
 echo "Mise à jour terminée."

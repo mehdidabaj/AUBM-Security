@@ -9,8 +9,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | 0 — tag et ce fichier | fait | — | — |
 | A — fin de la phase 1 | fait | [#10](https://github.com/mehdidabaj/AUBM-Security/pull/10) | `7c4ef7e` |
 | B — classement et traçabilité | fait | [#11](https://github.com/mehdidabaj/AUBM-Security/pull/11) | `fdb99b6` |
-| C — couverture | fait | pull request de cette branche | squash « Étape C » |
-| D — exploitation et sécurité | à faire | — | — |
+| C — couverture | fait | [#12](https://github.com/mehdidabaj/AUBM-Security/pull/12) | `bf43221` |
+| D — exploitation et sécurité | fait | pull request de cette branche | squash « Étape D » |
 | E — parc d'exemple et documentation | à faire | — | — |
 | F — nettoyage du code | à faire | — | — |
 | G — règles permanentes | à faire | — | — |
@@ -29,3 +29,6 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Le Security Tracker ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est classé comme une CVE sans note. Un paquet vulnérable sans version corrigée est « à vérifier ».
 - Microsoft 365 sans canal lisible est comparé au build le plus ancien des canaux connus.
 - `DEBIAN_TRACKER_URL` et `DEBIAN_TRACKER_HOURS` (24). Au démarrage, une source nouvelle est cochée.
+- `AUTO_CHECK_TIME` vaut `02:00` GMT. Vide, le minuteur est désactivé. Une vérification déjà en cours n'est pas relancée.
+- Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache.
+- Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
