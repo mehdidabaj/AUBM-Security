@@ -17,8 +17,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | H — test virtuel | fait | [#17](https://github.com/mehdidabaj/AUBM-Security/pull/17) | `250a78d` |
 | I — branches et clôture | fait | pull request de cette branche | squash « Étape I » |
 | F1 — accès et HTTPS | fait | [#20](https://github.com/mehdidabaj/AUBM-Security/pull/20) | `a3cbec9` |
-| F2 — fréquences | fait | pull request de cette branche | squash « F2 » |
-| F3 — déploiement sûr | à faire | — | — |
+| F2 — fréquences | fait | [#21](https://github.com/mehdidabaj/AUBM-Security/pull/21) | `e1ddada` |
+| F3 — déploiement sûr | fait | pull request de cette branche | squash « F3 » |
 | F4 — retour en arrière | à faire | — | — |
 | F5 — contrôle après déploiement | à faire | — | — |
 | F6 — corrections diverses | à faire | — | — |
@@ -40,6 +40,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - `HTTPS_ENABLED=oui` sans certificat ou clé lisible laisse le port en HTTP et avertit, pour ne pas couper le service. HSTS (`max-age=31536000`, sans `includeSubDomains`) n'est envoyé que lorsque le certificat est réellement servi. Le cookie `Secure` est posé si HTTPS est actif ou si `SESSION_COOKIE_SECURE=1`.
 - `/docs`, `/redoc` et `/openapi.json` sont toujours fermés : l'application créée est celle de production. `style-src 'unsafe-inline'` reste autorisé pour la barre de progression déjà écrite en attribut `style`.
 - `AUTO_CHECK_HOURS` vaut 1. La vérification horaire relit GLPI en incrémental et recalcule tous les postes avec le cache. Au démarrage, elle ne part que si la dernière réussite est plus ancienne que ce délai (au plus égal : on ne relance pas). `0` ou vide désactive, sans avertissement si la valeur `1` est déjà dans `config.env`.
+- `update.sh` exige 200 Mo libres, une sauvegarde du jour dont `PRAGMA integrity_check` vaut `ok`, un dépôt sans modification locale et aucune vérification `running` (attente de 10 minutes). Le commit d'avant la mise à jour et le fichier de sauvegarde sont écrits dans `dernier-deploiement.json`. Le contrôle de santé et le retour en arrière sont appelés dès que `check.sh` et `rollback.sh` sont en place (étapes F5 et F4).
 - Les sources suivent `REFRESH_CERTFR_HOURS` 4, `REFRESH_KEV_HOURS` 6, `REFRESH_DEBIAN_HOURS` 12, `REFRESH_MSRC_HOURS` 24, `REFRESH_EPSS_HOURS` 24, `REFRESH_GITHUB_HOURS` 24. `WINGET_MAX_AGE_HOURS` reste 24. Les notes MITRE ne sont pas reprogrammées : seulement une CVE nouvelle ou sans note. Un échec est retenté aux trois passages suivants, puis au délai normal. « Lancer une vérification » continue de remplacer les bulletins comme avant ; le passage automatique, lui, respecte ces délais.
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
