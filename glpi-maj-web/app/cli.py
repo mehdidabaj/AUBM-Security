@@ -86,7 +86,17 @@ def main(argv: list[str] | None = None) -> int:
         factory = make_session_factory(make_engine(settings.database_url))
         db = factory()
         try:
-            print(run_scheduled_verification(db, settings))
+            result = run_scheduled_verification(db, settings)
+            if result == "terminee":
+                from app.settings_store import get_setting
+
+                print(get_setting(db, "verification_automatique", result))
+            elif result == "deja":
+                print("Vérification automatique non lancée : une vérification est déjà en cours.")
+            elif result == "desactivee":
+                print("Vérification automatique désactivée.")
+            else:
+                print(result)
         finally:
             db.close()
         return 0

@@ -38,6 +38,9 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
     db = request.app.state.SessionLocal()
     try:
         user = current_user(request, db)
+        from app.settings_store import get_setting
+
+        verification_automatique = get_setting(db, "verification_automatique", "") if user is not None else ""
         csrf = request.cookies.get(CSRF_COOKIE, "")
         if user is not None:
             from app.auth.service import get_valid_session
@@ -56,6 +59,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "role_rank": ROLE_RANK,
         "gravites": SEVERITY_LABELS,
         "donnees_exemple": _donnees_exemple(request),
+        "verification_automatique": verification_automatique,
     }
     payload.update(context)
     response = _templates(request).TemplateResponse(request, name, payload, status_code=status_code)

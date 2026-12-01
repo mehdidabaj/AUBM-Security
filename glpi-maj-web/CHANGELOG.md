@@ -9,7 +9,7 @@
 - Paquets Debian comparés au Security Tracker, cache de 24 heures.
 - Microsoft 365 Apps comparé par canal, sinon au build le plus ancien des canaux connus.
 - Référentiel local `app/referentiel/fins_de_support.json`.
-- Minuteur `glpi-maj-web-verif.timer` à `AUTO_CHECK_TIME` (02:00 GMT par défaut).
+- Minuteur `glpi-maj-web-verif.timer` : au démarrage du serveur, puis toutes les `AUTO_CHECK_HOURS` heures (défaut 1). Un bandeau indique que la vérification automatique est terminée.
 - Attente puis cache en cas de quota GitHub.
 - Bandeau « DONNÉES D'EXEMPLE » tant que les jetons GLPI sont vides.
 - `deploy/restore.sh` restaure une sauvegarde quotidienne.

@@ -29,7 +29,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Le Security Tracker ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est classé comme une CVE sans note. Un paquet vulnérable sans version corrigée est « à vérifier ».
 - Microsoft 365 sans canal lisible est comparé au build le plus ancien des canaux connus.
 - `DEBIAN_TRACKER_URL` et `DEBIAN_TRACKER_HOURS` (24). Au démarrage, une source nouvelle est cochée.
-- `AUTO_CHECK_TIME` vaut `02:00` GMT. Vide, le minuteur est désactivé. Une vérification déjà en cours n'est pas relancée.
+- `AUTO_CHECK_HOURS` vaut 1. La vérification part une minute après le démarrage du serveur, puis toutes les heures. Un bandeau et une ligne d'audit indiquent qu'elle est terminée. `0` ou vide désactive. Une vérification déjà en cours n'est pas relancée. `AUTO_CHECK_TIME` n'est plus une heure fixe.
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
 - Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
