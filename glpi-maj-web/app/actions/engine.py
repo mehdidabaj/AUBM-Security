@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from app.actions.versions import (
     highest_version,
     is_outdated,
     parse_version,
-    windows_patch_behind,
+    windows_update_level,
 )
 from app.glpi.normalize import canonical_windows_build
 from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction
@@ -244,23 +244,56 @@ def _windows_actions(db, run, computer, rules) -> list[ComputedAction]:
                 WINDOWS_GUIDE,
             )
         )
-    target = version_target(db, f"windows-{feature.lower()}")
-    if target and computer.os_build and windows_patch_behind(computer.os_build, target["version"]):
-        actions.append(
-            _make(
-                run,
-                computer,
-                f"windows-{feature.lower()}",
-                "windows_update",
-                rules["windows_update_severity"],
-                rules["windows_update_title"],
-                computer.os_build,
-                target["version"],
-                [],
-                target.get("url") or MSRC_GUIDE,
-            )
-        )
+    patch = _windows_patch(db, run, computer, feature)
+    if patch is not None:
+        actions.append(patch)
     return actions
+
+
+def _windows_patch(db, run, computer, feature: str):
+    """Correctif cumulatif. Un build sans révision n'est jamais considéré à jour."""
+    slug = f"windows-{feature.lower()}"
+    build = canonical_windows_build(computer.os_build)
+    if not build:
+        return None
+    target = version_target(db, slug) or {}
+    if "." not in build:
+        return _make(
+            run,
+            computer,
+            slug,
+            "windows_update",
+            _runtime().unknown_cve_severity,
+            "Version inconnue du correctif Windows",
+            "version inconnue",
+            str(target.get("version") or ""),
+            [],
+            target.get("url") or MSRC_GUIDE,
+            "Le build GLPI n'a pas de révision. Le correctif cumulatif ne peut pas être comparé.",
+        )
+    if not target.get("version"):
+        return None
+    level = windows_update_level(
+        build,
+        target,
+        kev_ids=_kev_ids(db),
+        now=utcnow(),
+        grace_days=_runtime().windows_patch_grace_days,
+    )
+    if level is None:
+        return None
+    return _make(
+        run,
+        computer,
+        slug,
+        "windows_update",
+        level,
+        "Installer le dernier correctif Windows Update",
+        build,
+        str(target.get("version") or ""),
+        [],
+        target.get("url") or MSRC_GUIDE,
+    )
 
 
 def _version_action(db, run, computer, slug, installs, critical, important, match=None) -> ComputedAction | None:
@@ -290,7 +323,7 @@ def _version_action(db, run, computer, slug, installs, critical, important, matc
         return None
     if slug in {"reader", "acrobat"} and adobe_file_version_hides_track(installed, target["version"]):
         return None
-    cves = _without_waived(db, slug, installed, _cves_for(db, slug))
+    cves = [item for item in _without_waived(db, slug, installed, _cves_for(db, slug)) if _range_allows(installed, item)]
     ranged = _covered_by_range(installed, cves)
     outdated = is_outdated(installed, target["version"], target.get("mode") or "ge")
     if not outdated and not ranged:
@@ -391,12 +424,12 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
     if not isinstance(certfr, dict):
         return []
     found = []
-    oldest = utcnow().year - 1
+    now = utcnow()
+    max_age = _runtime().cve_max_age_days
     for cve_id, row in certfr.items():
         if not isinstance(row, dict) or slug not in (row.get("products") or []):
             continue
-        year = _bulletin_year(row)
-        if year and year < oldest:
+        if not cve_within_policy(row, now, max_age):
             continue
         alert = bool(row.get("alert"))
         cvss = row.get("cvss")
@@ -417,6 +450,8 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
                 "epss": row.get("epss") if isinstance(row.get("epss"), (int, float)) else None,
                 "ranges": row.get("ranges") or [],
                 "reference": row.get("reference") or "",
+                "cvss_origin": row.get("cvss_origin") or "",
+                "revised": row.get("revised") or row.get("published") or "",
             }
         )
     rank = {"critique": 0, "important": 1, "moyenne": 2, "faible": 3}
@@ -424,10 +459,47 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
     return found
 
 
-def _bulletin_year(row: dict) -> int:
-    blob = " ".join(str(row.get(key) or "") for key in ("reference", "url", "certfr_url"))
-    match = re.search(r"CERTFR-(\d{4})-", blob.upper())
-    return int(match.group(1)) if match else 0
+def cve_within_policy(row: dict, now: datetime, max_age_days: int) -> bool:
+    """KEV, CVSS ≥ 7 ou absence de note : pas de limite d'âge. Les autres suivent la date du bulletin."""
+    if row.get("kev"):
+        return True
+    cvss = row.get("cvss")
+    if not isinstance(cvss, (int, float)) or float(cvss) >= 7:
+        return True
+    if max_age_days == 0:
+        return True
+    published = _bulletin_date(row)
+    if published is None:
+        return False
+    return now - published < timedelta(days=max_age_days)
+
+
+def _bulletin_date(row: dict) -> datetime | None:
+    for key in ("published", "revised"):
+        text = str(row.get(key) or "").strip()
+        if not text:
+            continue
+        for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(text[:19], fmt)
+            except ValueError:
+                continue
+    return None
+
+
+def _kev_ids(db: Session) -> set[str]:
+    catalog = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(catalog, dict):
+        return set()
+    return {str(cve_id) for cve_id, row in catalog.items() if isinstance(row, dict) and row.get("kev")}
+
+
+def _range_allows(installed: str, item: dict) -> bool:
+    """Sans plage, la CVE reste citée. Avec plage, seule une version dedans crée l'action."""
+    ranges = item.get("ranges") or []
+    if not ranges:
+        return True
+    return version_in_ranges(installed, ranges) is True
 
 
 def _best_url(cves: list[dict], fallback: str) -> str:
@@ -611,6 +683,8 @@ def _explain(match, installed: str, target: str, cves: list[dict], severity: str
                 extra.append("KEV")
             if isinstance(item.get("epss"), (int, float)):
                 extra.append(f"EPSS {item['epss']}")
+            if item.get("cvss_origin"):
+                extra.append(f"score {item['cvss_origin']}")
             suffix = f" ({', '.join(extra)})" if extra else ""
             bits.append(f"{item.get('id')} {note}{suffix}")
         parts.append("Failles : " + " ; ".join(bits) + ".")

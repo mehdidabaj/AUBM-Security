@@ -167,7 +167,7 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert is_up_to_date(list(kinds.values()), False) is True
 
         wu = _kinds(db, 2)
-        assert wu["windows_update:windows-26h2"].severity == "critique"
+        assert wu["windows_update:windows-26h2"].severity == "important"
         assert wu["windows_update:windows-26h2"].installed_version == "26300.9818"
         assert wu["windows_update:windows-26h2"].target_version == "26300.9974"
         assert wu["version:m365"].severity == "faible"
@@ -183,7 +183,7 @@ def test_regles_fixes_seuils_et_suivi(app):
         assert "CVE-2026-1000" in chrome.cves_json
         assert "cert.cyber.gouv.fr" in chrome.source_url
         assert _kinds(db, 4)["windows_upgrade:windows-25h2"].severity == "important"
-        assert _kinds(db, 4)["windows_update:windows-25h2"].severity == "critique"
+        assert _kinds(db, 4)["windows_update:windows-25h2"].severity == "important"
 
         java = _kinds(db, 5)["version:java8"]
         assert java.installed_version == "8u401"
@@ -252,7 +252,9 @@ def test_certfr_relie_les_cves_au_produit(app):
                         "id": "CVE-2018-0001",
                         "url": "https://www.cert.cyber.gouv.fr/avis/CERTFR-2018-AVI-0099/",
                         "summary": "Ancien avis Chrome",
-                        "alert": True,
+                        "alert": False,
+                        "cvss": 5.0,
+                        "revised": "2018-03-01",
                         "products": ["chrome"],
                     },
                 }
@@ -363,7 +365,8 @@ def test_versions_deja_courantes_ne_font_pas_action(app):
             "demo",
         )
         current = _kinds(db, 1)
-        assert "windows_update:windows-26h2" not in current
+        assert current["windows_update:windows-26h2"].installed_version == "version inconnue"
+        assert is_up_to_date([current["windows_update:windows-26h2"]], False) is False
         assert "version:reader" not in current
         assert "version:powershell" not in current
         run = latest_successful(db)

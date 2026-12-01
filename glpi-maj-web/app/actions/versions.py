@@ -95,6 +95,57 @@ def is_outdated(installed: object, target: object, mode: str = "ge") -> bool | N
     return compared < 0
 
 
+def windows_update_level(
+    installed: object,
+    target: dict,
+    *,
+    kev_ids: set[str] | None = None,
+    now: datetime | None = None,
+    grace_days: int = 14,
+) -> str | None:
+    """Gravité du retard de correctif, ou None pendant le délai de grâce ou si le build est à jour.
+
+    Un seul correctif cumulatif de retard est important. Deux ou plus, ou un correctif
+    qui ferme une CVE du catalogue KEV, est critique.
+    """
+    from datetime import datetime as clock
+    from datetime import timedelta
+
+    moment = now or clock.utcnow()
+    published = _calendar_date(target.get("release_date"))
+    if published is not None and grace_days > 0 and moment < published + timedelta(days=grace_days):
+        return None
+    latest = str(target.get("version") or "")
+    known = []
+    for item in target.get("builds") or []:
+        version = item.get("version") if isinstance(item, dict) else item
+        if version:
+            known.append(str(version))
+    if latest and latest not in known:
+        known.append(latest)
+    lag = len({version for version in known if windows_patch_behind(installed, version)})
+    if lag <= 0:
+        return None
+    fixed = {str(item) for item in (target.get("fixed_cves") or []) if item}
+    if lag >= 2 or fixed.intersection(kev_ids or set()):
+        return "critique"
+    return "important"
+
+
+def _calendar_date(value: object):
+    from datetime import datetime as clock
+
+    text = str(value or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return clock.strptime(text[:19], fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def windows_patch_behind(installed: object, target: object) -> bool:
     """Vrai seulement si les deux builds ont une révision et que l'installée est plus basse.
 
