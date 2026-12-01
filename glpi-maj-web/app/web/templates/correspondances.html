@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Correspondances{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Correspondances à vérifier</h1>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  <p class="muted">En dessous du seuil de confiance, le rapprochement ne rend pas le poste critique ou important à lui seul. Une validation l'ajoute aux alias.</p>
+  <table>
+    <thead><tr><th>Nom GLPI</th><th>Proposition</th><th>Confiance</th><th></th></tr></thead>
+    <tbody>
+      {% for ligne in lignes %}
+      <tr>
+        <td>{{ ligne.original_name or ligne.glpi_name }}</td>
+        <td>{{ produits[ligne.product_slug].label if ligne.product_slug in produits else ligne.product_slug }}</td>
+        <td>{{ ligne.confidence }}/100</td>
+        <td>
+          {% if role_rank[user.role] >= role_rank["technicien"] %}
+          <form method="post" action="/correspondances">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="nom" value="{{ ligne.original_name or ligne.glpi_name }}">
+            <input type="hidden" name="produit" value="{{ ligne.product_slug }}">
+            <button type="submit" name="decision" value="valide">Valider</button>
+            <button type="submit" name="decision" value="rejete">Rejeter</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">Aucune correspondance en attente.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

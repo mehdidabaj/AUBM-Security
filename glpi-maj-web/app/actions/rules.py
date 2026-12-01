@@ -17,7 +17,14 @@ DEFAULT_FIXED_RULES = {
 }
 
 OFFICE_SLUGS = ("office-2013", "office-2016", "office-2019", "office-2021")
-SEVERITY_RANK = {"a_jour": 0, "autre": 0, "faible": 1, "important": 2, "critique": 3}
+SEVERITY_RANK = {
+    "a_jour": 0,
+    "autre": 0,
+    "a_verifier": 1,
+    "faible": 2,
+    "important": 3,
+    "critique": 4,
+}
 
 
 def fixed_rules(db: Session) -> dict:
@@ -37,3 +44,25 @@ def include_low(db: Session) -> bool:
 def stale_days(db: Session) -> int:
     """Un poste sans modification GLPI depuis ce délai n'est plus considéré comme connecté."""
     return 3
+
+
+def inventory_is_old(computer, now=None) -> bool:
+    """Vrai si le contact agent ou la mise à jour d'inventaire dépasse le délai configuré."""
+    from datetime import timedelta
+
+    from app.config import load_settings
+    from app.timeutils import utcnow
+
+    moment = now or utcnow()
+    limit = moment - timedelta(days=load_settings().inventory_stale_days)
+    stamps = []
+    agent = getattr(computer, "agent", None)
+    contact = getattr(agent, "last_contact", None) if agent is not None else None
+    if contact is not None:
+        stamps.append(contact)
+    updated = getattr(computer, "inventory_updated_at", None) or getattr(computer, "last_inventory_at", None)
+    if updated is not None:
+        stamps.append(updated)
+    if not stamps:
+        return True
+    return any(stamp < limit for stamp in stamps)

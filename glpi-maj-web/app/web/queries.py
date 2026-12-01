@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.actions.engine import done_action_keys, follow_up_for, is_up_to_date, priority_of
 from app.actions.mapping import resolve_slug
-from app.actions.rules import include_low, stale_days
+from app.actions.rules import include_low, inventory_is_old, stale_days
 from app.actions.versions import is_outdated, parse_version
 from app.glpi.service import glpi_computer_url, latest_successful, visible_run
 from app.models.actions import ComputedAction
@@ -19,7 +19,7 @@ from app.models.inventory import CheckRun, ComputerRecord
 from app.models.sources import SourceRun
 from app.security_topics import KIND_LABELS, bulletin_kind
 from app.watches import follows, watched_keys
-from app.sources.cache import get_cache, payload_of, source_overview, version_target
+from app.sources.cache import get_cache, payload_of, source_freshness, source_overview, version_target
 from app.sources.catalog import PRODUCTS, match_key
 from app.sources.service import VULN_RECENT_DAYS
 from app.config import Settings
@@ -33,6 +33,8 @@ SEVERITY_LABELS = {
     "a_jour": "À jour",
     "autre": "Autre",
     "lecture": "Lecture",
+    "a_verifier": "À vérifier",
+    "inconnue": "Gravité inconnue",
 }
 STATUS_LABELS = {"a_faire": "À faire", "en_cours": "En cours", "fait": "Fait"}
 
@@ -111,6 +113,8 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
                 "modification": computer.last_inventory_at,
                 "inventaire": computer.inventory_updated_at,
                 "agent": computer.agent.last_contact if computer.agent is not None else None,
+                "inventaire_ancien": inventory_is_old(computer),
+                "raison": " ".join(item.explanation for item in actions if item.explanation)[:500],
             }
         )
     sort = params.get("tri") or "nom"
@@ -193,6 +197,8 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "silencieux": silent,
         "resume": summary,
         "sources": source_overview(db),
+        "fraicheur": source_freshness(db),
+        "inventaires_anciens": sum(1 for computer in run.computers if inventory_is_old(computer) and is_up_to_date(grouped.get(computer.glpi_id, []), count_low)),
         "par_logiciel": per_product.most_common(12),
         "evolution": evolution,
     }
@@ -229,6 +235,7 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
         "hors_ligne": hors_ligne,
         "priorite": "lecture" if en_cours else priority_of(actions),
         "a_jour": False if en_cours else is_up_to_date(actions, include_low(db)),
+        "inventaire_ancien": inventory_is_old(computer),
         "en_cours": run.status == "running",
         "lien": glpi_computer_url(settings, glpi_id),
         "historique": list(
@@ -474,6 +481,48 @@ def _installed_slugs(db: Session) -> set[str]:
             if slug:
                 found.add(slug)
     return found
+
+
+def software_rollout(db: Session) -> list[dict]:
+    """Pour chaque mise à jour, nombre de postes et services concernés."""
+    run = latest_successful(db)
+    if run is None:
+        return []
+    grouped = actions_by_computer(db, run)
+    buckets: dict[str, dict] = {}
+    for computer in _computers(db, run):
+        for action in grouped.get(computer.glpi_id, []):
+            if action.severity in {"autre", "a_verifier"} or not action.product_slug:
+                continue
+            bucket = buckets.setdefault(
+                action.product_slug,
+                {
+                    "slug": action.product_slug,
+                    "nom": PRODUCTS[action.product_slug].label if action.product_slug in PRODUCTS else action.title,
+                    "postes": set(),
+                    "services": set(),
+                    "cible": action.target_version,
+                    "titre": action.title,
+                },
+            )
+            bucket["postes"].add(computer.name)
+            if computer.group_name:
+                bucket["services"].add(computer.group_name)
+            if action.target_version:
+                bucket["cible"] = action.target_version
+    rows = []
+    for bucket in buckets.values():
+        rows.append(
+            {
+                "nom": bucket["nom"],
+                "titre": bucket["titre"],
+                "cible": bucket["cible"],
+                "postes": len(bucket["postes"]),
+                "services": sorted(bucket["services"]),
+            }
+        )
+    rows.sort(key=lambda item: (-item["postes"], item["nom"].casefold()))
+    return rows
 
 
 def _cited_on_park(title: str, installed: set[str]) -> list[str]:

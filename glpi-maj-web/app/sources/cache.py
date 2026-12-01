@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.actions.versions import compare_versions, powershell_channel_target
 from app.models.sources import SourceCache
 from app.sources.catalog import PRODUCTS, SOURCE_LABELS
-from app.timeutils import utcnow
+from app.timeutils import format_gmt, utcnow
 
 STALE_DAYS = 3
 
@@ -35,6 +35,7 @@ def put_cache(
     origin: str = "live",
     now: datetime | None = None,
     checked: bool = True,
+    commit: bool = True,
 ) -> SourceCache:
     moment = now or utcnow()
     row = get_cache(db, source, cache_key)
@@ -50,7 +51,8 @@ def put_cache(
         row.checked_at = moment
     db.info.pop("source_payloads", None)
     db.info.pop("certfr_cves", None)
-    db.commit()
+    if commit:
+        db.commit()
     return row
 
 
@@ -166,10 +168,40 @@ def source_overview(db: Session, now: datetime | None = None) -> list[dict[str, 
                 "source": key,
                 "libelle": label,
                 "etat": state,
-                "derniere_donnee": latest.isoformat(sep=" ") if latest else None,
+                "derniere_donnee": format_gmt(latest) if latest else None,
+                "fraicheur": latest,
                 "erreur": error,
                 "elements": run.items_count if run is not None else 0,
                 "journal": run.message if run is not None else "",
+            }
+        )
+    return rows
+
+
+FRESHNESS = (
+    ("certfr", "catalog", "CERT-FR"),
+    ("msrc", "catalog", "Microsoft"),
+    ("winget", "", "Winget"),
+    ("mitre", "cvss", "MITRE"),
+)
+
+
+def source_freshness(db: Session) -> list[dict[str, str]]:
+    """Date GMT de la dernière donnée utile, et le motif si elle a été conservée."""
+    rows = []
+    for source, cache_key, label in FRESHNESS:
+        query = select(SourceCache).where(SourceCache.source == source)
+        if cache_key:
+            query = query.where(SourceCache.cache_key == cache_key)
+        caches = list(db.scalars(query))
+        latest = max((item.checked_at for item in caches if item.checked_at), default=None)
+        error = next((item.last_error for item in caches if item.last_error), None)
+        rows.append(
+            {
+                "source": source,
+                "libelle": label,
+                "fraicheur": format_gmt(latest),
+                "erreur": error or "",
             }
         )
     return rows

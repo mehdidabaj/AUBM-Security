@@ -1,0 +1,223 @@
+"""Fiabilité des sources, des correspondances, des versions et du classement."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import httpx
+
+from app.actions.engine import is_up_to_date, set_alert_disposition
+from app.actions.mapping import resolve_match, set_review
+from app.actions.normalize import normalize_software_name, original_name
+from app.actions.ranges import parse_ranges, version_in_ranges
+from app.actions.rules import inventory_is_old
+from app.actions.versions import compare_versions, parse_version
+from app.glpi.service import latest_successful, save_check
+from app.glpi.types import AgentItem, SoftwareItem
+from app.sources.cache import get_cache, payload_of, put_cache
+from app.sources.service import _merge_cves, load_fallback_if_needed, replace_security_bulletins
+from app.timeutils import utcnow
+from tests.test_actions import _kinds, _machine
+
+
+NOMS = [
+    "Mozilla Firefox (x64 fr-FR)",
+    "Google Chrome",
+    "Microsoft Edge",
+    "7-Zip 24.08 (x64)",
+    "Microsoft 365 Apps",
+    "Adobe Acrobat Reader DC (64-bit)",
+    "Java 8 Update 401",
+    "VLC media player",
+    "Notepad++",
+    "WinRAR",
+    "PuTTY",
+    "Zoom Meetings",
+    "Microsoft Teams",
+    "Brave",
+    "TeamViewer",
+    "Adobe Photoshop",
+    "PowerShell 7.4.6",
+    "GLPI Agent",
+    "Advanced IP Scanner",
+    "ESET Endpoint Security",
+]
+
+
+def test_comparaison_numerique_et_suffixes():
+    assert compare_versions("10.2", "9.1") > 0
+    assert compare_versions("1.10", "1.9") > 0
+    assert compare_versions("115.3.1", "115.4") < 0
+    assert compare_versions("16.0.17928.20114", "16.0.18025.20104") < 0
+    assert compare_versions("1.0rc1", "1.0") < 0
+    assert compare_versions("115.3.1esr", "115.4") < 0
+    assert parse_version("voir site") is None
+    assert parse_version("1.2.3-beta1") == (1, 2, 3)
+
+
+def test_plages_de_bulletins():
+    ranges = parse_ranges("versions antérieures à 115.4 ; de 102.0 à 115.3 ; jusqu'à 120 incluse ; toutes versions")
+    assert version_in_ranges("115.3", ranges) is True
+    assert version_in_ranges("115.4", [item for item in ranges if item["kind"] == "lt"]) is False
+    assert version_in_ranges("120", [item for item in ranges if item["kind"] == "le"]) is True
+    assert any(item["kind"] == "all" for item in ranges)
+
+
+def test_normalisation_et_vingt_logiciels(app):
+    assert original_name(" Mozilla Firefox ") == "Mozilla Firefox"
+    assert normalize_software_name("Mozilla Firefox (x64 fr-FR)") == "mozilla firefox"
+    assert normalize_software_name("Adobe Acrobat Reader DC (64-bit)") == "adobe acrobat reader dc"
+    db = app.state.SessionLocal()
+    try:
+        from app.actions.mapping import seed_mappings
+
+        seed_mappings(db)
+        attendus = {
+            "Mozilla Firefox (x64 fr-FR)": "firefox",
+            "Google Chrome": "chrome",
+            "Microsoft Edge": "edge",
+            "7-Zip 24.08 (x64)": "7zip",
+            "Microsoft 365 Apps": "m365",
+            "Adobe Acrobat Reader DC (64-bit)": "reader",
+            "Java 8 Update 401": "java8",
+            "VLC media player": "vlc",
+            "Notepad++": "notepadpp",
+            "WinRAR": "winrar",
+            "PuTTY": "putty",
+            "Zoom Meetings": "zoom",
+            "Microsoft Teams": "teams",
+            "Brave": "brave",
+            "TeamViewer": "teamviewer",
+            "Adobe Photoshop": "photoshop",
+            "PowerShell 7.4.6": "powershell",
+            "GLPI Agent": "glpi-agent",
+            "Advanced IP Scanner": "advanced-ip",
+            "ESET Endpoint Security": "eset-endpoint",
+        }
+        assert len(attendus) >= 20
+        for nom, slug in attendus.items():
+            match = resolve_match(db, nom, "")
+            assert match.slug == slug, nom
+            assert match.confidence >= 85
+            assert match.status == "valide"
+        doute = resolve_match(db, "Google Crom", "Google", persist=True)
+        assert doute.slug == "chrome"
+        assert doute.status in {"valide", "a_verifier"}
+        if doute.status == "a_verifier":
+            assert doute.confidence < 85
+        set_review(db, "Google Crom", "rejete", "chrome")
+        assert resolve_match(db, "Google Crom", "Google").status == "rejete"
+    finally:
+        db.close()
+
+
+def test_echec_de_source_conserve_le_catalogue(app):
+    db = app.state.SessionLocal()
+    try:
+        moment = datetime(2026, 11, 1, 8, 30)
+        put_cache(
+            db,
+            "certfr",
+            "catalog",
+            {"cves": {"CVE-2026-1": {"id": "CVE-2026-1", "products": ["firefox"], "cvss": 9.8, "ranges": [{"kind": "lt", "high": "140"}]}}},
+            origin="live",
+            now=moment,
+        )
+        put_cache(db, "certfr", "bulletins", {"items": [{"reference": "CERTFR-2026-AVI-0001", "title": "Firefox"}]}, origin="live", now=moment)
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500, text="indisponible")
+
+        notes: list[str] = []
+        replace_security_bulletins(
+            db,
+            app.state.settings,
+            names=["Mozilla Firefox"],
+            http=httpx.Client(transport=httpx.MockTransport(handler)),
+            sleep=lambda _seconds: None,
+            now=datetime(2026, 12, 1, 9, 0),
+            note=notes.append,
+        )
+        kept = payload_of(get_cache(db, "certfr", "catalog"))["cves"]
+        assert "CVE-2026-1" in kept
+        assert any("CERT-FR non actualisée" in line and "01/11/2026 08:30" in line for line in notes)
+        assert get_cache(db, "certfr", "catalog").last_error
+    finally:
+        db.close()
+
+
+def test_une_cve_ancienne_non_couverte_est_conservee():
+    merged = _merge_cves(
+        {"CVE-OLD": {"id": "CVE-OLD", "products": ["firefox"], "ranges": [{"kind": "lt", "high": "120"}]}},
+        {"CVE-NEW": {"id": "CVE-NEW", "products": ["firefox"]}},
+    )
+    assert set(merged) == {"CVE-OLD", "CVE-NEW"}
+    assert merged["CVE-OLD"]["retenue"] is True
+
+
+def test_version_inconnue_et_inventaire_ancien_et_faux_positif(app):
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        put_cache(
+            db,
+            "certfr",
+            "catalog",
+            {"cves": {"CVE-2026-4000": {"id": "CVE-2026-4000", "products": ["firefox"], "alert": False, "reference": "CERTFR-2026-AVI-0009"}}},
+            origin="live",
+        )
+        now = utcnow()
+        machine = _machine(
+            software=[SoftwareItem("Mozilla Firefox", "Mozilla", "voir site")],
+            agent=AgentItem(1, now - timedelta(days=40), "1.0"),
+            inventory_updated_at=now - timedelta(days=40),
+        )
+        save_check(db, [machine], "demo")
+        action = _kinds(db, 1)["version:firefox"]
+        assert action.installed_version == "version inconnue"
+        assert action.severity == "important"
+        assert is_up_to_date([action], False) is False
+        assert inventory_is_old(latest_successful(db).computers[0], now) is True
+
+        readable = _machine(software=[SoftwareItem("Mozilla Firefox", "Mozilla", "115.0")])
+        save_check(db, [readable], "demo")
+        set_alert_disposition(
+            db,
+            product_slug="firefox",
+            installed_version="115.0",
+            cve_id="CVE-2026-4000",
+            status="confirme",
+            comment="Vu sur le poste",
+            technician="Nina",
+        )
+        set_alert_disposition(
+            db,
+            product_slug="firefox",
+            installed_version="115.0",
+            cve_id="CVE-2026-4000",
+            status="faux_positif",
+            comment="Mauvais produit",
+            technician="Nina",
+        )
+        save_check(db, [readable], "demo")
+        encore = _kinds(db, 1)["version:firefox"]
+        assert "CVE-2026-4000" not in encore.cves_json
+        assert encore.severity == "faible"
+        set_alert_disposition(
+            db,
+            product_slug="firefox",
+            installed_version="115.0",
+            cve_id="CVE-2026-4000",
+            status="confirme",
+            comment="Toujours là",
+            technician="Nina",
+        )
+        save_check(db, [_machine(software=[SoftwareItem("Mozilla Firefox", "Mozilla", "160.0.1")])], "demo")
+        from sqlalchemy import select
+
+        from app.models.actions import AlertDisposition
+
+        row = db.scalar(select(AlertDisposition))
+        assert row.status == "corrige"
+    finally:
+        db.close()

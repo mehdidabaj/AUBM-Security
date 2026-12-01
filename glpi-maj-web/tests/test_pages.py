@@ -573,7 +573,7 @@ def test_types_et_suivi_hors_parc(client, app, admin):
         "/securite/suivi",
         data={
             "csrf_token": csrf_from(suivis.text),
-            "subject": "sujet:zoom",
+            "subject": "logiciel:zoom",
             "retour": "suivis",
         },
         follow_redirects=True,

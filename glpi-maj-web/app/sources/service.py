@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models.sources import SourceRun
+from app.models.sources import SourceCache, SourceRun
 from app.settings_store import get_setting, set_setting
 from app.sources.cache import get_cache, mark_checked, mark_error, payload_of, put_cache, remember_version
 from app.sources.catalog import (
@@ -298,6 +298,13 @@ def _wanted(products: list[Product], predicate) -> list[Product]:
     return [product for product in products if predicate(product)]
 
 
+def _fresh_within(db, source: str, cache_key: str, now: datetime, hours: int) -> bool:
+    cached = get_cache(db, source, cache_key)
+    if not cached or not cached.checked_at or cached.last_error:
+        return False
+    return now - cached.checked_at < timedelta(hours=hours)
+
+
 def _fresh_today(db, source: str, cache_key: str, now: datetime) -> bool:
     cached = get_cache(db, source, cache_key)
     return bool(
@@ -310,10 +317,12 @@ def _fresh_today(db, source: str, cache_key: str, now: datetime) -> bool:
 
 
 def _collect_winget(db, settings, products, runner, now) -> int:
+    """Met à jour le clone par git pull, sans le refaire, tant que l'âge maximal n'est pas dépassé."""
     wanted = _wanted(products, lambda product: product.winget_id)
     if not wanted:
         return 0
-    if all(_fresh_today(db, "winget", product.slug, now) for product in wanted):
+    hours = max(1, int(getattr(settings, "winget_max_age_hours", 24) or 24))
+    if all(_fresh_within(db, "winget", product.slug, now, hours) for product in wanted):
         return len(wanted)
     dest = Path(settings.data_dir) / "sources" / "winget"
     versions = update_winget(dest, [product.winget_id for product in wanted if product.winget_id], runner)
@@ -622,8 +631,10 @@ def replace_security_bulletins(
         if "certfr" in enabled:
             try:
                 _collect_certfr(db, client, products, sleeper, moment, force=True, quick=True, note=note)
+                _enrich_exposure(db, client, sleeper, moment, note)
             except Exception:
                 logger.exception("Le remplacement des bulletins CERT-FR a échoué")
+                _signal_kept(db, "certfr", "CERT-FR", note)
         if "msrc" in enabled:
             if note:
                 note("Lecture du bulletin Microsoft")
@@ -631,6 +642,7 @@ def replace_security_bulletins(
                 _collect_msrc(db, client, products, sleeper, moment, force=True, quick=True)
             except Exception:
                 logger.exception("Le remplacement du bulletin Microsoft a échoué")
+                _signal_kept(db, "msrc", "Microsoft", note)
     finally:
         if own:
             client.close()
@@ -667,7 +679,7 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
     say("Téléchargement des alertes CERT-FR")
     alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
     bulletins = _latest_bulletins(avis, alertes, products, now)
-    put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now)
+    _require_bulletins(db, bulletins)
     _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes, quick=quick)
     say(f"{len(bulletins)} bulletins retenus. Lecture des fiches nouvelles.")
     latest = _certfr_latest_rows(avis, alertes, products, now)
@@ -730,8 +742,9 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
             noted["severite"] = severity_name(
                 noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
             )
+            noted["ranges"] = _ranges_of(parsed)
             _remember_certfr(cves, noted, str(entry["id"]), owned)
-    put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
+    _store_certfr(db, bulletins, cves, now)
     return len(bulletins)
 
 
@@ -1215,6 +1228,9 @@ def _remember_certfr(cves: dict, parsed: dict, cve_id: str, slugs: list[str]) ->
         "reference": reference,
         "revised": parsed.get("revised") or "",
         "products": products,
+        "ranges": parsed.get("ranges") or (previous or {}).get("ranges") or [],
+        "kev": bool((previous or {}).get("kev")),
+        "epss": (previous or {}).get("epss"),
     }
 
 
@@ -1230,6 +1246,158 @@ def _collect_feeds(db, client, products, sleep, now) -> int:
         put_cache(db, "feeds", feed_id, {"entries": entries}, origin="live", now=now)
         count += len(entries)
     return count
+
+
+def _ranges_of(parsed: dict) -> list[dict]:
+    from app.actions.ranges import parse_ranges
+
+    found: list[dict] = []
+    for system in parsed.get("systems") or []:
+        if not isinstance(system, dict):
+            continue
+        found.extend(parse_ranges(system.get("description") or ""))
+        found.extend(parse_ranges(f"{system.get('product') or ''} {system.get('description') or ''}"))
+    return found
+
+
+def _require_bulletins(db, bulletins: list) -> None:
+    """Refuse un index illisible ou trop court quand un cache existe déjà."""
+    if not isinstance(bulletins, list) or any(not isinstance(item, dict) or not item.get("reference") for item in bulletins):
+        raise RuntimeError("Le format des bulletins CERT-FR est inattendu.")
+    previous = payload_of(get_cache(db, "certfr", "bulletins")).get("items") or []
+    minimum = _bulletin_minimum()
+    if previous and len(bulletins) < minimum:
+        raise RuntimeError("Trop peu de bulletins CERT-FR pour remplacer les précédents.")
+
+
+def _bulletin_minimum() -> int:
+    from app.config import load_settings
+
+    return max(1, int(load_settings().bulletin_min_count))
+
+
+def _merge_cves(previous: dict, current: dict) -> dict:
+    """Garde les CVE d'un bulletin antérieur que le plus récent ne couvre pas."""
+    merged = dict(current)
+    for cve_id, row in previous.items():
+        if cve_id in merged or not isinstance(row, dict):
+            continue
+        kept = dict(row)
+        kept["retenue"] = True
+        merged[cve_id] = kept
+    return merged
+
+
+def _store_certfr(db, bulletins: list, cves: dict, now: datetime) -> None:
+    """Bascule la liste et le catalogue dans une seule transaction, après validation."""
+    _require_bulletins(db, bulletins)
+    previous = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(previous, dict):
+        previous = {}
+    merged = _merge_cves(previous, cves)
+    if not merged and previous:
+        merged = dict(previous)
+    put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now, commit=False)
+    put_cache(db, "certfr", "catalog", {"cves": merged}, origin="live", now=now, commit=False)
+    if any(isinstance(row, dict) and isinstance(row.get("cvss"), (int, float)) for row in merged.values()):
+        put_cache(db, "mitre", "cvss", {"nombre": len(merged)}, origin="live", now=now, commit=False)
+    db.commit()
+
+
+def _signal_kept(db, source: str, label: str, note) -> None:
+    """Journalise et affiche que la source n'a pas été remplacée."""
+    from app.timeutils import format_gmt
+
+    caches = list(db.scalars(select(SourceCache).where(SourceCache.source == source)))
+    latest = max((item.checked_at for item in caches if item.checked_at), default=None)
+    when = format_gmt(latest)
+    message = f"{label} non actualisée, données du {when} GMT"
+    mark_error(db, source, "catalog" if source != "winget" else "chrome", message)
+    logger.warning(message)
+    if note:
+        note(message)
+
+
+def _enrich_exposure(db, client, sleep, now, note) -> None:
+    """Complète le catalogue avec KEV et EPSS, sans bloquer si ces services ne répondent pas."""
+    catalog = get_cache(db, "certfr", "catalog")
+    payload = payload_of(catalog)
+    cves = payload.get("cves") if isinstance(payload.get("cves"), dict) else {}
+    if not cves:
+        return
+    kev_ids = _kev_ids(db, client, sleep, now, note)
+    epss = _epss_scores(db, client, list(cves), sleep, note)
+    changed = False
+    for cve_id, row in cves.items():
+        if not isinstance(row, dict):
+            continue
+        if cve_id in kev_ids and not row.get("kev"):
+            row["kev"] = True
+            changed = True
+        if cve_id in epss and row.get("epss") != epss[cve_id]:
+            row["epss"] = epss[cve_id]
+            changed = True
+    if changed:
+        put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
+
+
+def _kev_ids(db, client, sleep, now, note) -> set[str]:
+    cached = get_cache(db, "kev", "catalog")
+    if cached and cached.checked_at and not cached.last_error and now - cached.checked_at < timedelta(hours=24):
+        stored = payload_of(cached).get("ids") or []
+        return {str(item) for item in stored}
+    try:
+        response = get_with_retries(
+            client,
+            KEV_URL,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=20,
+            attempts=2,
+            sleep=sleep,
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(f"CISA KEV a répondu HTTP {response.status_code}.")
+        parsed = parse_kev(response.json())
+        ids = sorted((parsed.get("cves") or {}).keys())
+        put_cache(db, "kev", "catalog", {"ids": ids}, origin="live", now=now)
+        return set(ids)
+    except Exception:
+        logger.exception("Le catalogue KEV n'a pas pu être lu")
+        _signal_kept(db, "kev", "CISA KEV", note)
+        stored = payload_of(cached).get("ids") or payload_of(cached).get("cves") or []
+        if isinstance(stored, dict):
+            return set(stored)
+        return {str(item) for item in stored}
+
+
+def _epss_scores(db, client, cve_ids: list[str], sleep, note) -> dict[str, float]:
+    missing = [cve_id for cve_id in cve_ids if re.fullmatch(r"CVE-\d{4}-\d+", cve_id)]
+    found: dict[str, float] = {}
+    try:
+        for offset in range(0, len(missing), 30):
+            part = missing[offset : offset + 30]
+            response = get_with_retries(
+                client,
+                "https://api.first.org/data/v1/epss",
+                params={"cve": ",".join(part)},
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=12,
+                attempts=1,
+                sleep=sleep,
+            )
+            if response.status_code >= 400:
+                raise RuntimeError(f"EPSS a répondu HTTP {response.status_code}.")
+            for row in (response.json().get("data") or []):
+                if isinstance(row, dict) and row.get("cve") and row.get("epss") is not None:
+                    found[str(row["cve"])] = float(row["epss"])
+        if found:
+            put_cache(db, "epss", "scores", {"scores": found}, origin="live", now=utcnow())
+        return found
+    except Exception:
+        logger.exception("Les scores EPSS n'ont pas pu être lus")
+        _signal_kept(db, "epss", "EPSS", note)
+        previous = payload_of(get_cache(db, "epss", "scores")).get("scores") or {}
+        return {str(key): float(value) for key, value in previous.items() if isinstance(value, (int, float))}
 
 
 def _mark_source_error(db, key: str, products: list[Product], message: str) -> None:

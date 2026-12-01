@@ -8,7 +8,8 @@ from datetime import datetime
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.actions.mapping import resolve_slug, seed_mappings
+from app.actions.mapping import resolve_match, seed_mappings
+from app.actions.ranges import version_in_ranges
 from app.actions.rules import (
     OFFICE_SLUGS,
     SEVERITY_RANK,
@@ -24,7 +25,7 @@ from app.actions.versions import (
     windows_patch_behind,
 )
 from app.glpi.normalize import canonical_windows_build
-from app.models.actions import ActionFollowUp, ComputedAction
+from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction
 from app.models.inventory import CheckRun, ComputerRecord
 from app.sources.cache import is_end_of_life, payload_of, version_target
 from app.sources.cache import get_cache
@@ -50,6 +51,7 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     rules = fixed_rules(db)
     critical = threshold(db, "severity_critical", 9)
     important = threshold(db, "severity_important", 7)
+    db.info.pop("waived_cves", None)
     db.execute(delete(ComputedAction).where(ComputedAction.check_run_id == run.id))
     from sqlalchemy.orm import selectinload
 
@@ -65,6 +67,7 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
         created.extend(_computer_actions(db, run, computer, rules, critical, important))
     db.add_all(created)
     db.flush()
+    _mark_corrected(db, computers)
     _update_summary(db, run, previous, created)
     db.commit()
     return created
@@ -169,22 +172,34 @@ def _computer_actions(db, run, computer, rules, critical, important) -> list[Com
     actions: list[ComputedAction] = []
     actions.extend(_windows_actions(db, run, computer, rules))
     grouped: dict[str, list] = defaultdict(list)
+    matches: dict[str, object] = {}
     for software in computer.software:
-        slug = resolve_slug(db, software.name)
-        if slug:
-            grouped[slug].append(software)
+        match = resolve_match(db, software.name, software.publisher, persist=True)
+        if not match.slug or match.status == "rejete":
+            continue
+        grouped[match.slug].append(software)
+        current = matches.get(match.slug)
+        if current is None or match.confidence >= current.confidence:
+            matches[match.slug] = match
     for slug, installs in grouped.items():
+        doubtful = matches.get(slug) is not None and matches[slug].status == "a_verifier"
         if slug == "advanced-ip":
-            actions.append(_fixed_software(run, computer, slug, installs, "advanced_ip", rules["advanced_ip_title"], rules["advanced_ip_severity"], ""))
+            action = _fixed_software(run, computer, slug, installs, "advanced_ip", rules["advanced_ip_title"], rules["advanced_ip_severity"], "")
+            if doubtful:
+                action.severity = "a_verifier"
+            actions.append(action)
             continue
         if slug in OFFICE_SLUGS:
-            actions.append(
-                _fixed_software(run, computer, slug, installs, "office_migration", rules["office_title"], rules["office_severity"], OFFICE_GUIDE)
+            action = _fixed_software(
+                run, computer, slug, installs, "office_migration", rules["office_title"], rules["office_severity"], OFFICE_GUIDE
             )
+            if doubtful:
+                action.severity = "a_verifier"
+            actions.append(action)
             continue
         if slug in {"windows-10", "windows-11"}:
             continue
-        version_action = _version_action(db, run, computer, slug, installs, critical, important)
+        version_action = _version_action(db, run, computer, slug, installs, critical, important, matches.get(slug))
         if version_action is not None:
             actions.append(version_action)
     actions.extend(_other_actions(run, computer))
@@ -248,26 +263,58 @@ def _windows_actions(db, run, computer, rules) -> list[ComputedAction]:
     return actions
 
 
-def _version_action(db, run, computer, slug, installs, critical, important) -> ComputedAction | None:
+def _version_action(db, run, computer, slug, installs, critical, important, match=None) -> ComputedAction | None:
     versions = [item.version for item in installs if parse_version(item.version)]
+    product = PRODUCTS.get(slug)
+    label = product.label if product else slug
     if not versions:
-        return None
+        # Une version illisible n'est jamais « à jour ». Une correspondance douteuse ne suffit pas à alerter fort.
+        severity = "a_verifier" if match is not None and match.status == "a_verifier" else _runtime().unknown_cve_severity
+        title = f"Version inconnue de {label}"
+        return _make(
+            run,
+            computer,
+            slug,
+            "version",
+            severity,
+            title,
+            "version inconnue",
+            "",
+            [],
+            "",
+            _explain(match, "version inconnue", "", [], severity),
+        )
     installed = highest_version(versions)
     target = version_target(db, slug, installed)
     if installed is None or target is None:
         return None
     if slug in {"reader", "acrobat"} and adobe_file_version_hides_track(installed, target["version"]):
         return None
+    cves = _without_waived(db, slug, installed, _cves_for(db, slug))
+    ranged = _covered_by_range(installed, cves)
     outdated = is_outdated(installed, target["version"], target.get("mode") or "ge")
-    if not outdated:
+    if not outdated and not ranged:
         return None
-    cves = _cves_for(db, slug)
     eol = is_end_of_life(db, slug)
     severity = _severity(cves, eol, critical, important)
-    product = PRODUCTS.get(slug)
-    title = f"Mettre à jour {product.label if product else slug}"
+    if match is not None and match.status == "a_verifier":
+        severity = "a_verifier"
+    shown = _display_target(target)
+    title = _action_title(label, shown, cves)
     url = _best_url(cves, target.get("url") or "")
-    return _make(run, computer, slug, "version", severity, title, installed, _display_target(target), cves, url)
+    return _make(
+        run,
+        computer,
+        slug,
+        "version",
+        severity,
+        title,
+        installed,
+        shown,
+        cves,
+        url,
+        _explain(match, installed, shown, cves, severity),
+    )
 
 
 def _other_actions(run, computer) -> list[ComputedAction]:
@@ -289,7 +336,7 @@ def _fixed_software(run, computer, slug, installs, kind, title, severity, url) -
     return _make(run, computer, slug, kind, severity, title, installed or "", target, [], url)
 
 
-def _make(run, computer, slug, kind, severity, title, installed, target, cves, url) -> ComputedAction:
+def _make(run, computer, slug, kind, severity, title, installed, target, cves, url, explanation: str = "") -> ComputedAction:
     shown_target = target
     if kind == "version" and str(target).startswith(">"):
         detail = f"{installed} → version supérieure à {str(target).lstrip('>').strip()}"
@@ -308,6 +355,7 @@ def _make(run, computer, slug, kind, severity, title, installed, target, cves, u
         target_version=shown_target or "",
         cves_json=json.dumps(cves, ensure_ascii=False),
         source_url=url or "",
+        explanation=explanation or "",
     )
 
 
@@ -319,11 +367,18 @@ def _display_target(target: dict) -> str:
 
 
 def _severity(cves: list[dict], eol: bool, critical: float, important: float) -> str:
+    """Une CVE sans note n'est jamais faible. KEV ou alerte CERT-FR reste critique."""
     scores = [float(item["cvss"]) for item in cves if isinstance(item.get("cvss"), (int, float))]
     highest = max(scores) if scores else None
-    if eol or any(item.get("kev") or item.get("certfr_alert") for item in cves) or (highest is not None and highest >= critical):
+    missing = any(not isinstance(item.get("cvss"), (int, float)) for item in cves)
+    if (
+        eol
+        or any(item.get("kev") or item.get("certfr_alert") for item in cves)
+        or (highest is not None and highest >= critical)
+        or (missing and _runtime().unknown_cve_severity == "critique")
+    ):
         return "critique"
-    if highest is not None and highest >= important:
+    if (highest is not None and highest >= important) or missing or _epss_high(cves):
         return "important"
     return "faible"
 
@@ -345,6 +400,9 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
             continue
         alert = bool(row.get("alert"))
         cvss = row.get("cvss")
+        noted = row.get("severite") or severity_name(cvss, alert=alert)
+        if not noted and not isinstance(cvss, (int, float)):
+            noted = "inconnue"
         found.append(
             {
                 "id": cve_id,
@@ -354,7 +412,11 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
                 "certfr": True,
                 "certfr_alert": alert,
                 "certfr_url": row.get("url") or "",
-                "severite": row.get("severite") or severity_name(cvss, alert=alert),
+                "severite": noted,
+                "kev": bool(row.get("kev")),
+                "epss": row.get("epss") if isinstance(row.get("epss"), (int, float)) else None,
+                "ranges": row.get("ranges") or [],
+                "reference": row.get("reference") or "",
             }
         )
     rank = {"critique": 0, "important": 1, "moyenne": 2, "faible": 3}
@@ -391,7 +453,13 @@ def _update_summary(db, run, previous, created) -> None:
     present = {computer.glpi_id for computer in run.computers}
     summary["postes_corriges"] = sorted((previous_blocking - current_blocking) & present)
     previous_keys = {item.action_key for item in previous_actions}
-    summary["nouvelles_actions"] = sorted(item.action_key for item in created if item.action_key not in previous_keys)
+    current_keys = {item.action_key for item in created}
+    summary["nouvelles_actions"] = sorted(current_keys - previous_keys)
+    summary["persistantes"] = sorted(current_keys & previous_keys)
+    summary["compteurs"] = {
+        "actions": len([item for item in created if item.severity != "autre"]),
+        "critiques": len({item.glpi_computer_id for item in created if item.severity == "critique"}),
+    }
     run.summary_json = json.dumps(summary, ensure_ascii=False)
 
 
@@ -437,3 +505,131 @@ def _linux_server(computer) -> bool:
     if not kind:
         return True
     return "serveur" in kind or name.startswith("srv")
+
+
+_DISPOSITIONS = {"nouveau", "confirme", "a_verifier", "faux_positif", "risque_accepte", "corrige"}
+_SILENT = {"faux_positif", "risque_accepte"}
+
+
+def set_alert_disposition(
+    db: Session,
+    *,
+    product_slug: str,
+    installed_version: str,
+    cve_id: str,
+    status: str,
+    comment: str = "",
+    technician: str = "",
+) -> AlertDisposition:
+    """Mémorise une décision. Un faux positif exige un commentaire et ne revient pas pour ce trio."""
+    if status not in _DISPOSITIONS:
+        raise ValueError("État d'alerte inconnu.")
+    if status in _SILENT and not comment.strip():
+        raise ValueError("Un commentaire est obligatoire pour écarter ou accepter cette faille.")
+    fingerprint = _fingerprint(product_slug, installed_version, cve_id)
+    row = db.scalar(select(AlertDisposition).where(AlertDisposition.fingerprint == fingerprint))
+    if row is None:
+        row = AlertDisposition(fingerprint=fingerprint)
+        db.add(row)
+    row.product_slug = product_slug
+    row.installed_version = installed_version
+    row.cve_id = cve_id
+    row.status = status
+    row.comment = comment
+    row.technician = technician
+    row.updated_at = utcnow()
+    db.commit()
+    return row
+
+
+def _fingerprint(slug: str, version: str, cve_id: str) -> str:
+    return f"{slug}|{version}|{cve_id}"
+
+
+def _runtime():
+    from app.config import load_settings
+
+    return load_settings()
+
+
+def _epss_high(cves: list[dict]) -> bool:
+    limit = _runtime().epss_important
+    return any(isinstance(item.get("epss"), (int, float)) and float(item["epss"]) >= limit for item in cves)
+
+
+def _covered_by_range(installed: str, cves: list[dict]) -> bool:
+    for item in cves:
+        verdict = version_in_ranges(installed, item.get("ranges") or [])
+        if verdict:
+            return True
+    return False
+
+
+def _without_waived(db: Session, slug: str, version: str, cves: list[dict]) -> list[dict]:
+    blocked = db.info.get("waived_cves")
+    if blocked is None:
+        blocked = set(
+            db.scalars(select(AlertDisposition.fingerprint).where(AlertDisposition.status.in_(_SILENT)))
+        )
+        db.info["waived_cves"] = blocked
+    return [item for item in cves if _fingerprint(slug, version, str(item.get("id") or "")) not in blocked]
+
+
+def _action_title(label: str, target: str, cves: list[dict]) -> str:
+    reference = ""
+    for item in cves:
+        reference = str(item.get("reference") or "")
+        if reference:
+            break
+        match = re.search(r"CERTFR-\d{4}-(?:AVI|ALE)-\d+", str(item.get("url") or ""), re.IGNORECASE)
+        if match:
+            reference = match.group(0).upper()
+            break
+    if target.startswith(">"):
+        goal = f"vers une version supérieure à {target[1:].strip()}"
+    elif target:
+        goal = f"vers {target} ou plus"
+    else:
+        goal = ""
+    source = f" (CERT-FR {reference})" if reference else ""
+    title = f"Mettre à jour {label} {goal}{source}".replace("  ", " ").strip()
+    return title[:255]
+
+
+def _explain(match, installed: str, target: str, cves: list[dict], severity: str) -> str:
+    method = match.method if match is not None else "catalogue"
+    confidence = match.confidence if match is not None else 100
+    parts = [f"Correspondance {method} ({confidence}/100).", f"Version installée {installed or 'inconnue'}."]
+    if target:
+        parts.append(f"Version corrigée {target}.")
+    if cves:
+        bits = []
+        for item in cves[:6]:
+            note = item.get("severite") or "inconnue"
+            extra = []
+            if item.get("kev"):
+                extra.append("KEV")
+            if isinstance(item.get("epss"), (int, float)):
+                extra.append(f"EPSS {item['epss']}")
+            suffix = f" ({', '.join(extra)})" if extra else ""
+            bits.append(f"{item.get('id')} {note}{suffix}")
+        parts.append("Failles : " + " ; ".join(bits) + ".")
+    parts.append(f"Classement {severity}.")
+    return " ".join(parts)
+
+
+def _mark_corrected(db: Session, computers) -> None:
+    """Passe en corrigé une décision dont la version installée n'est plus sur le parc."""
+    rows = list(db.scalars(select(AlertDisposition).where(AlertDisposition.status.notin_(["corrige", *_SILENT]))))
+    if not rows:
+        return
+    present: set[tuple[str, str]] = set()
+    for computer in computers:
+        for software in computer.software:
+            match = resolve_match(db, software.name, software.publisher)
+            if match.slug and software.version:
+                present.add((match.slug, software.version))
+    for row in rows:
+        if (row.product_slug, row.installed_version) not in present:
+            row.status = "corrige"
+            row.updated_at = utcnow()

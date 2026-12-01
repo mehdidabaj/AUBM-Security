@@ -284,6 +284,66 @@ def _progress(db: Session) -> dict:
     }
 
 
+@router.get("/mises-a-jour", response_class=HTMLResponse)
+def logiciels(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.web.queries import software_rollout
+
+    return render(request, "logiciels.html", lignes=software_rollout(db))
+
+
+@router.get("/correspondances", response_class=HTMLResponse)
+def correspondances(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.actions.mapping import pending_reviews
+    from app.sources.catalog import PRODUCTS
+
+    return render(
+        request,
+        "correspondances.html",
+        lignes=pending_reviews(db),
+        produits=PRODUCTS,
+        message=request.query_params.get("message", ""),
+    )
+
+
+@router.post("/correspondances")
+async def decider_correspondance(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    require_user(request, db, "technicien")
+    form = await request.form()
+    from app.actions.mapping import set_review
+
+    decision = str(form.get("decision") or "")
+    try:
+        set_review(db, str(form.get("nom") or ""), decision, str(form.get("produit") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RedirectResponse("/correspondances?message=Correspondance enregistrée.", status_code=303)
+
+
+@router.post("/postes/{glpi_id}/alerte")
+async def decider_alerte(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    form = await request.form()
+    from app.actions.engine import set_alert_disposition
+
+    try:
+        set_alert_disposition(
+            db,
+            product_slug=str(form.get("product_slug") or ""),
+            installed_version=str(form.get("installed_version") or ""),
+            cve_id=str(form.get("cve_id") or ""),
+            status=str(form.get("status") or "nouveau"),
+            comment=str(form.get("comment") or ""),
+            technician=user.username,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
+
+
 @router.get("/exports/excel")
 def export_excel(request: Request, db: Session = Depends(get_db)) -> Response:
     require_user(request, db)

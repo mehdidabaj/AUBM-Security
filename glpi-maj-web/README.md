@@ -162,6 +162,16 @@ Laissez le champ vide pour conserver l'accès anonyme. Redémarrez le service ap
 - **Dépendances.** FastAPI, Uvicorn, SQLAlchemy 2, Alembic, httpx, bcrypt, openpyxl, reportlab, Jinja2, python-multipart, itsdangerous, pytest, versions épinglées dans `requirements.txt`. Python 3.11. Pas de Node.js, pas de CDN, pas de Docker.
 - **Intouchable.** Le VirtualHost GLPI, l'application du port 8080, et toute source DGSSI.
 
+## Correspondances, versions et fraîcheur
+
+Le nom GLPI est comparé sans perdre l'original : minuscules, accents, architecture, langue et numéro collé au nom. La cascade est l'identifiant Winget ou CPE, puis les alias (`app/data/aliases.json` et la table, modifiables sans redeployer le moteur), puis le nom exact, puis une approximation. Sous le seuil `MATCH_THRESHOLD` (85), le statut est « à vérifier » et ne rend pas le poste critique ou important à lui seul. Une validation sur la page Correspondances alimente les alias.
+
+Les versions se comparent par nombres, y compris beta, rc et ESR. Une version illisible devient « version inconnue » et n'est jamais à jour. Les plages « antérieures à », « jusqu'à » et « de X à Y » restent attachées aux CVE. Le bulletin le plus récent est relu, et les CVE qu'il ne couvre plus sont conservées.
+
+Le remplacement des bulletins valide le format puis écrit la liste et le catalogue dans une seule transaction. Si CERT-FR ou Microsoft ne répond pas, les données précédentes restent, avec le message « source non actualisée, données du JJ/MM/AAAA HH:MM GMT ». Winget se met à jour par `git pull` lorsque le cache dépasse `WINGET_MAX_AGE_HOURS` (24 h), pas pendant le remplacement des bulletins. Le tableau de bord affiche la fraîcheur de CERT-FR, Microsoft, Winget et MITRE.
+
+Une CVE sans note est au moins importante (`UNKNOWN_CVE_SEVERITY`). Une présence dans CISA KEV est critique. EPSS est lu par petits lots et n'arrête pas la vérification. Un contact agent ou une mise à jour d'inventaire plus vieux que `INVENTORY_STALE_DAYS` (15 jours) affiche « inventaire ancien », y compris sur un poste à jour. Un faux positif ou un risque accepté, avec commentaire, ne revient pas pour le même logiciel, la même version et la même CVE.
+
 ## Tests
 
 ```bash

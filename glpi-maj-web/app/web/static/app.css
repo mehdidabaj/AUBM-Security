@@ -203,7 +203,7 @@ tbody tr:hover { background: #f7fafb; }
 .progress-track { height: 0.75rem; background: #e6eef2; border-radius: 999px; overflow: hidden; }
 .progress-track span { display: block; height: 100%; background: var(--accent); }
 .progress-results { max-height: 28rem; overflow: auto; margin-top: 0.6rem; }
-.badge.lecture { background: #64748b; }
+.badge.lecture, .badge.a_verifier, .badge.inconnue { background: #64748b; }
 .badge.logiciel, .badge.automatique { background: #1d4ed8; }
 .badge.materiel { background: #0f766e; }
 .badge.ransomware { background: var(--critique); }
