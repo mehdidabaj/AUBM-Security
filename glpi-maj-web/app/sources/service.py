@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -12,9 +13,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models.sources import SourceRun
+from app.models.sources import SourceCache, SourceRun
 from app.settings_store import get_setting, set_setting
-from app.sources.cache import get_cache, mark_checked, mark_error, payload_of, put_cache, remember_version
+from app.sources.cache import (
+    get_cache,
+    mark_checked,
+    mark_error,
+    payload_of,
+    put_cache,
+    record_forced_replacement,
+    remember_msrc_build,
+    remember_version,
+)
 from app.sources.catalog import (
     CERTFR_ALERTE_URL,
     CERTFR_AVIS_URL,
@@ -297,6 +307,13 @@ def _wanted(products: list[Product], predicate) -> list[Product]:
     return [product for product in products if predicate(product)]
 
 
+def _fresh_within(db, source: str, cache_key: str, now: datetime, hours: int) -> bool:
+    cached = get_cache(db, source, cache_key)
+    if not cached or not cached.checked_at or cached.last_error:
+        return False
+    return now - cached.checked_at < timedelta(hours=hours)
+
+
 def _fresh_today(db, source: str, cache_key: str, now: datetime) -> bool:
     cached = get_cache(db, source, cache_key)
     return bool(
@@ -309,10 +326,12 @@ def _fresh_today(db, source: str, cache_key: str, now: datetime) -> bool:
 
 
 def _collect_winget(db, settings, products, runner, now) -> int:
+    """Met à jour le clone par git pull, sans le refaire, tant que l'âge maximal n'est pas dépassé."""
     wanted = _wanted(products, lambda product: product.winget_id)
     if not wanted:
         return 0
-    if all(_fresh_today(db, "winget", product.slug, now) for product in wanted):
+    hours = max(1, int(getattr(settings, "winget_max_age_hours", 24) or 24))
+    if all(_fresh_within(db, "winget", product.slug, now, hours) for product in wanted):
         return len(wanted)
     dest = Path(settings.data_dir) / "sources" / "winget"
     versions = update_winget(dest, [product.winget_id for product in wanted if product.winget_id], runner)
@@ -432,28 +451,171 @@ def _slug_for_cycle(family: str, cycle: str, wanted: set[str]) -> str | None:
 
 
 def _security_release(updates: list) -> dict:
-    """Le bulletin de sécurité mensuel, pas l'aperçu facultatif publié ensuite."""
+    """Le bulletin de sécurité du mois, pas l'aperçu facultatif ni une simple retouche d'un mois ancien."""
 
     def preview(item: dict) -> bool:
         blob = " ".join(str(item.get(key) or "") for key in ("ID", "Alias", "DocumentTitle", "Title")).lower()
         return "preview" in blob
 
+    def stamp(item: dict) -> str:
+        return str(item.get("InitialReleaseDate") or item.get("CurrentReleaseDate") or "")
+
     dated = [item for item in updates if isinstance(item, dict)]
     security = [item for item in dated if not preview(item)]
     pool = security or dated
-    return max(pool, key=lambda item: item.get("CurrentReleaseDate") or "")
+    return max(pool, key=stamp)
 
 
-def _collect_msrc(db, client, products, sleep, now) -> int:
+_MSRC_MONTHS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+
+def fill_msrc_history(db, client, sleep, now, quick: bool = False, note=None) -> None:
+    """Complète msrc_builds avec les cumuls des derniers mois. Un échec n'interrompt pas la vérification."""
+    from app.sources.cache import msrc_history_by_branch
+
+    months = _history_months()
+    known = msrc_history_by_branch(db)
+    if known and all(item["mois"] >= months for item in known):
+        return
+    try:
+        stored = _download_msrc_months(client, sleep, now, months, quick)
+        for feature, build, release_date in stored:
+            remember_msrc_build(db, feature, build, release_date, now)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("L'historique MSRC n'a pas pu être récupéré")
+        message = "Historique MSRC non récupéré. Nouvel essai à la prochaine vérification."
+        logger.warning(message)
+        db.add(
+            SourceRun(
+                source="msrc",
+                started_at=now,
+                finished_at=now,
+                status="error",
+                error=message,
+                message=message,
+            )
+        )
+        db.commit()
+        if note:
+            note(message)
+
+
+def _history_months() -> int:
+    from app.config import load_settings
+
+    return max(1, int(load_settings().msrc_history_months))
+
+
+def _download_msrc_months(client, sleep, now, months: int, quick: bool) -> list[tuple[str, str, str]]:
+    listing = get_with_retries(
+        client,
+        MSRC_UPDATES,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        timeout=20 if quick else 120,
+        attempts=2 if quick else 3,
+        sleep=sleep,
+    )
+    if listing.status_code >= 400:
+        raise RuntimeError(f"MSRC a répondu HTTP {listing.status_code}.")
+    body = listing.json()
+    updates = body.get("value") if isinstance(body, dict) else body
+    if not isinstance(updates, list):
+        raise RuntimeError("MSRC n'a renvoyé aucune mise à jour.")
+    releases = _monthly_releases(updates, now, months)
+    stored: list[tuple[str, str, str]] = []
+    for release in releases:
+        identifier = str(release.get("ID") or release.get("Alias") or "")
+        if not identifier:
+            continue
+        document = get_with_retries(
+            client,
+            f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{identifier}",
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=40 if quick else 120,
+            attempts=2 if quick else 3,
+            sleep=sleep,
+        )
+        if document.status_code >= 400:
+            raise RuntimeError(f"MSRC a répondu HTTP {document.status_code} pour {identifier}.")
+        parsed = parse_msrc(document.json())
+        release_date = str(release.get("CurrentReleaseDate") or release.get("InitialReleaseDate") or "")
+        for feature, build in (parsed.get("windows") or {}).items():
+            if feature and build:
+                stored.append((str(feature), str(build), release_date))
+    return stored
+
+
+def _monthly_releases(updates: list, now: datetime, months: int) -> list[dict]:
+    """Un bulletin de sécurité par mois, sur la fenêtre demandée. Les aperçus sont écartés."""
+    start = _month_shift(now, months - 1)
+    end = f"{now.year:04d}-{now.month:02d}"
+    chosen: dict[str, dict] = {}
+    for item in updates:
+        if not isinstance(item, dict) or _preview_release(item):
+            continue
+        month = _release_month(item)
+        if not month or month < start or month > end:
+            continue
+        current = chosen.get(month)
+        stamp = str(item.get("CurrentReleaseDate") or item.get("InitialReleaseDate") or "")
+        if current is None or stamp > str(current.get("CurrentReleaseDate") or current.get("InitialReleaseDate") or ""):
+            chosen[month] = item
+    return [chosen[month] for month in sorted(chosen)]
+
+
+def _preview_release(item: dict) -> bool:
+    blob = " ".join(str(item.get(key) or "") for key in ("ID", "Alias", "DocumentTitle", "Title")).lower()
+    return "preview" in blob
+
+
+def _release_month(item: dict) -> str:
+    stamp = str(item.get("CurrentReleaseDate") or item.get("InitialReleaseDate") or "")
+    if len(stamp) >= 7 and stamp[4] == "-":
+        return stamp[:7]
+    identifier = str(item.get("ID") or item.get("Alias") or "")
+    parts = identifier.split("-")
+    if len(parts) >= 2 and parts[0].isdigit():
+        number = _MSRC_MONTHS.get(parts[1][:3].lower())
+        if number:
+            return f"{int(parts[0]):04d}-{number:02d}"
+    return ""
+
+
+def _month_shift(moment: datetime, back: int) -> str:
+    year = moment.year
+    month = moment.month - back
+    while month <= 0:
+        month += 12
+        year -= 1
+    return f"{year:04d}-{month:02d}"
+
+
+def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: bool = False) -> int:
     if not any(product.triggers_msrc for product in products):
         return 0
-    if _fresh_today(db, "msrc", "catalog", now):
+    if not force and _fresh_today(db, "msrc", "catalog", now):
         return 1
     listing = get_with_retries(
         client,
         MSRC_UPDATES,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=120,
+        timeout=20 if quick else 120,
+        attempts=2 if quick else 3,
         sleep=sleep,
     )
     if listing.status_code >= 400:
@@ -463,12 +625,17 @@ def _collect_msrc(db, client, products, sleep, now) -> int:
     if not updates:
         raise RuntimeError("MSRC n'a renvoyé aucune mise à jour.")
     latest = _security_release(updates)
-    identifier = latest.get("ID") or latest.get("Alias")
+    identifier = str(latest.get("ID") or latest.get("Alias") or "")
+    cached = payload_of(get_cache(db, "msrc", "catalog"))
+    cached_url = str(cached.get("url") or "").rstrip("/")
+    if identifier and cached.get("windows") and cached_url.endswith("/" + identifier):
+        return 1
     document = get_with_retries(
         client,
         f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{identifier}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=120,
+        timeout=40 if quick else 120,
+        attempts=2 if quick else 3,
         sleep=sleep,
     )
     if document.status_code >= 400:
@@ -480,7 +647,24 @@ def _collect_msrc(db, client, products, sleep, now) -> int:
     count = 1
     for feature, build in (parsed.get("windows") or {}).items():
         key = f"windows-{feature.lower()}"
-        remember_version(db, "msrc", key, build, url=parsed["url"], now=now)
+        previous = payload_of(get_cache(db, "msrc", key))
+        builds = [item for item in previous.get("builds") or [] if isinstance(item, dict) and item.get("version")]
+        if build and not any(item.get("version") == build for item in builds):
+            builds.append({"version": build, "date": parsed.get("release_date") or ""})
+        remember_msrc_build(db, feature, build, parsed.get("release_date") or "", now)
+        remember_version(
+            db,
+            "msrc",
+            key,
+            build,
+            url=parsed["url"],
+            now=now,
+            extra={
+                "release_date": parsed.get("release_date") or "",
+                "builds": builds,
+                "fixed_cves": [item.get("id") for item in parsed.get("cves") or [] if item.get("id")],
+            },
+        )
         count += 1
     if parsed.get("m365"):
         remember_version(db, "msrc", "m365", parsed["m365"], url=parsed["url"], now=now)
@@ -585,7 +769,108 @@ def _collect_kev(db, client, products, sleep, now) -> int:
     return len(recent)
 
 
-def _collect_certfr(db, client, products, sleep, now) -> int:
+def replace_security_bulletins(
+    db: Session,
+    settings: Settings,
+    *,
+    names: list[str] | None = None,
+    http: httpx.Client | None = None,
+    sleep=None,
+    now: datetime | None = None,
+    note=None,
+    ignore_ratio: bool = False,
+) -> None:
+    """À chaque vérification, remplace les bulletins stockés par le plus récent de chaque sujet.
+
+    Les fiches et les notes déjà connues ne sont pas redemandées. CERT-FR et Microsoft
+    sont relus. Un échec conserve le cache précédent. Winget n'est pas recloné ici.
+    """
+    import time
+
+    moment = now or utcnow()
+    sleeper = sleep if sleep is not None else time.sleep
+    products = match_products(names if names is not None else names_from_inventory(db))
+    enabled = enabled_sources(db)
+    own = http is None
+    client = http or make_client()
+    try:
+        if "certfr" in enabled:
+            try:
+                _collect_certfr(
+                    db,
+                    client,
+                    products,
+                    sleeper,
+                    moment,
+                    force=True,
+                    quick=True,
+                    note=note,
+                    ignore_ratio=ignore_ratio,
+                )
+                _enrich_exposure(db, client, sleeper, moment, note)
+            except Exception:
+                logger.exception("Le remplacement des bulletins CERT-FR a échoué")
+                _signal_kept(db, "certfr", "CERT-FR", note)
+        if "msrc" in enabled:
+            fill_msrc_history(db, client, sleeper, moment, quick=True, note=note)
+            if note:
+                note("Lecture du bulletin Microsoft")
+            try:
+                _collect_msrc(db, client, products, sleeper, moment, force=True, quick=True)
+            except Exception:
+                logger.exception("Le remplacement du bulletin Microsoft a échoué")
+                _signal_kept(db, "msrc", "Microsoft", note)
+    finally:
+        if own:
+            client.close()
+
+
+def force_bulletin_replacement(db: Session, settings: Settings, actor: str, **kwargs) -> tuple[int, int]:
+    """Ignore le ratio une fois, puis journalise le compte, l'heure GMT et les effectifs."""
+    before = _bulletin_count(db)
+    replace_security_bulletins(db, settings, ignore_ratio=True, **kwargs)
+    after = _bulletin_count(db)
+    record_forced_replacement(
+        db,
+        source="certfr",
+        account=actor,
+        count_before=before,
+        count_after=after,
+    )
+    return before, after
+
+
+def launch_forced_replacement(app, actor: str) -> None:
+    """Remplacement forcé en arrière-plan. Le ratio n'est ignoré que pour cet appel."""
+
+    def worker() -> None:
+        db = app.state.SessionLocal()
+        try:
+            force_bulletin_replacement(db, app.state.settings, actor)
+        except Exception:
+            logger.exception("Le remplacement forcé des bulletins a échoué")
+        finally:
+            db.close()
+
+    threading.Thread(target=worker, name="glpi-maj-force", daemon=True).start()
+
+
+def _bulletin_count(db: Session, source: str = "certfr") -> int:
+    items = payload_of(get_cache(db, source, "bulletins")).get("items") or []
+    return len(items) if isinstance(items, list) else 0
+
+
+def _collect_certfr(
+    db,
+    client,
+    products,
+    sleep,
+    now,
+    force: bool = False,
+    quick: bool = False,
+    note=None,
+    ignore_ratio: bool = False,
+) -> int:
     listed = get_cache(db, "certfr", "bulletins")
     listed_items = payload_of(listed).get("items") or []
     catalog = get_cache(db, "certfr", "catalog")
@@ -602,18 +887,32 @@ def _collect_certfr(db, client, products, sleep, now) -> int:
         and catalog.checked_at.date() == now.date()
         and not catalog.last_error
     )
-    if lists_ready and catalog_ready:
+    if not force and lists_ready and catalog_ready:
         _refresh_security_watches(db, client, sleep)
         return len(listed_items)
-    _dire(db, "Téléchargement des avis CERT-FR")
-    avis = _certfr_index(client, CERTFR_AVIS_URL, sleep)
-    alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep)
-    bulletins = _recent_bulletins(avis, alertes, products, now)
-    put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now)
-    _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes)
-    _dire(db, f"Avis CERT-FR enregistrés ({len(bulletins)}). Lecture des fiches.")
+
+    def say(text: str) -> None:
+        _dire(db, text)
+        if note:
+            note(text)
+
+    say("Téléchargement des avis CERT-FR")
+    avis = _certfr_index(client, CERTFR_AVIS_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
+    say("Téléchargement des alertes CERT-FR")
+    alertes = _certfr_index(client, CERTFR_ALERTE_URL, sleep, timeout=25 if quick else 90, attempts=2 if quick else 3)
+    bulletins = _latest_bulletins(avis, alertes, products, now)
+    _require_bulletins(db, bulletins, ignore_ratio=ignore_ratio)
+    _refresh_security_watches(db, client, sleep, avis=avis, alertes=alertes, quick=quick)
+    say(f"{len(bulletins)} bulletins retenus. Lecture des fiches nouvelles.")
     latest = _certfr_latest_rows(avis, alertes, products, now)
     chosen = {slug: str(row.get("reference") or "") for slug, row in latest.items()}
+    previous = payload_of(catalog).get("cves") if catalog is not None else {}
+    if not isinstance(previous, dict):
+        previous = {}
+    by_reference: dict[str, list[dict]] = {}
+    for row in previous.values():
+        if isinstance(row, dict) and row.get("reference") and row.get("id"):
+            by_reference.setdefault(str(row["reference"]), []).append(row)
     cves: dict[str, dict] = {}
     seen_refs: set[str] = set()
     for item in latest.values():
@@ -621,11 +920,19 @@ def _collect_certfr(db, client, products, sleep, now) -> int:
         if not reference or reference in seen_refs:
             continue
         seen_refs.add(reference)
+        revised = _revision_key(item.get("last_revision_date"))
+        cached_rows = by_reference.get(reference) or []
+        if revised and cached_rows and all(_revision_key(row.get("revised")) == revised for row in cached_rows):
+            for row in cached_rows:
+                cves[str(row["id"])] = row
+            continue
         try:
             response = get_with_retries(
                 client,
                 _certfr_detail_url(item),
                 headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=15 if quick else None,
+                attempts=2 if quick else 3,
                 sleep=sleep,
             )
             if response.status_code >= 400:
@@ -635,18 +942,41 @@ def _collect_certfr(db, client, products, sleep, now) -> int:
             continue
         parsed["revised"] = str(item.get("last_revision_date") or "")
         owned = [slug for slug in _certfr_slugs(parsed, products) if chosen.get(slug) == reference]
-        cve = _newest_cve(parsed["cves"])
-        if not owned or cve is None:
+        listed = [entry for entry in parsed["cves"] if entry.get("id")]
+        if not owned or not listed:
             continue
-        score = _cve_score(client, cve["id"], sleep)
-        parsed["cvss"] = score.get("cvss")
-        parsed["severite"] = severity_name(parsed["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or "")
-        _remember_certfr(cves, parsed, cve["id"], owned)
-    put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
+        known: dict[str, dict] = {}
+        missing: list[str] = []
+        for entry in listed:
+            cve_id = str(entry["id"])
+            stored = previous.get(cve_id)
+            if isinstance(stored, dict) and isinstance(stored.get("cvss"), (int, float)):
+                known[cve_id] = {
+                    "cvss": stored["cvss"],
+                    "cvss_label": stored.get("cvss_label") or "",
+                    "cvss_origin": stored.get("cvss_origin") or "",
+                }
+            else:
+                missing.append(cve_id)
+        say(f"Notes de gravité pour {reference}" + (f" ({len(missing)} nouvelles)" if missing else ""))
+        scores = _score_many(client, missing, sleep, quick=quick, note=note, label=reference)
+        scores.update(known)
+        for entry in listed:
+            score = scores.get(str(entry["id"])) or {}
+            noted = dict(parsed)
+            noted["cvss"] = score.get("cvss")
+            noted["cvss_origin"] = score.get("cvss_origin") or ""
+            noted["severite"] = severity_name(
+                noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
+            )
+            noted["ranges"] = _ranges_of(parsed)
+            noted["fixed_version"] = _fixed_of(parsed)
+            _remember_certfr(cves, noted, str(entry["id"]), owned)
+    _store_certfr(db, bulletins, cves, now, ignore_ratio=ignore_ratio)
     return len(bulletins)
 
 
-def _refresh_security_watches(db, client, sleep, avis: list | None = None, alertes: list | None = None) -> None:
+def _refresh_security_watches(db, client, sleep, avis: list | None = None, alertes: list | None = None, quick: bool = False) -> None:
     """Relit le dernier bulletin de chaque sujet suivi, et le remplace s'il est ancien ou clôturé."""
     from app.models.history import SecurityWatch
     from app.watches import apply_latest, choose_latest
@@ -663,7 +993,12 @@ def _refresh_security_watches(db, client, sleep, avis: list | None = None, alert
             return
     rows = _index_bulletins(avis, alertes)
     chosen = choose_latest(rows, {watch.subject_key for watch in watches})
+    known_closed = {watch.current_reference: bool(watch.current_closed) for watch in watches if watch.current_reference}
     for row in chosen.values():
+        reference = str(row.get("reference") or "")
+        if quick and reference in known_closed:
+            row["closed"] = known_closed[reference]
+            continue
         _mark_closed(client, row, sleep)
     apply_latest(db, rows)
 
@@ -728,40 +1063,44 @@ def _dire(db, texte: str) -> None:
     db.commit()
 
 
-def _recent_bulletins(avis: list, alertes: list, products: list[Product], now: datetime) -> list[dict]:
-    """Avis et alertes des derniers mois, même sans logiciel du parc."""
-    horizon = (now - timedelta(days=VULN_RECENT_DAYS)).date()
+def _latest_bulletins(avis: list, alertes: list, products: list[Product], now: datetime) -> list[dict]:
+    """Un seul bulletin par sujet : le plus récent. Une alerte l'emporte à date égale."""
+    from app.security_topics import watch_subjects
+
     matcher = _SlugMatcher(products)
-    rows: list[dict] = []
-    seen: set[str] = set()
-    for kind, items in (("alerte", alertes), ("avis", avis)):
-        for row in items:
-            if not isinstance(row, dict):
-                continue
-            revised = _certfr_date(row.get("last_revision_date"))
-            reference = str(row.get("reference") or "").strip()
-            if revised is None or revised.date() < horizon or not reference or reference in seen:
-                continue
-            if "/" in reference or ".." in reference:
-                continue
-            seen.add(reference)
-            title = str(row.get("title") or "").strip()
-            rows.append(
-                {
-                    "reference": reference,
-                    "title": title,
-                    "kind": kind,
-                    "alert": kind == "alerte",
-                    "revised": revised.date().isoformat(),
-                    "url": f"{CERTFR_SITE}/{kind}/{reference}/",
-                    "products": sorted(matcher.slugs(title, families=False)),
-                }
-            )
+    oldest = now.year - 1
+    indexed: list[dict] = []
+    for row in _index_bulletins(avis, alertes):
+        year, _number = _reference_parts(row["reference"])
+        if year and year < oldest:
+            continue
+        title = row["title"]
+        indexed.append({**row, "products": sorted(matcher.slugs(title, families=False))})
+    best: dict[str, dict] = {}
+    for row in indexed:
+        subjects = watch_subjects(row["title"])
+        keys = [key for key, _label, _kind in subjects] or [f"ref:{row['reference']}"]
+        for key in keys:
+            current = best.get(key)
+            if current is None or _bulletin_is_newer(row, current):
+                best[key] = row
+    unique = {row["reference"]: row for row in best.values()}
+    rows = list(unique.values())
     rows.sort(key=lambda item: (item["revised"], item["alert"]), reverse=True)
     return rows
 
 
-def _cve_score(client, cve_id: str, sleep) -> dict:
+def _bulletin_is_newer(candidate: dict, current: dict) -> bool:
+    if candidate["revised"] != current["revised"]:
+        return candidate["revised"] > current["revised"]
+    return bool(candidate["alert"]) and not current["alert"]
+
+
+def _revision_key(value: object) -> str:
+    return str(value or "")[:10]
+
+
+def _cve_score(client, cve_id: str, sleep, *, timeout: float | None = None, attempts: int = 3) -> dict:
     """Lit la note CVSS. Une fiche inaccessible ne bloque pas le bulletin."""
     if not re.fullmatch(r"CVE-\d{4}-\d+", cve_id):
         return {}
@@ -770,6 +1109,8 @@ def _cve_score(client, cve_id: str, sleep) -> dict:
             client,
             CVE_RECORD_URL.format(cve=cve_id),
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=timeout,
+            attempts=attempts,
             sleep=sleep,
         )
     except Exception:
@@ -782,12 +1123,87 @@ def _cve_score(client, cve_id: str, sleep) -> dict:
         return {}
 
 
-def _certfr_index(client, url: str, sleep) -> list:
+def _score_many(client, cve_ids: list[str], sleep, *, quick: bool, note=None, label: str = "") -> dict[str, dict]:
+    """Note les CVE encore inconnues. Deux séries muettes de suite arrêtent les suivantes."""
+    unique: list[str] = []
+    seen: set[str] = set()
+    for cve_id in cve_ids:
+        if cve_id in seen or not re.fullmatch(r"CVE-\d{4}-\d+", cve_id):
+            continue
+        seen.add(cve_id)
+        unique.append(cve_id)
+    if not unique:
+        return {}
+    mocked = isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+    if quick and not mocked and len(unique) > 1:
+        return _score_parallel(unique, note=note, label=label)
+    timeout = 8 if quick else None
+    attempts = 1 if quick else 3
+    found: dict[str, dict] = {}
+    missed_batches = 0
+    batch = 24
+    for offset in range(0, len(unique), batch):
+        part = unique[offset : offset + batch]
+        empty = 0
+        for cve_id in part:
+            score = _cve_score(client, cve_id, sleep, timeout=timeout, attempts=attempts)
+            found[cve_id] = score
+            if not score:
+                empty += 1
+        if empty == len(part):
+            missed_batches += 1
+            if missed_batches >= 2:
+                break
+        else:
+            missed_batches = 0
+        if note and label:
+            note(f"Notes de gravité {label} : {min(offset + batch, len(unique))}/{len(unique)}")
+    return found
+
+
+def _score_parallel(cve_ids: list[str], *, note=None, label: str = "") -> dict[str, dict]:
+    def one(cve_id: str) -> tuple[str, dict]:
+        try:
+            with httpx.Client(timeout=8.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as http:
+                response = http.get(CVE_RECORD_URL.format(cve=cve_id), headers={"Accept": "application/json"})
+            if response.status_code >= 400:
+                return cve_id, {}
+            return cve_id, parse_cve_score(response.json())
+        except Exception:
+            return cve_id, {}
+
+    found: dict[str, dict] = {}
+    missed_batches = 0
+    batch = 24
+    workers = min(12, len(cve_ids))
+    for offset in range(0, len(cve_ids), batch):
+        part = cve_ids[offset : offset + batch]
+        empty = 0
+        with ThreadPoolExecutor(max_workers=min(workers, len(part))) as pool:
+            futures = [pool.submit(one, cve_id) for cve_id in part]
+            for future in as_completed(futures):
+                cve_id, score = future.result()
+                found[cve_id] = score
+                if not score:
+                    empty += 1
+        if empty == len(part):
+            missed_batches += 1
+            if missed_batches >= 2:
+                break
+        else:
+            missed_batches = 0
+        if note and label:
+            note(f"Notes de gravité {label} : {len(found)}/{len(cve_ids)}")
+    return found
+
+
+def _certfr_index(client, url: str, sleep, *, timeout: float = 90, attempts: int = 3) -> list:
     response = get_with_retries(
         client,
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        timeout=90,
+        timeout=timeout,
+        attempts=attempts,
         sleep=sleep,
     )
     if response.status_code >= 400:
@@ -1036,10 +1452,15 @@ def _remember_certfr(cves: dict, parsed: dict, cve_id: str, slugs: list[str]) ->
         "summary": summary,
         "alert": alert,
         "cvss": parsed.get("cvss"),
+        "cvss_origin": parsed.get("cvss_origin") or (previous or {}).get("cvss_origin") or "",
         "severite": parsed.get("severite") or "",
         "reference": reference,
         "revised": parsed.get("revised") or "",
         "products": products,
+        "ranges": parsed.get("ranges") or (previous or {}).get("ranges") or [],
+        "fixed_version": parsed.get("fixed_version") or (previous or {}).get("fixed_version") or "",
+        "kev": bool((previous or {}).get("kev")),
+        "epss": (previous or {}).get("epss"),
     }
 
 
@@ -1055,6 +1476,191 @@ def _collect_feeds(db, client, products, sleep, now) -> int:
         put_cache(db, "feeds", feed_id, {"entries": entries}, origin="live", now=now)
         count += len(entries)
     return count
+
+
+def _fixed_of(parsed: dict) -> str:
+    from app.actions.ranges import parse_fixed_version
+
+    found = ""
+    for system in parsed.get("systems") or []:
+        if not isinstance(system, dict):
+            continue
+        for text in (system.get("description"), f"{system.get('product') or ''} {system.get('description') or ''}"):
+            version = parse_fixed_version(text)
+            if not version:
+                continue
+            if not found:
+                found = version
+                continue
+            from app.actions.versions import compare_versions
+
+            compared = compare_versions(version, found)
+            if compared is not None and compared > 0:
+                found = version
+    return found
+
+
+def _ranges_of(parsed: dict) -> list[dict]:
+    from app.actions.ranges import parse_ranges
+
+    found: list[dict] = []
+    for system in parsed.get("systems") or []:
+        if not isinstance(system, dict):
+            continue
+        found.extend(parse_ranges(system.get("description") or ""))
+        found.extend(parse_ranges(f"{system.get('product') or ''} {system.get('description') or ''}"))
+    return found
+
+
+def _require_bulletins(db, bulletins: list, *, source: str = "certfr", ignore_ratio: bool = False) -> None:
+    """Refuse un index illisible, trop court, ou trop petit face au cache de la même source."""
+    if not isinstance(bulletins, list) or any(not isinstance(item, dict) or not item.get("reference") for item in bulletins):
+        raise RuntimeError("Le format des bulletins CERT-FR est inattendu.")
+    previous = payload_of(get_cache(db, source, "bulletins")).get("items") or []
+    if not previous:
+        return
+    minimum = _bulletin_minimum()
+    if len(bulletins) < minimum:
+        raise RuntimeError("Trop peu de bulletins CERT-FR pour remplacer les précédents.")
+    ratio = _bulletin_ratio()
+    if not ignore_ratio and len(bulletins) < ratio * len(previous):
+        raise RuntimeError("Trop peu de bulletins CERT-FR par rapport au cache précédent.")
+
+
+def _bulletin_minimum() -> int:
+    from app.config import load_settings
+
+    return max(1, int(load_settings().bulletin_min_count))
+
+
+def _bulletin_ratio() -> float:
+    from app.config import load_settings
+
+    return float(load_settings().bulletin_min_ratio)
+
+
+def _merge_cves(previous: dict, current: dict) -> dict:
+    """Garde les CVE d'un bulletin antérieur que le plus récent ne couvre pas."""
+    merged = dict(current)
+    for cve_id, row in previous.items():
+        if cve_id in merged or not isinstance(row, dict):
+            continue
+        kept = dict(row)
+        kept["retenue"] = True
+        merged[cve_id] = kept
+    return merged
+
+
+def _store_certfr(db, bulletins: list, cves: dict, now: datetime, ignore_ratio: bool = False) -> None:
+    """Bascule la liste et le catalogue dans une seule transaction, après validation."""
+    _require_bulletins(db, bulletins, ignore_ratio=ignore_ratio)
+    previous = payload_of(get_cache(db, "certfr", "catalog")).get("cves") or {}
+    if not isinstance(previous, dict):
+        previous = {}
+    merged = _merge_cves(previous, cves)
+    if not merged and previous:
+        merged = dict(previous)
+    put_cache(db, "certfr", "bulletins", {"items": bulletins}, origin="live", now=now, commit=False)
+    put_cache(db, "certfr", "catalog", {"cves": merged}, origin="live", now=now, commit=False)
+    if any(isinstance(row, dict) and isinstance(row.get("cvss"), (int, float)) for row in merged.values()):
+        put_cache(db, "mitre", "cvss", {"nombre": len(merged)}, origin="live", now=now, commit=False)
+    db.commit()
+
+
+def _signal_kept(db, source: str, label: str, note) -> None:
+    """Journalise et affiche que la source n'a pas été remplacée."""
+    from app.timeutils import format_gmt
+
+    caches = list(db.scalars(select(SourceCache).where(SourceCache.source == source)))
+    latest = max((item.checked_at for item in caches if item.checked_at), default=None)
+    when = format_gmt(latest)
+    message = f"{label} non actualisée, données du {when} GMT"
+    mark_error(db, source, "catalog" if source != "winget" else "chrome", message)
+    logger.warning(message)
+    if note:
+        note(message)
+
+
+def _enrich_exposure(db, client, sleep, now, note) -> None:
+    """Complète le catalogue avec KEV et EPSS, sans bloquer si ces services ne répondent pas."""
+    catalog = get_cache(db, "certfr", "catalog")
+    payload = payload_of(catalog)
+    cves = payload.get("cves") if isinstance(payload.get("cves"), dict) else {}
+    if not cves:
+        return
+    kev_ids = _kev_ids(db, client, sleep, now, note)
+    epss = _epss_scores(db, client, list(cves), sleep, note)
+    changed = False
+    for cve_id, row in cves.items():
+        if not isinstance(row, dict):
+            continue
+        if cve_id in kev_ids and not row.get("kev"):
+            row["kev"] = True
+            changed = True
+        if cve_id in epss and row.get("epss") != epss[cve_id]:
+            row["epss"] = epss[cve_id]
+            changed = True
+    if changed:
+        put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
+
+
+def _kev_ids(db, client, sleep, now, note) -> set[str]:
+    cached = get_cache(db, "kev", "catalog")
+    if cached and cached.checked_at and not cached.last_error and now - cached.checked_at < timedelta(hours=24):
+        stored = payload_of(cached).get("ids") or []
+        return {str(item) for item in stored}
+    try:
+        response = get_with_retries(
+            client,
+            KEV_URL,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=20,
+            attempts=2,
+            sleep=sleep,
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(f"CISA KEV a répondu HTTP {response.status_code}.")
+        parsed = parse_kev(response.json())
+        ids = sorted((parsed.get("cves") or {}).keys())
+        put_cache(db, "kev", "catalog", {"ids": ids}, origin="live", now=now)
+        return set(ids)
+    except Exception:
+        logger.exception("Le catalogue KEV n'a pas pu être lu")
+        _signal_kept(db, "kev", "CISA KEV", note)
+        stored = payload_of(cached).get("ids") or payload_of(cached).get("cves") or []
+        if isinstance(stored, dict):
+            return set(stored)
+        return {str(item) for item in stored}
+
+
+def _epss_scores(db, client, cve_ids: list[str], sleep, note) -> dict[str, float]:
+    missing = [cve_id for cve_id in cve_ids if re.fullmatch(r"CVE-\d{4}-\d+", cve_id)]
+    found: dict[str, float] = {}
+    try:
+        for offset in range(0, len(missing), 30):
+            part = missing[offset : offset + 30]
+            response = get_with_retries(
+                client,
+                "https://api.first.org/data/v1/epss",
+                params={"cve": ",".join(part)},
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=12,
+                attempts=1,
+                sleep=sleep,
+            )
+            if response.status_code >= 400:
+                raise RuntimeError(f"EPSS a répondu HTTP {response.status_code}.")
+            for row in (response.json().get("data") or []):
+                if isinstance(row, dict) and row.get("cve") and row.get("epss") is not None:
+                    found[str(row["cve"])] = float(row["epss"])
+        if found:
+            put_cache(db, "epss", "scores", {"scores": found}, origin="live", now=utcnow())
+        return found
+    except Exception:
+        logger.exception("Les scores EPSS n'ont pas pu être lus")
+        _signal_kept(db, "epss", "EPSS", note)
+        previous = payload_of(get_cache(db, "epss", "scores")).get("scores") or {}
+        return {str(key): float(value) for key, value in previous.items() if isinstance(value, (int, float))}
 
 
 def _mark_source_error(db, key: str, products: list[Product], message: str) -> None:

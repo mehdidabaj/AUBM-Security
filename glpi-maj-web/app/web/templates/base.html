@@ -20,6 +20,8 @@
       <nav>
         <a href="/" {% if request.url.path == "/" %}class="active"{% endif %}>Tableau de bord</a>
         <a href="/postes" {% if request.url.path.startswith("/postes") %}class="active"{% endif %}>Postes</a>
+        <a href="/mises-a-jour" {% if request.url.path.startswith("/mises-a-jour") %}class="active"{% endif %}>Par logiciel</a>
+        <a href="/correspondances" {% if request.url.path.startswith("/correspondances") %}class="active"{% endif %}>Correspondances</a>
         <a href="/securite" {% if request.url.path.startswith("/securite") %}class="active"{% endif %}>Sécurité</a>
         <a href="/suivis" {% if request.url.path.startswith("/suivis") %}class="active"{% endif %}>Me concerne</a>
         <a href="/sources" {% if request.url.path.startswith("/sources") %}class="active"{% endif %}>Sources</a>

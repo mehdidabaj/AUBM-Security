@@ -9,6 +9,12 @@
     <button type="submit" hx-post="/sources/maj" hx-target="#progression" hx-swap="outerHTML">Mettre à jour les sources maintenant</button>
   </form>
   {% endif %}
+  {% if role_rank[user.role] >= role_rank["admin"] %}
+  <form method="post" action="/sources/forcer" onsubmit="return confirm('Remplacer les bulletins même si le nouvel index est plus court que le précédent ?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" hx-post="/sources/forcer" hx-target="#progression" hx-swap="outerHTML">Forcer le remplacement</button>
+  </form>
+  {% endif %}
   {% include "sources_progress.html" %}
 </section>
 <section class="card">
@@ -48,6 +54,41 @@
       </tr>
       {% else %}
       <tr><td colspan="5">Aucune collecte enregistrée.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Historique MSRC</h2>
+  <table>
+    <thead><tr><th>Branche</th><th>Mois connus</th></tr></thead>
+    <tbody>
+      {% for ligne in historique_msrc %}
+      <tr>
+        <td>{{ ligne.branche }}</td>
+        <td>{{ ligne.mois }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="2">Aucun historique MSRC.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Remplacements forcés</h2>
+  <table>
+    <thead><tr><th>Date GMT</th><th>Compte</th><th>Source</th><th>Avant</th><th>Après</th></tr></thead>
+    <tbody>
+      {% for ligne in forcages %}
+      <tr>
+        <td>{{ ligne.forced_at|gmt }}</td>
+        <td>{{ ligne.account }}</td>
+        <td>{{ ligne.source }}</td>
+        <td>{{ ligne.count_before }}</td>
+        <td>{{ ligne.count_after }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">Aucun remplacement forcé.</td></tr>
       {% endfor %}
     </tbody>
   </table>

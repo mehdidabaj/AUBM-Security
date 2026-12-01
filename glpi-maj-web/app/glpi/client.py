@@ -12,7 +12,7 @@ import httpx
 from app.config import Settings
 from app.glpi.errors import MESSAGES, GlpiError
 from app.glpi.normalize import extract_build, label, linked_id, normalize_name, parse_glpi_datetime
-from app.glpi.types import ComputerItem, SoftwareItem
+from app.glpi.types import AgentItem, ComputerItem, SoftwareItem
 
 logger = logging.getLogger(__name__)
 USER_AGENT = "glpi-maj-web/1.0"
@@ -43,6 +43,8 @@ class GlpiClient:
         self._owns_client = http is None
         self.http = http or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
         self._dropdown_names: dict[tuple[str, int], str] = {}
+        self._agents: dict[int, AgentItem] = {}
+        self._agents_known = False
 
     def __enter__(self) -> "GlpiClient":
         self.init_session()
@@ -116,6 +118,7 @@ class GlpiClient:
             if on_progress:
                 on_progress(index, PLANNED_STEPS, label, read, total, chunk or [])
 
+        self._load_agents()
         if known:
             index = self._try_index()
             if index is not None:
@@ -125,7 +128,7 @@ class GlpiClient:
         named: list[dict] = []
 
         def on_computers(read: int, total: int | None, chunk: list) -> None:
-            page = self._resolve_group_names(chunk)
+            page = [self._stamp(row) for row in self._resolve_group_names(chunk)]
             named.extend(page)
             report(0, "ordinateurs", read, total, page)
 
@@ -177,13 +180,13 @@ class GlpiClient:
         total = len(index)
         report(0, "repérage", total, total, [])
         if unchanged:
-            report(1, "reprise", len(unchanged), total, [{"id": glpi_id} for glpi_id in unchanged])
+            report(1, "reprise", len(unchanged), total, [self._stamp({"id": glpi_id}) for glpi_id in unchanged])
         link_rows: list[dict] = []
         seen = len(unchanged)
         if not pending:
             report(1, "postes", seen, total, [])
         for glpi_id in pending:
-            raw = self._resolve_group_names([self._computer(glpi_id)])[0]
+            raw = self._stamp(self._resolve_group_names([self._computer(glpi_id)])[0])
             seen += 1
             report(0, "ordinateurs", seen, total, [raw])
             systems = self._resolve_os_labels(
@@ -205,6 +208,54 @@ class GlpiClient:
             on_page=lambda read, total_count, chunk: report(3, "logiciels", read, total_count, chunk),
         )
         self._report_links(link_rows, report)
+
+    def _load_agents(self) -> None:
+        """Une seule liste d'agents, rattachée ensuite à chaque poste."""
+        self._agents = {}
+        self._agents_known = False
+        try:
+            rows = self._paginate("Agent", {})
+        except Exception:
+            logger.warning("Les agents GLPI n'ont pas pu être lus", exc_info=True)
+            return
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if row.get("itemtype") not in (None, "", "Computer"):
+                continue
+            item_id = linked_id(row.get("items_id"))
+            if item_id is None:
+                continue
+            contact = parse_glpi_datetime(row.get("last_contact"))
+            current = self._agents.get(item_id)
+            if current is not None and current.last_contact and (contact is None or current.last_contact >= contact):
+                continue
+            self._agents[item_id] = AgentItem(
+                glpi_id=linked_id(row.get("id")),
+                last_contact=contact,
+                version=normalize_name(row.get("version")),
+                itemtype="Agent",
+            )
+        self._agents_known = True
+
+    def _stamp(self, raw: dict) -> dict:
+        stamped = dict(raw)
+        if not self._agents_known:
+            return stamped
+        stamped["_agents_lus"] = True
+        try:
+            glpi_id = int(raw["id"])
+        except (KeyError, TypeError, ValueError):
+            return stamped
+        agent = self._agents.get(glpi_id)
+        if agent is None:
+            return stamped
+        stamped["_agent_id"] = "" if agent.glpi_id is None else agent.glpi_id
+        stamped["_agent_version"] = agent.version
+        stamped["_agent_contact"] = (
+            agent.last_contact.strftime("%Y-%m-%d %H:%M:%S") if agent.last_contact else ""
+        )
+        return stamped
 
     def _try_index(self) -> list[dict] | None:
         try:
@@ -587,11 +638,24 @@ def assemble(
                 os_version=label(system.get("operatingsystemversions_id")),
                 os_build=extract_build(system.get("operatingsystemkernelversions_id")),
                 last_inventory_at=parse_glpi_datetime(raw.get("date_mod")),
+                inventory_updated_at=parse_glpi_datetime(raw.get("last_inventory_update")),
                 software=software,
-                agent=None,
+                agent=_agent_of(raw),
+                agent_known=bool(raw.get("_agents_lus")),
             )
         )
     return collected
+
+
+def _agent_of(raw: dict) -> AgentItem | None:
+    if not raw.get("_agents_lus") or "_agent_contact" not in raw and "_agent_id" not in raw:
+        return None
+    contact = parse_glpi_datetime(raw.get("_agent_contact"))
+    version = normalize_name(raw.get("_agent_version"))
+    glpi_id = linked_id(raw.get("_agent_id"))
+    if contact is None and not version and glpi_id is None:
+        return None
+    return AgentItem(glpi_id=glpi_id, last_contact=contact, version=version, itemtype="Agent")
 
 
 def _software_item(version_ref, version_by_id, software_by_id) -> SoftwareItem | None:

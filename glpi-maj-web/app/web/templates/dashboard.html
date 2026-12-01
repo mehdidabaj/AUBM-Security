@@ -23,9 +23,9 @@
 {% if data.run %}
 <section class="grid">
   <article class="card stat"><span>Postes analysés</span><strong>{{ data.analyses }}</strong></article>
-  <article class="card stat"><span>À jour</span><strong>{{ data.a_jour }}</strong></article>
-  <article class="card stat"><span>À mettre à jour</span><strong>{{ data.a_mettre_a_jour }}</strong></article>
-  <article class="card stat"><span>Critiques</span><strong>{{ data.critiques }}</strong></article>
+  <article class="card stat stat-ok"><span>À jour</span><strong>{{ data.a_jour }}</strong></article>
+  <article class="card stat stat-warn"><span>À mettre à jour</span><strong>{{ data.a_mettre_a_jour }}</strong></article>
+  <article class="card stat stat-bad"><span>Critiques</span><strong>{{ data.critiques }}</strong></article>
   <article class="card stat"><span>Actions</span><strong>{{ data.actions }}</strong></article>
 </section>
 
@@ -45,6 +45,26 @@
   <p>{{ (data.resume.nouvelles_actions or [])|length }} nouvelle(s) action(s).</p>
   <p>{{ (data.resume.postes_corriges or [])|length }} poste(s) corrigé(s) encore présent(s).</p>
   <p>{{ (data.resume.postes_ajoutes or [])|length }} poste(s) ajouté(s), {{ (data.resume.postes_retires or [])|length }} retiré(s).</p>
+  <p>{{ (data.resume.persistantes or [])|length }} alerte(s) encore présentes.</p>
+</section>
+
+<section class="card">
+  <h2>Fraîcheur des sources (heure GMT)</h2>
+  {% if data.inventaires_anciens %}
+  <p>{{ data.inventaires_anciens }} poste(s) à jour ont un inventaire ancien.</p>
+  {% endif %}
+  <table>
+    <thead><tr><th>Source</th><th>Dernière donnée</th><th>Conservation</th></tr></thead>
+    <tbody>
+      {% for source in data.fraicheur %}
+      <tr>
+        <td>{{ source.libelle }}</td>
+        <td>{{ source.fraicheur }}{% if source.fraicheur != "—" %} GMT{% endif %}</td>
+        <td>{{ source.erreur or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </section>
 
 <section class="card">

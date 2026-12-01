@@ -182,13 +182,15 @@ async def suivi_securite(request: Request, db: Session = Depends(get_db)) -> Red
 @router.get("/sources", response_class=HTMLResponse)
 def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)
-    from app.sources.cache import source_overview
+    from app.sources.cache import forced_replacements, msrc_history_by_branch, source_overview
 
     return render(
         request,
         "sources.html",
         apercu=source_overview(db),
         journal=journal(db),
+        forcages=forced_replacements(db),
+        historique_msrc=msrc_history_by_branch(db),
         progression=_progress(db),
     )
 
@@ -201,6 +203,16 @@ async def sources_maj(request: Request, db: Session = Depends(get_db)) -> HTMLRe
 
     launch_source_update(request.app)
     return render(request, "sources_progress.html", progression={"texte": "Collecte lancée.", "en_cours": True})
+
+
+@router.post("/sources/forcer", response_class=HTMLResponse)
+async def sources_forcer(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    from app.sources.service import launch_forced_replacement
+
+    launch_forced_replacement(request.app, user.username)
+    return render(request, "sources_progress.html", progression={"texte": "Remplacement forcé lancé.", "en_cours": True})
 
 
 @router.get("/sources/progression", response_class=HTMLResponse)
@@ -282,6 +294,66 @@ def _progress(db: Session) -> dict:
         "texte": f"{run.message} ({run.progress_current}/{run.progress_total})",
         "en_cours": running,
     }
+
+
+@router.get("/mises-a-jour", response_class=HTMLResponse)
+def logiciels(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.web.queries import software_rollout
+
+    return render(request, "logiciels.html", lignes=software_rollout(db))
+
+
+@router.get("/correspondances", response_class=HTMLResponse)
+def correspondances(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.actions.mapping import pending_reviews
+    from app.sources.catalog import PRODUCTS
+
+    return render(
+        request,
+        "correspondances.html",
+        lignes=pending_reviews(db),
+        produits=PRODUCTS,
+        message=request.query_params.get("message", ""),
+    )
+
+
+@router.post("/correspondances")
+async def decider_correspondance(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    require_user(request, db, "technicien")
+    form = await request.form()
+    from app.actions.mapping import set_review
+
+    decision = str(form.get("decision") or "")
+    try:
+        set_review(db, str(form.get("nom") or ""), decision, str(form.get("produit") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RedirectResponse("/correspondances?message=Correspondance enregistrée.", status_code=303)
+
+
+@router.post("/postes/{glpi_id}/alerte")
+async def decider_alerte(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    form = await request.form()
+    from app.actions.engine import set_alert_disposition
+
+    try:
+        set_alert_disposition(
+            db,
+            product_slug=str(form.get("product_slug") or ""),
+            installed_version=str(form.get("installed_version") or ""),
+            cve_id=str(form.get("cve_id") or ""),
+            status=str(form.get("status") or "nouveau"),
+            comment=str(form.get("comment") or ""),
+            technician=user.username,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
 
 
 @router.get("/exports/excel")

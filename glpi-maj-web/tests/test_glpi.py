@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -165,9 +166,14 @@ def test_collecte_paginee_et_session(app):
     assert first.os_build == "26300.9974"
     assert first.software[0].name == "Google Chrome"
     assert first.software[0].version == "157.0.8103.50"
-    assert first.agent is None
+    assert first.agent is not None
+    assert first.agent.last_contact == datetime(2026, 11, 18, 7, 30)
+    assert first.agent.version == "1.21"
+    assert first.last_inventory_at == datetime(2026, 11, 18, 9, 0)
+    assert first.inventory_updated_at == datetime(2026, 11, 18, 8, 12)
     assert first.location == ""
     assert first.computer_type == ""
+    assert "Agent" in sink["listed"]
     assert "Agent" not in {kind for _computer_id, kind in sink.get("details", [])}
     assert computers[1].os_name == "Windows 10"
     assert computers[1].os_build == "19045.6456"
@@ -502,7 +508,9 @@ def test_deuxieme_collecte_ne_relit_que_les_postes_modifies(app):
         by_id = {computer.glpi_id: computer for computer in second.computers}
         assert by_id[1].software[0].name == "Google Chrome"
         assert by_id[1].os_build == "26300.9974"
-        assert by_id[1].agent is None
+        assert by_id[1].agent is not None
+        assert by_id[1].agent.last_contact == datetime(2026, 11, 18, 7, 30)
+        assert by_id[1].inventory_updated_at == datetime(2026, 11, 18, 8, 12)
         assert by_id[1].location == ""
         assert by_id[2].software[0].name == "Microsoft Office 2016"
         by_id[1].os_name = "3"

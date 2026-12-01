@@ -29,12 +29,18 @@ FIXED = [
     "Poste",
     "Service",
     "Dernière modification GLPI",
+    "Dernière mise à jour inventaire",
+    "Dernier contact agent",
     "Tout est à jour ?",
     "Priorité",
     "Nombre d'actions",
     "Autres actions",
+    "Inventaire ancien",
+    "Raison",
     "Lien GLPI",
 ]
+SERVICE_FILL = PatternFill("solid", fgColor="E7EEF3")
+SERVICE_FONT = Font(bold=True, color="1B2832", name="Calibri")
 
 
 def build_workbook(db: Session, settings: Settings) -> bytes:
@@ -45,31 +51,53 @@ def build_workbook(db: Session, settings: Settings) -> bytes:
     labels = [item["label"] for item in model["produits"]]
     headers = FIXED + labels
     sheet.append(headers)
-    for index, poste in enumerate(model["postes"], start=2):
+    pc_rows = _write_postes(sheet, model, headers)
+    _decorate(sheet, len(headers), pc_rows[-1] if pc_rows else 1)
+    _plan(book, model, pc_rows)
+    _lists(book)
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _write_postes(sheet, model: dict, headers: list[str]) -> list[int]:
+    row = 2
+    pc_rows: list[int] = []
+    last_service = None
+    for poste in model["postes"]:
+        if poste["service"] != last_service:
+            sheet.append([f"Service : {poste['service']}"])
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=len(headers))
+            banner = sheet.cell(row, 1)
+            banner.font = SERVICE_FONT
+            banner.fill = SERVICE_FILL
+            row += 1
+            last_service = poste["service"]
         values = [
             poste["nom"],
             poste["service"],
             poste["inventaire"],
+            poste["inventaire_maj"],
+            poste["agent"],
             poste["a_jour"],
             poste["priorite_libelle"],
             poste["nombre"],
             poste["autres"],
+            poste["inventaire_ancien"],
+            poste["raison"],
             poste["lien"],
         ]
         for product in model["produits"]:
             cell = poste["cellules"].get(product["slug"])
             values.append(cell["texte"] if cell else "")
         sheet.append(values)
-        _paint(sheet, index, poste, len(FIXED), model["produits"])
-        link = sheet.cell(index, FIXED.index("Lien GLPI") + 1)
+        _paint(sheet, row, poste, len(FIXED), model["produits"])
+        link = sheet.cell(row, FIXED.index("Lien GLPI") + 1)
         link.hyperlink = poste["lien"]
         link.font = LINK_FONT
-    _decorate(sheet, len(headers), len(model["postes"]))
-    _plan(book, model)
-    _lists(book)
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+        pc_rows.append(row)
+        row += 1
+    return pc_rows
 
 
 def _paint(sheet, row: int, poste: dict, fixed: int, produits: list[dict]) -> None:
@@ -105,33 +133,46 @@ def _decorate(sheet, columns: int, rows: int) -> None:
     sheet.column_dimensions["J"].width = 36
 
 
-def _plan(book: Workbook, model: dict) -> None:
+def _plan(book: Workbook, model: dict, pc_rows: list[int]) -> None:
     sheet = book.create_sheet(SHEET_PLAN)
     headers = FIXED + ["À faire", "État", "Technicien", "Date"]
     sheet.append(headers)
     product_count = len(model["produits"])
     first_product = len(FIXED) + 1
-    for index in range(2, len(model["postes"]) + 2):
+    plan_row = 2
+    data_rows: list[int] = []
+    last_service = None
+    for source_row, poste in zip(pc_rows, model["postes"]):
+        if poste["service"] != last_service:
+            sheet.append([f"Service : {poste['service']}"])
+            sheet.merge_cells(start_row=plan_row, start_column=1, end_row=plan_row, end_column=len(headers))
+            banner = sheet.cell(plan_row, 1)
+            banner.font = SERVICE_FONT
+            banner.fill = SERVICE_FILL
+            plan_row += 1
+            last_service = poste["service"]
         for column in range(1, len(FIXED) + 1):
             letter = get_column_letter(column)
-            cell = sheet.cell(index, column)
-            cell.value = f"='{SHEET_PC}'!{letter}{index}"
+            cell = sheet.cell(plan_row, column)
+            cell.value = f"='{SHEET_PC}'!{letter}{source_row}"
             if column == FIXED.index("Lien GLPI") + 1:
-                cell.value = f'=HYPERLINK(\'{SHEET_PC}\'!{letter}{index},\'{SHEET_PC}\'!{letter}{index})'
+                cell.value = f'=HYPERLINK(\'{SHEET_PC}\'!{letter}{source_row},\'{SHEET_PC}\'!{letter}{source_row})'
                 cell.font = LINK_FONT
-        todo = sheet.cell(index, len(FIXED) + 1)
-        todo.value = _textjoin(index, first_product, product_count)
+        todo = sheet.cell(plan_row, len(FIXED) + 1)
+        todo.value = _textjoin(source_row, first_product, product_count)
         todo.alignment = WRAP
-        sheet.cell(index, len(FIXED) + 2).value = "À faire"
-    _decorate(sheet, len(headers), len(model["postes"]))
+        sheet.cell(plan_row, len(FIXED) + 2).value = "À faire"
+        data_rows.append(plan_row)
+        plan_row += 1
+    _decorate(sheet, len(headers), plan_row - 1)
     sheet.column_dimensions[get_column_letter(len(FIXED) + 1)].width = 42
-    if model["postes"]:
+    if data_rows:
         validation = DataValidation(type="list", formula1="=Listes!$A$1:$A$3", allow_blank=False)
         validation.error = "Choisissez À faire, En cours ou Fait."
         validation.errorTitle = "État"
-        last = len(model["postes"]) + 1
         column = get_column_letter(len(FIXED) + 2)
-        validation.add(f"{column}2:{column}{last}")
+        for row in data_rows:
+            validation.add(f"{column}{row}")
         sheet.add_data_validation(validation)
 
 

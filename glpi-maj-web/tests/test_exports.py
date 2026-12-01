@@ -22,9 +22,16 @@ def test_classeur_formules_liens_et_couleurs(client, admin):
     assert "Tout est à jour ?" in [cell.value for cell in pc[1]]
     assert any(cell.hyperlink is not None and "computer.form.php?id=" in cell.hyperlink.target for row in pc.iter_rows(min_row=2) for cell in row)
     plan = book["Plan d'action par PC"]
-    assert str(plan["A2"].value).startswith("='PC – actions à faire'!A2")
+    formula_row = next(
+        row
+        for row in range(2, plan.max_row + 1)
+        if str(plan.cell(row, 1).value).startswith("='PC – actions à faire'!A")
+    )
     headers = [cell.value for cell in plan[1]]
-    todo = plan.cell(2, headers.index("À faire") + 1).value
+    assert "Dernier contact agent" in headers
+    assert "Dernière mise à jour inventaire" in headers
+    assert any(str(cell.value).startswith("Service :") for row in pc.iter_rows(min_col=1, max_col=1, min_row=2) for cell in row)
+    todo = plan.cell(formula_row, headers.index("À faire") + 1).value
     assert "TEXTJOIN" in str(todo)
     assert "CHAR(10)" in str(todo)
     assert "Lieu" not in headers
@@ -49,6 +56,11 @@ def test_pdf_sections_et_pied_de_page(client, admin, app):
     for title in SECTIONS:
         assert title in text
     assert "Fiche GLPI" in text
+    assert "Service :" in text
+    assert model["postes"]
+    assert {poste["priorite"] for poste in model["postes"]} <= {"critique", "important", "faible"}
+    services = [poste["service"] for poste in model["postes"]]
+    assert services == sorted(services, key=str.casefold)
 
     response = client.get("/exports/pdf")
     assert response.status_code == 200
