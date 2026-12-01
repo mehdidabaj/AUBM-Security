@@ -226,6 +226,8 @@ def test_referentiel_local_des_fins_de_support(app):
                         SoftwareItem("PHP 8.1.2", "PHP", "8.1.2"),
                         SoftwareItem("Python 3.8.10", "Python", "3.8.10"),
                         SoftwareItem("Java 8 Update 401", "Oracle", "8u401"),
+                        SoftwareItem("Windows 10 Professionnel", "Microsoft", "22H2"),
+                        SoftwareItem("Windows 11 Entreprise", "Microsoft", "26H2"),
                     ],
                 )
             ],
@@ -235,6 +237,8 @@ def test_referentiel_local_des_fins_de_support(app):
         for key in ("eol:sql-server-2014", "eol:reader-xi", "eol:php-8.1", "eol:python-3.8"):
             assert kinds[key].severity == "critique"
             assert kinds[key].title.startswith("Fin de support")
+        assert kinds["eol:windows-10"].severity == "critique"
+        assert "eol:windows-11" not in kinds
         assert kinds["version:java8"].severity == "critique"
         assert kinds["version:java8"].title.startswith("Fin de support")
     finally:
