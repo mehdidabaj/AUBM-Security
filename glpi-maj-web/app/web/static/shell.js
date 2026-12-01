@@ -17,6 +17,17 @@
       document.body.classList.toggle("menu-ouvert");
     });
   }
+  document.addEventListener("click", function (event) {
+    var bouton = event.target.closest("[data-copier]");
+    if (!bouton) {
+      return;
+    }
+    var zone = document.getElementById(bouton.getAttribute("data-copier"));
+    if (!zone || !navigator.clipboard) {
+      return;
+    }
+    navigator.clipboard.writeText(zone.textContent || "");
+  });
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (!(form instanceof HTMLFormElement)) {

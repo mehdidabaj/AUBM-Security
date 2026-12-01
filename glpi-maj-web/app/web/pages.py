@@ -381,6 +381,173 @@ def logiciels(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     return render(request, "logiciels.html", lignes=software_rollout(db))
 
 
+@router.get("/mises-a-jour.csv")
+def logiciels_csv(request: Request, db: Session = Depends(get_db)) -> Response:
+    import csv
+    import io
+
+    require_user(request, db)
+    from app.web.queries import software_rollout
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow(["Logiciel", "Action", "Version cible", "Postes", "Services", "Commande", "Déploiement"])
+    for ligne in software_rollout(db):
+        writer.writerow(
+            [
+                ligne["nom"],
+                ligne["titre"],
+                ligne["cible"],
+                ligne["postes"],
+                ", ".join(ligne["services"]),
+                ligne["commande"],
+                ligne["conseil"],
+            ]
+        )
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="logiciels-{_nom_export()}.csv"'},
+    )
+
+
+@router.get("/postes/{glpi_id}/script")
+def script_poste(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> Response:
+    require_user(request, db, "technicien")
+    detail = computer_detail(db, request.app.state.settings, glpi_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Poste introuvable dans la dernière vérification.")
+    from app.actions.guides import script_pour
+    from app.timeutils import format_gmt
+
+    texte, extension = script_pour(
+        detail["computer"].name,
+        detail["computer"].os_name or "",
+        [item["guide"] for item in detail["actions"]],
+        format_gmt(utcnow()),
+    )
+    return Response(
+        content=texte.encode("utf-8"),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="poste-{glpi_id}.{extension}"'},
+    )
+
+
+@router.get("/postes/{glpi_id}/fiche.pdf")
+def fiche_poste(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> Response:
+    require_user(request, db)
+    detail = computer_detail(db, request.app.state.settings, glpi_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Poste introuvable dans la dernière vérification.")
+    from app.exports.fiche import build_fiche
+    from app.timeutils import format_gmt
+
+    payload = build_fiche(
+        f"Fiche d'intervention — {detail['computer'].name}",
+        f"Service {detail['computer'].group_name or '—'}",
+        [
+            {"titre": item["action"].title, "duree": item["guide"]["duree"], "redemarrage": item["guide"]["redemarrage"]}
+            for item in detail["actions"]
+        ],
+        format_gmt(utcnow()),
+    )
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="fiche-poste-{glpi_id}.pdf"'},
+    )
+
+
+@router.get("/fiches/service.pdf")
+def fiche_service(request: Request, db: Session = Depends(get_db)) -> Response:
+    require_user(request, db)
+    service = (request.query_params.get("service") or "").strip()
+    if not service:
+        raise HTTPException(status_code=404, detail="Service inconnu.")
+    from app.actions.guides import decrire, index_guides
+    from app.exports.fiche import build_fiche
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.timeutils import format_gmt
+    from app.web.queries import actions_by_computer
+
+    run = visible_run(db)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Aucune vérification.")
+    grouped = actions_by_computer(db, run)
+    guides = index_guides(db)
+    lignes = []
+    postes = db.scalars(
+        select(ComputerRecord).where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name == service)
+    )
+    for poste in postes:
+        for action in grouped.get(poste.glpi_id, []):
+            guide = decrire(db, action, index=guides)
+            lignes.append(
+                {"titre": f"{poste.name} — {action.title}", "duree": guide["duree"], "redemarrage": guide["redemarrage"]}
+            )
+    if not lignes and not db.scalar(
+        select(ComputerRecord.id).where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name == service)
+    ):
+        raise HTTPException(status_code=404, detail="Service inconnu.")
+    payload = build_fiche(f"Fiche d'intervention — {service}", "Service", lignes, format_gmt(utcnow()))
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="fiche-service.pdf"'},
+    )
+
+
+@router.get("/guides", response_class=HTMLResponse)
+def guides(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db, "admin")
+    from app.actions.guides import LIBELLES
+    from app.models.actions import Guide
+
+    return render(
+        request,
+        "guides.html",
+        guides=list(db.scalars(select(Guide).order_by(Guide.methode, Guide.logiciel))),
+        methodes=list(LIBELLES.items()),
+        message=request.query_params.get("message", ""),
+        erreur=request.query_params.get("erreur", ""),
+    )
+
+
+@router.post("/guides")
+async def sauver_guide(request: Request, db: Session = Depends(get_db)) -> Response:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.actions.guides import LIBELLES, enregistrer
+    from app.models.actions import Guide
+
+    try:
+        enregistrer(
+            db,
+            methode=str(form.get("methode") or ""),
+            logiciel=str(form.get("logiciel") or ""),
+            etapes=str(form.get("etapes") or ""),
+            commande=str(form.get("commande") or ""),
+            redemarrage=str(form.get("redemarrage") or "non"),
+            duree=str(form.get("duree") or ""),
+            lien=str(form.get("lien") or ""),
+            verification=str(form.get("verification") or ""),
+            acteur=user.username,
+        )
+    except ValueError as exc:
+        return render(
+            request,
+            "guides.html",
+            guides=list(db.scalars(select(Guide).order_by(Guide.methode, Guide.logiciel))),
+            methodes=list(LIBELLES.items()),
+            message="",
+            erreur=str(exc),
+            status_code=400,
+        )
+    return RedirectResponse("/guides?message=Guide enregistré.", status_code=303)
+
+
 @router.get("/correspondances", response_class=HTMLResponse)
 def correspondances(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)

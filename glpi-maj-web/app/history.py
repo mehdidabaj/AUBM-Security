@@ -14,7 +14,13 @@ from app.models.inventory import CheckRun, ComputerRecord
 from app.sources.catalog import PRODUCTS
 from app.timeutils import utcnow
 
-_STATUS = {"a_faire": "À faire", "en_cours": "En cours", "fait": "Fait"}
+_STATUS = {
+    "a_faire": "À faire",
+    "en_cours": "En cours",
+    "attente": "En attente de confirmation",
+    "ecart": "Marquée faite mais toujours vulnérable",
+    "fait": "Fait",
+}
 
 
 def record_collection_changes(db: Session, run: CheckRun, previous: CheckRun | None) -> int:

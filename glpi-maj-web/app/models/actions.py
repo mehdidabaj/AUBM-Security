@@ -52,6 +52,26 @@ class ActionFollowUp(Base):
     followed_on: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    marque_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Guide(Base):
+    """Surcharge d'un guide, pour une méthode ou pour un logiciel."""
+
+    __tablename__ = "guides"
+    __table_args__ = (UniqueConstraint("methode", "logiciel", name="uq_guides_methode_logiciel"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    methode: Mapped[str] = mapped_column(String(40), nullable=False)
+    logiciel: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    etapes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    commande: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    redemarrage: Mapped[str] = mapped_column(String(10), nullable=False, default="non")
+    duree: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    lien: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    verification: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    acteur: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
 class AlertDisposition(Base):

@@ -242,6 +242,10 @@ Les vingt postes couvrent les cas suivants. La répartition (critique, important
 
 Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian sont enregistrés avec le parc. Ils ne sortent pas du mode démo.
 
+## Plan d'action
+
+Chaque poste affiche ses actions, regroupées quand une mise à jour corrige plusieurs failles. L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé. Un technicien copie la commande, télécharge un script à relire (il n'est jamais lancé) ou une fiche PDF. « Marquer comme fait » reste en attente jusqu'au prochain inventaire. L'administrateur peut remplacer un guide ; le lien doit être https et déjà connu.
+
 ## Limites
 
 - Un poste n'est jamais classé « à jour » par défaut. Sans fait contrôlable, il est « non évalué » ou « à vérifier ».

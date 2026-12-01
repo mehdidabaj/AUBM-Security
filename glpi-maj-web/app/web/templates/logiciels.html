@@ -4,8 +4,9 @@
 <section class="card">
   <h1>Mises à jour par logiciel</h1>
   <p class="muted">Chaque ligne regroupe les postes qui ont encore cette mise à jour, pour la traiter en une fois.</p>
+  <p><a href="/mises-a-jour.csv">Exporter le CSV</a></p>
   <table>
-    <thead><tr><th>Logiciel</th><th>Action</th><th>Version cible</th><th>Postes</th><th>Services</th></tr></thead>
+    <thead><tr><th>Logiciel</th><th>Action</th><th>Version cible</th><th>Postes</th><th>Services</th><th>Commande</th><th>Déploiement</th></tr></thead>
     <tbody>
       {% for ligne in lignes %}
       <tr>
@@ -14,9 +15,11 @@
         <td>{{ ligne.cible or "—" }}</td>
         <td>{{ ligne.postes }}</td>
         <td>{{ ligne.services|join(", ") or "—" }}</td>
+        <td>{% if ligne.commande %}<code>{{ ligne.commande }}</code>{% else %}—{% endif %}</td>
+        <td>{{ ligne.conseil }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="5">Aucune mise à jour regroupée.</td></tr>
+      <tr><td colspan="7">Aucune mise à jour regroupée.</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -70,6 +70,7 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     db.flush()
     _mark_corrected(db, computers)
     _update_summary(db, run, previous, created)
+    confirmer_suivis(db, run, created)
     db.commit()
     return created
 
@@ -113,7 +114,10 @@ def set_follow_up(
     comment: str = "",
     followed_on: datetime | None = None,
 ) -> ActionFollowUp:
-    if status not in {"a_faire", "en_cours", "fait"}:
+    if status == "fait":
+        # « Marquer comme fait » attend le prochain inventaire avant d'être confirmé.
+        status = "attente"
+    if status not in {"a_faire", "en_cours", "attente"}:
         raise ValueError("État de suivi inconnu.")
     row = db.scalar(select(ActionFollowUp).where(ActionFollowUp.action_key == action_key))
     if row is None:
@@ -132,6 +136,17 @@ def set_follow_up(
     row.comment = comment
     row.followed_on = followed_on
     row.updated_at = utcnow()
+    if status == "attente":
+        from app.models.inventory import CheckRun
+
+        courant = db.scalar(select(CheckRun.id).order_by(CheckRun.id.desc()))
+        if row.marque_run_id != courant:
+            changed = True
+        row.marque_run_id = courant
+    else:
+        if row.marque_run_id is not None:
+            changed = True
+        row.marque_run_id = None
     if changed and (status in {"en_cours", "fait"} or comment.strip()):
         from app.history import record_manual_change
 
@@ -152,6 +167,41 @@ def set_follow_up(
 
 def follow_up_for(db: Session, action_key: str) -> ActionFollowUp | None:
     return db.scalar(select(ActionFollowUp).where(ActionFollowUp.action_key == action_key))
+
+
+def confirmer_suivis(db: Session, run: CheckRun, actions: list[ComputedAction]) -> None:
+    """Après un inventaire plus récent : confirme le suivi, ou signale qu'il est encore vulnérable."""
+    cles = {action.action_key for action in actions}
+    lignes = list(
+        db.scalars(select(ActionFollowUp).where(ActionFollowUp.status.in_(("attente", "ecart"))))
+    )
+    for ligne in lignes:
+        if ligne.marque_run_id is None or ligne.marque_run_id >= run.id:
+            continue
+        if ligne.action_key in cles:
+            if ligne.status == "ecart":
+                continue
+            ligne.status = "ecart"
+            ligne.updated_at = utcnow()
+            from app.auditlog import record_audit
+
+            record_audit(
+                db,
+                category="action",
+                account="système",
+                summary=f"Suivi {ligne.action_key} : marquée faite mais toujours vulnérable",
+            )
+            continue
+        ligne.status = "fait"
+        ligne.updated_at = utcnow()
+        from app.auditlog import record_audit
+
+        record_audit(
+            db,
+            category="action",
+            account="système",
+            summary=f"Suivi {ligne.action_key} : confirmé par l'inventaire",
+        )
 
 
 def done_action_keys(db: Session) -> set[str]:

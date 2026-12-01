@@ -1,6 +1,6 @@
 """Modèles SQLAlchemy. Chaque module est importé pour l'enregistrement sur Base."""
 
-from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction, SoftwareMapping
+from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction, Guide, SoftwareMapping
 from app.models.audit import AlertDecision, AuditEvent
 from app.models.auth import AppSetting, SessionToken, User
 from app.models.history import SecurityWatch, SoftwareChange
@@ -18,6 +18,7 @@ __all__ = [
     "MsrcBuild",
     "AppSetting",
     "ComputedAction",
+    "Guide",
     "CheckRun",
     "ComputerRecord",
     "SecurityWatch",
