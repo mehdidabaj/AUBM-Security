@@ -109,13 +109,13 @@ def suggest_slug(name: str) -> str | None:
     return choices[found[0]]
 
 
-def set_mapping(db: Session, name: str, product_slug: str) -> SoftwareMapping:
+def set_mapping(db: Session, name: str, product_slug: str, account: str = "technicien") -> SoftwareMapping:
     if product_slug not in PRODUCTS:
         raise ValueError("Produit de référence inconnu.")
-    return _save(db, name, product_slug, status="valide", confidence=100, method="validee")
+    return _save(db, name, product_slug, status="valide", confidence=100, method="validee", account=account)
 
 
-def set_review(db: Session, name: str, decision: str, product_slug: str = "") -> SoftwareMapping:
+def set_review(db: Session, name: str, decision: str, product_slug: str = "", account: str = "technicien") -> SoftwareMapping:
     """Valide ou rejette une correspondance douteuse. Une validation alimente les alias."""
     if decision not in {"valide", "rejete"}:
         raise ValueError("Décision inconnue.")
@@ -133,6 +133,7 @@ def set_review(db: Session, name: str, decision: str, product_slug: str = "") ->
         status=decision,
         confidence=100 if decision == "valide" else 0,
         method="validee" if decision == "valide" else "rejet",
+        account=account,
     )
 
 
@@ -254,7 +255,7 @@ def _remember(db: Session, key: str, original: str, slug: str, confidence: int, 
     db.info.pop("slug_index", None)
 
 
-def _save(db: Session, name: str, product_slug: str, *, status: str, confidence: int, method: str) -> SoftwareMapping:
+def _save(db: Session, name: str, product_slug: str, *, status: str, confidence: int, method: str, account: str = "") -> SoftwareMapping:
     key = match_key(name) or normalize_software_name(name)
     db.flush()
     row = db.scalar(select(SoftwareMapping).where(SoftwareMapping.glpi_name == key))
@@ -268,5 +269,14 @@ def _save(db: Session, name: str, product_slug: str, *, status: str, confidence:
     row.review_status = status
     row.original_name = original_name(name) or key
     db.info.pop("slug_index", None)
+    if method in {"validee", "rejet"}:
+        from app.auditlog import record_audit
+
+        record_audit(
+            db,
+            category="alias",
+            account=account or "technicien",
+            summary=f"Correspondance {status} : {row.original_name} → {product_slug}",
+        )
     db.commit()
     return row

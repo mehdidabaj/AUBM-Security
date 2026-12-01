@@ -137,6 +137,16 @@ def set_follow_up(
         from app.history import record_manual_change
 
         record_manual_change(db, action_key, status=status, technician=technician, comment=comment)
+    if changed:
+        from app.auditlog import record_audit
+
+        record_audit(
+            db,
+            category="action",
+            account=technician or "système",
+            summary=f"Suivi {action_key} : {status}",
+            detail=comment,
+        )
     db.commit()
     return row
 
@@ -164,10 +174,8 @@ def priority_of(actions: list[ComputedAction]) -> str:
 
 
 def is_up_to_date(actions: list[ComputedAction], count_low: bool) -> bool:
-    blocking = {"critique", "important"}
-    if count_low:
-        blocking.add("faible")
-    return not any(action.severity in blocking for action in actions)
+    """À jour seulement sans critique, important, faible, à vérifier, ni non évalué."""
+    return priority_of(actions) == "a_jour"
 
 
 def _computer_actions(db, run, computer, rules, critical, important) -> list[ComputedAction]:
@@ -379,10 +387,36 @@ def _other_actions(run, computer) -> list[ComputedAction]:
     linux = _linux_server(computer)
     if linux:
         actions.append(
-            _make(run, computer, "", "linux", "autre", "Appliquer les mises à jour Debian", computer.os_name, "", [], "")
+            _make(
+                run,
+                computer,
+                "",
+                "linux",
+                "non_evalue",
+                "Non évalué : paquets Debian non contrôlés",
+                computer.os_name,
+                "",
+                [],
+                "",
+                "Les paquets installés ne sont pas comparés à un référentiel. Le poste n'est pas à jour.",
+            )
         )
     elif not computer.software:
-        actions.append(_make(run, computer, "", "sans_logiciel", "autre", "Poste sans logiciel remonté", "", "", [], ""))
+        actions.append(
+            _make(
+                run,
+                computer,
+                "",
+                "sans_logiciel",
+                "non_evalue",
+                "Non évalué : aucun logiciel remonté",
+                "",
+                "",
+                [],
+                "",
+                "GLPI ne remonte aucun logiciel. Le poste n'est pas à jour.",
+            )
+        )
     return actions
 
 
@@ -671,9 +705,25 @@ def set_alert_disposition(
         raise ValueError("Un commentaire est obligatoire pour écarter ou accepter cette faille.")
     fingerprint = _fingerprint(product_slug, installed_version, cve_id)
     row = db.scalar(select(AlertDisposition).where(AlertDisposition.fingerprint == fingerprint))
+    old_status = ""
     if row is None:
         row = AlertDisposition(fingerprint=fingerprint)
         db.add(row)
+    else:
+        old_status = row.status
+    from app.auditlog import record_alert_change
+
+    record_alert_change(
+        db,
+        fingerprint=fingerprint,
+        product_slug=product_slug,
+        installed_version=installed_version,
+        cve_id=cve_id,
+        old_status=old_status,
+        new_status=status,
+        comment=comment,
+        account=technician or "système",
+    )
     row.product_slug = product_slug
     row.installed_version = installed_version
     row.cve_id = cve_id
@@ -768,5 +818,18 @@ def _mark_corrected(db: Session, computers) -> None:
                 present.add((match.slug, software.version))
     for row in rows:
         if (row.product_slug, row.installed_version) not in present:
+            from app.auditlog import record_alert_change
+
+            record_alert_change(
+                db,
+                fingerprint=row.fingerprint,
+                product_slug=row.product_slug,
+                installed_version=row.installed_version,
+                cve_id=row.cve_id,
+                old_status=row.status,
+                new_status="corrige",
+                comment=row.comment,
+                account="système",
+            )
             row.status = "corrige"
             row.updated_at = utcnow()

@@ -7,10 +7,10 @@
   <p>Aucune vérification n'a encore été enregistrée.</p>
   {% else %}
   <p class="muted">Dernière vérification le {{ data.run.finished_at|gmt }} (heure GMT), origine {{ data.run.origin }}.</p>
-  {% if data.a_mettre_a_jour == 0 %}
-  <p class="ok">Tout est à jour : aucune action critique ou importante.</p>
+  {% if data.a_jour == data.analyses %}
+  <p class="ok">Tous les postes analysés sont à jour.</p>
   {% else %}
-  <p>{{ data.a_mettre_a_jour }} poste(s) ont encore une action critique ou importante.</p>
+  <p>{{ data.a_mettre_a_jour }} poste(s) ne sont pas à jour.</p>
   {% endif %}
   {% endif %}
   <p class="exports">
@@ -23,9 +23,12 @@
 {% if data.run %}
 <section class="grid">
   <article class="card stat"><span>Postes analysés</span><strong>{{ data.analyses }}</strong></article>
-  <article class="card stat stat-ok"><span>À jour</span><strong>{{ data.a_jour }}</strong></article>
-  <article class="card stat stat-warn"><span>À mettre à jour</span><strong>{{ data.a_mettre_a_jour }}</strong></article>
-  <article class="card stat stat-bad"><span>Critiques</span><strong>{{ data.critiques }}</strong></article>
+  <article class="card stat stat-bad"><span>Critiques</span><strong>{{ data.repartition.critique }}</strong></article>
+  <article class="card stat stat-warn"><span>Importants</span><strong>{{ data.repartition.important }}</strong></article>
+  <article class="card stat"><span>Faibles</span><strong>{{ data.repartition.faible }}</strong></article>
+  <article class="card stat"><span>À vérifier</span><strong>{{ data.repartition.a_verifier }}</strong></article>
+  <article class="card stat"><span>Non évalués</span><strong>{{ data.repartition.non_evalue }}</strong></article>
+  <article class="card stat stat-ok"><span>À jour</span><strong>{{ data.repartition.a_jour }}</strong></article>
   <article class="card stat"><span>Actions</span><strong>{{ data.actions }}</strong></article>
 </section>
 
@@ -42,6 +45,14 @@
 
 <section class="card">
   <h2>Depuis la vérification précédente</h2>
+  <p>
+    Critiques {{ data.evolution_postes.critique }},
+    importants {{ data.evolution_postes.important }},
+    faibles {{ data.evolution_postes.faible }},
+    à vérifier {{ data.evolution_postes.a_verifier }},
+    non évalués {{ data.evolution_postes.non_evalue }},
+    à jour {{ data.evolution_postes.a_jour }}.
+  </p>
   <p>{{ (data.resume.nouvelles_actions or [])|length }} nouvelle(s) action(s).</p>
   <p>{{ (data.resume.postes_corriges or [])|length }} poste(s) corrigé(s) encore présent(s).</p>
   <p>{{ (data.resume.postes_ajoutes or [])|length }} poste(s) ajouté(s), {{ (data.resume.postes_retires or [])|length }} retiré(s).</p>
