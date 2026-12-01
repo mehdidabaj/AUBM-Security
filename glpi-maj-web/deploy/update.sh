@@ -38,4 +38,7 @@ systemctl restart glpi-maj-web
 # shellcheck source=verif-timer.sh
 . "$(cd "$(dirname "$0")" && pwd)/verif-timer.sh"
 install_verif_timer /etc/glpi-maj-web/config.env
+# shellcheck source=acces.sh
+. "$(cd "$(dirname "$0")" && pwd)/acces.sh"
+appliquer_apache /etc/glpi-maj-web/config.env
 echo "Mise à jour terminée."

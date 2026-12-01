@@ -18,6 +18,9 @@
   {% if verification_automatique %}
   <p class="notice">{{ verification_automatique }}</p>
   {% endif %}
+  {% if user and not https_actif and role_rank[user.role] >= role_rank["admin"] %}
+  <p class="notice notice-quiet">Connexion non chiffrée</p>
+  {% endif %}
   {% if user %}
   <div class="shell">
     <aside class="sidebar">

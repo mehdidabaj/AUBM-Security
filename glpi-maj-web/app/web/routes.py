@@ -23,7 +23,7 @@ def _cookie_kwargs(request: Request, max_age: int) -> dict:
         "max_age": max_age,
         "httponly": True,
         "samesite": "strict",
-        "secure": settings.session_cookie_secure,
+        "secure": bool(settings.https_enabled or settings.session_cookie_secure),
         "path": "/",
     }
 
@@ -60,6 +60,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "gravites": SEVERITY_LABELS,
         "donnees_exemple": _donnees_exemple(request),
         "verification_automatique": verification_automatique,
+        "https_actif": bool(request.app.state.settings.https_enabled),
     }
     payload.update(context)
     response = _templates(request).TemplateResponse(request, name, payload, status_code=status_code)

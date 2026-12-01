@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Accès Apache limité à `ALLOWED_NETWORKS` (réseaux privés et `127.0.0.1` par défaut). HTTPS facultatif (`HTTPS_ENABLED=non`). En-têtes de sécurité. Documentation OpenAPI désactivée.
 - Historique MSRC sur douze mois. Un build plus ancien que l'historique connu est critique.
 - Le tableau de bord répartit les postes en critique, important, faible, à vérifier, non évalué et à jour. La somme égale les postes analysés.
 - Historique des décisions sur les failles et journal d'audit réservé à l'administrateur.

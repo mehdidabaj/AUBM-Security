@@ -14,6 +14,7 @@ Python 3.11, FastAPI, Uvicorn, Jinja2, htmx, Chart.js, SQLAlchemy 2, Alembic, SQ
 - Tests : `cd glpi-maj-web && python3 -m pytest -q`. Tous doivent passer. Ne jamais désactiver ni supprimer un test ; adapter l'assertion si la règle demandée change.
 - Installation : `deploy/install.sh`. Mise à jour serveur : `sudo bash /opt/glpi-maj-web/deploy/update.sh` (`git pull --ff-only` de `main`, sans écraser `config.env`).
 - Vérification automatique : au démarrage du serveur, puis toutes les `AUTO_CHECK_HOURS` heures (défaut 1). `0` la coupe.
+- Accès : Apache n'ouvre le port 8090 qu'aux réseaux de `ALLOWED_NETWORKS` (privés et `127.0.0.1` par défaut). `HTTPS_ENABLED` vaut `non`.
 - Restauration : `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db`.
 - Ne pas lancer ces scripts sur le serveur de production depuis un agent.
 
