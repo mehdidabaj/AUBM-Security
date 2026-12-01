@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Fréquences séparées : parc toutes les `AUTO_CHECK_HOURS` (1), sources selon leur cache (CERT-FR 4 h, KEV 6 h, Debian 12 h, les autres 24 h). Bouton « Actualiser maintenant ».
 - Accès Apache limité à `ALLOWED_NETWORKS` (réseaux privés et `127.0.0.1` par défaut). HTTPS facultatif (`HTTPS_ENABLED=non`). En-têtes de sécurité. Documentation OpenAPI désactivée.
 - Historique MSRC sur douze mois. Un build plus ancien que l'historique connu est critique.
 - Le tableau de bord répartit les postes en critique, important, faible, à vérifier, non évalué et à jour. La somme égale les postes analysés.

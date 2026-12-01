@@ -325,13 +325,13 @@ def _fresh_today(db, source: str, cache_key: str, now: datetime) -> bool:
     )
 
 
-def _collect_winget(db, settings, products, runner, now) -> int:
+def _collect_winget(db, settings, products, runner, now, force: bool = False) -> int:
     """Met à jour le clone par git pull, sans le refaire, tant que l'âge maximal n'est pas dépassé."""
     wanted = _wanted(products, lambda product: product.winget_id)
     if not wanted:
         return 0
     hours = max(1, int(getattr(settings, "winget_max_age_hours", 24) or 24))
-    if all(_fresh_within(db, "winget", product.slug, now, hours) for product in wanted):
+    if not force and all(_fresh_within(db, "winget", product.slug, now, hours) for product in wanted):
         return len(wanted)
     dest = Path(settings.data_dir) / "sources" / "winget"
     versions = update_winget(dest, [product.winget_id for product in wanted if product.winget_id], runner)
@@ -346,12 +346,12 @@ def _collect_winget(db, settings, products, runner, now) -> int:
     return count
 
 
-def _collect_github(db, settings, client, products, sleep, now) -> int:
+def _collect_github(db, settings, client, products, sleep, now, force: bool = False) -> int:
     count = 0
     failures: list[str] = []
     for product in _wanted(products, lambda item: item.github):
         cached = get_cache(db, "github", product.slug)
-        if cached and cached.checked_at and cached.checked_at.date() == now.date() and not cached.last_error:
+        if not force and cached and cached.checked_at and cached.checked_at.date() == now.date() and not cached.last_error:
             count += 1
             continue
         headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
@@ -1637,9 +1637,15 @@ def _enrich_exposure(db, client, sleep, now, note) -> None:
         put_cache(db, "certfr", "catalog", {"cves": cves}, origin="live", now=now)
 
 
-def _kev_ids(db, client, sleep, now, note) -> set[str]:
+def _kev_ids(db, client, sleep, now, note, force: bool = False) -> set[str]:
     cached = get_cache(db, "kev", "catalog")
-    if cached and cached.checked_at and not cached.last_error and now - cached.checked_at < timedelta(hours=24):
+    if (
+        not force
+        and cached
+        and cached.checked_at
+        and not cached.last_error
+        and now - cached.checked_at < timedelta(hours=24)
+    ):
         stored = payload_of(cached).get("ids") or []
         return {str(item) for item in stored}
     try:

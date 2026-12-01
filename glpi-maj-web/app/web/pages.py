@@ -184,10 +184,12 @@ def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespons
     require_user(request, db)
     from app.sources.cache import forced_replacements, msrc_history_by_branch, source_overview
 
+    from app.sources.schedule import completer_apercu
+
     return render(
         request,
         "sources.html",
-        apercu=source_overview(db),
+        apercu=completer_apercu(db, request.app.state.settings, source_overview(db)),
         journal=journal(db),
         forcages=forced_replacements(db),
         historique_msrc=msrc_history_by_branch(db),
@@ -219,6 +221,26 @@ async def sources_forcer(request: Request, db: Session = Depends(get_db)) -> HTM
 def sources_progression(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)
     return render(request, "sources_progress.html", progression=_progress(db))
+
+
+@router.post("/sources/{key}/actualiser")
+async def actualiser_une_source(key: str, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    from app.auditlog import record_audit
+    from app.sources.schedule import actualiser_sources_dues, sources_planifiees
+
+    if key not in sources_planifiees():
+        raise HTTPException(status_code=404, detail="Source inconnue.")
+    actualiser_sources_dues(db, request.app.state.settings, force_source=key)
+    record_audit(
+        db,
+        category="source",
+        account=user.username,
+        summary=f"Actualisation manuelle de {key}.",
+    )
+    db.commit()
+    return RedirectResponse("/sources", status_code=303)
 
 
 @router.post("/sources/{key}/tester", response_class=HTMLResponse)

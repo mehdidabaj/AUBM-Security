@@ -72,7 +72,12 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--username", default="")
     admin.add_argument("--password", default="")
     admin.add_argument("--force", action="store_true", help="Remplace le mot de passe s'il existe déjà")
-    sub.add_parser("verifier", help="Lance la vérification planifiée si aucune n'est en cours")
+    verifier = sub.add_parser("verifier", help="Lance la vérification planifiée si aucune n'est en cours")
+    verifier.add_argument(
+        "--demarrage",
+        action="store_true",
+        help="Au démarrage : ne part que si la dernière vérification réussie est trop ancienne",
+    )
 
     args = parser.parse_args(argv)
     settings = load_settings()
@@ -86,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         factory = make_session_factory(make_engine(settings.database_url))
         db = factory()
         try:
-            result = run_scheduled_verification(db, settings)
+            result = run_scheduled_verification(db, settings, demarrage=args.demarrage)
             if result == "terminee":
                 from app.settings_store import get_setting
 
@@ -95,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("Vérification automatique non lancée : une vérification est déjà en cours.")
             elif result == "desactivee":
                 print("Vérification automatique désactivée.")
+            elif result == "recente":
+                print("Vérification automatique non lancée : la précédente est encore dans le délai.")
             else:
                 print(result)
         finally:

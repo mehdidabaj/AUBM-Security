@@ -20,16 +20,21 @@
 <section class="card">
   <h2>État</h2>
   <table>
-    <thead><tr><th>Source</th><th>État</th><th>Dernière donnée</th><th>Journal</th><th></th></tr></thead>
+    <thead><tr><th>Source</th><th>État</th><th>Dernière actualisation (heure GMT)</th><th>Prochaine actualisation (heure GMT)</th><th>Journal</th><th></th></tr></thead>
     <tbody>
       {% for source in apercu %}
       <tr>
         <td>{{ source.libelle }}</td>
         <td><span class="badge {{ source.etat }}">{{ source.etat }}</span></td>
-        <td>{{ source.derniere_donnee or "—" }}</td>
+        <td>{{ source.derniere_actualisation or source.derniere_donnee or "—" }}</td>
+        <td>{{ source.prochaine_actualisation or "—" }}</td>
         <td>{{ source.erreur or source.journal or "—" }}</td>
         <td>
           {% if role_rank[user.role] >= role_rank["technicien"] %}
+          <form method="post" action="/sources/{{ source.source }}/actualiser">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Actualiser maintenant</button>
+          </form>
           <button type="button" hx-post="/sources/{{ source.source }}/tester" hx-target="#test-{{ source.source }}" hx-swap="innerHTML">Tester</button>
           <div id="test-{{ source.source }}"></div>
           {% endif %}

@@ -86,6 +86,24 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
   bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli create-admin --force'
 ```
 
+## Fréquences
+
+`AUTO_CHECK_HOURS` (défaut `1`) relit le parc en mode incrémental : seuls les postes nouveaux ou modifiés sont redemandés à GLPI, puis le classement de tous les postes est recalculé avec les sources déjà en cache. `0` coupe la vérification automatique. Au démarrage du serveur, ce passage n'a lieu que si la dernière vérification réussie est plus ancienne que ce délai.
+
+Les sources ont leur propre délai. Un échec conserve les données précédentes (« source non actualisée ») et est retenté au passage suivant, trois fois de suite au plus, puis au délai normal.
+
+| Source | Réglage | Défaut |
+| --- | --- | --- |
+| CERT-FR | `REFRESH_CERTFR_HOURS` | 4 |
+| CISA KEV | `REFRESH_KEV_HOURS` | 6 |
+| Debian Security Tracker | `REFRESH_DEBIAN_HOURS` | 12 |
+| MSRC | `REFRESH_MSRC_HOURS` | 24 |
+| EPSS | `REFRESH_EPSS_HOURS` | 24 |
+| winget | `WINGET_MAX_AGE_HOURS` | 24 |
+| GitHub Releases | `REFRESH_GITHUB_HOURS` | 24 |
+
+Les notes MITRE ne sont demandées que pour une CVE nouvelle ou encore sans score. Le bouton « Lancer une vérification » ne change pas. Sur l'écran Sources, « Actualiser maintenant » ignore le délai d'une source, pour un technicien ou un administrateur, et laisse une ligne d'audit.
+
 ## Vérification automatique
 
 `AUTO_CHECK_HOURS` (défaut `1`) lance une vérification une minute après le démarrage du serveur, puis toutes les heures. `0` ou une valeur vide la désactive. Le bandeau « Vérification automatique terminée le … (heure GMT) » s'affiche ensuite sur les pages. `python -m app.cli verifier` ne démarre rien si une vérification est déjà en cours. L'ancien réglage `AUTO_CHECK_TIME` n'est plus une heure fixe : une ligne vide continue de désactiver le minuteur.
