@@ -41,7 +41,7 @@ class GlpiClient:
         self.page_size = page_size
         self.session_token: str | None = None
         self._owns_client = http is None
-        self.http = http or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0))
+        self.http = http or httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0))
         self._dropdown_names: dict[tuple[str, int], str] = {}
         self._agents: dict[int, AgentItem] = {}
         self._agents_known = False

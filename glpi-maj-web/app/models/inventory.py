@@ -23,6 +23,7 @@ class CheckRun(Base):
     progress_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     cancel_requested: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     computers: Mapped[list["ComputerRecord"]] = relationship(
         back_populates="check_run",

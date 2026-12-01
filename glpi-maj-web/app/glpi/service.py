@@ -22,7 +22,7 @@ from app.timeutils import format_gmt, utcnow
 
 logger = logging.getLogger(__name__)
 _VERIFICATION_LOCK = threading.Lock()
-_STALE_RUN = timedelta(hours=6)
+_STALE_RUN = timedelta(minutes=15)
 _HISTORY_KEEP = 10
 _METER_STEPS = {"ordinateurs", "postes", "versions", "logiciels", "installations"}
 
@@ -125,6 +125,10 @@ def _publish(db: Session, run: CheckRun, pourcent: int, message: str) -> None:
     run.progress_current = pourcent
     run.progress_total = 100
     run.message = message
+    run.heartbeat_at = utcnow()
+    from app.taches import battre
+
+    battre(db, run.id)
     db.commit()
 
 
@@ -140,6 +144,7 @@ def _open_run(db: Session, origin: str) -> CheckRun:
         progress_current=0,
         progress_total=100,
         message="Démarrage de la lecture",
+        heartbeat_at=utcnow(),
     )
     db.add(run)
     db.commit()
@@ -148,7 +153,8 @@ def _open_run(db: Session, origin: str) -> CheckRun:
 
 
 def _expire_if_stale(db: Session, run: CheckRun) -> CheckRun:
-    if run.status == "running" and run.started_at < utcnow() - _STALE_RUN:
+    battement = run.heartbeat_at or run.started_at
+    if run.status == "running" and battement < utcnow() - _STALE_RUN:
         run.status = "error"
         run.error = "La vérification a été interrompue."
         run.message = "La vérification a été interrompue."
@@ -700,6 +706,12 @@ def finalize_run(db: Session, run: CheckRun, reprise: int = 0, relus: int = 0) -
     compute_check(db, run, previous)
     prune_history(db)
     db.refresh(run)
+    try:
+        from app.web.queries import memoriser_synthese
+
+        memoriser_synthese(db, run)
+    except Exception:
+        logger.exception("La synthèse du tableau de bord n'a pas été enregistrée")
     return run
 
 
@@ -750,6 +762,9 @@ def cancel_verification(db: Session) -> CheckRun | None:
     run.status = "annulee"
     run.finished_at = utcnow()
     run.message = "Vérification annulée."
+    from app.taches import annuler_genre
+
+    annuler_genre(db, "verification")
     db.commit()
     db.refresh(run)
     return run
@@ -984,6 +999,11 @@ def start_verification(app, db: Session) -> CheckRun:
             return current
         origin = "demo" if app.state.settings.demo_active else "glpi"
         run = _open_run(db, origin)
+        if app.state.settings.taches_externe:
+            from app.taches import poser
+
+            poser(db, "verification", {"run_id": run.id, "remplacer": True}, acteur="interface")
+            return run
         _spawn_verification(app, run.id)
         return run
 

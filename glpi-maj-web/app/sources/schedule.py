@@ -28,6 +28,17 @@ PLAN = (
 )
 
 
+def disjoncteur_ouvert(db: Session, settings: Settings, source: str, moment: datetime) -> bool:
+    """Après trois échecs, la source reste coupée pendant son délai normal."""
+    echecs, derniere = _compteur(db, source)
+    if echecs < ESSAIS_RAPIDES:
+        return False
+    reference = derniere or _dernier_succes(db, source)
+    if reference is None:
+        return False
+    return moment - reference < timedelta(hours=heures_de(settings, source))
+
+
 def heures_de(settings: Settings, source: str) -> int:
     for cle, attribut, _libelle in PLAN:
         if cle == source:
@@ -56,10 +67,7 @@ def doit_actualiser(
     if 0 < echecs < ESSAIS_RAPIDES:
         return True
     if echecs >= ESSAIS_RAPIDES:
-        reference = derniere or succes
-        if reference is None:
-            return True
-        return moment - reference >= delai
+        return not disjoncteur_ouvert(db, settings, source, moment)
     if succes is None:
         return True
     return moment - succes >= delai

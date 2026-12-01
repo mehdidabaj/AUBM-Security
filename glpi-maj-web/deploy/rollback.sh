@@ -34,6 +34,7 @@ lignes="$(resoudre_cible "$depot" "$journal" "$demande" "$sauvegardes")"
 commit="$(printf '%s\n' "$lignes" | sed -n '1p')"
 sauvegarde="$(printf '%s\n' "$lignes" | sed -n '2p')"
 
+systemctl stop glpi-maj-web-taches.service || true
 systemctl stop glpi-maj-web.service || true
 systemctl stop glpi-maj-web-verif.timer || true
 
@@ -69,6 +70,11 @@ chown glpimaj:glpimaj "$base"
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web.service /etc/systemd/system/glpi-maj-web.service
 systemctl daemon-reload
 systemctl restart glpi-maj-web
+if [ -f /opt/glpi-maj-web/deploy/glpi-maj-web-taches.service ]; then
+    install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-taches.service /etc/systemd/system/glpi-maj-web-taches.service
+    systemctl daemon-reload
+    systemctl enable --now glpi-maj-web-taches.service || true
+fi
 if [ -f /opt/glpi-maj-web/deploy/verif-timer.sh ]; then
     # shellcheck source=verif-timer.sh
     . /opt/glpi-maj-web/deploy/verif-timer.sh

@@ -15,6 +15,7 @@ if [ "${1:-}" = "--purge" ]; then
 fi
 
 systemctl disable --now glpi-maj-web.service 2>/dev/null || true
+systemctl disable --now glpi-maj-web-taches.service 2>/dev/null || true
 systemctl disable --now glpi-maj-web-backup.timer 2>/dev/null || true
 systemctl disable --now glpi-maj-web-verif.timer 2>/dev/null || true
 rm -f /etc/systemd/system/glpi-maj-web.service \

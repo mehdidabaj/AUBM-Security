@@ -231,10 +231,15 @@ def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespons
 @router.post("/sources/maj", response_class=HTMLResponse)
 async def sources_maj(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     await enforce_csrf(request, db)
-    require_user(request, db, "technicien")
-    from app.sources.service import launch_source_update
+    user = require_user(request, db, "technicien")
+    if request.app.state.settings.taches_externe:
+        from app.taches import poser
 
-    launch_source_update(request.app)
+        poser(db, "source", {"puis_verification": True}, acteur=user.username)
+    else:
+        from app.sources.service import launch_source_update
+
+        launch_source_update(request.app)
     return render(request, "sources_progress.html", progression={"texte": "Collecte lancée.", "en_cours": True})
 
 
@@ -242,9 +247,14 @@ async def sources_maj(request: Request, db: Session = Depends(get_db)) -> HTMLRe
 async def sources_forcer(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     await enforce_csrf(request, db)
     user = require_user(request, db, "admin")
-    from app.sources.service import launch_forced_replacement
+    if request.app.state.settings.taches_externe:
+        from app.taches import poser
 
-    launch_forced_replacement(request.app, user.username)
+        poser(db, "forcage", {}, acteur=user.username)
+    else:
+        from app.sources.service import launch_forced_replacement
+
+        launch_forced_replacement(request.app, user.username)
     return render(request, "sources_progress.html", progression={"texte": "Remplacement forcé lancé.", "en_cours": True})
 
 
@@ -263,7 +273,12 @@ async def actualiser_une_source(key: str, request: Request, db: Session = Depend
 
     if key not in sources_planifiees():
         raise HTTPException(status_code=404, detail="Source inconnue.")
-    actualiser_sources_dues(db, request.app.state.settings, force_source=key)
+    if request.app.state.settings.taches_externe:
+        from app.taches import poser
+
+        poser(db, "source", {"source": key}, acteur=user.username)
+    else:
+        actualiser_sources_dues(db, request.app.state.settings, force_source=key)
     record_audit(
         db,
         category="source",
@@ -297,6 +312,7 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         historique=int(get_setting(db, "history_limit", 10) or 10),
         sources=[{"cle": key, "libelle": label, "actif": key in enabled} for key, label in SOURCE_LABELS],
         message=request.query_params.get("message", ""),
+        web_workers=request.app.state.settings.web_workers,
     )
 
 

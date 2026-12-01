@@ -410,6 +410,11 @@ table, input, select, textarea, .action { background: var(--card); color: inheri
 @media (min-width: 1600px) {
   .content { max-width: 1400px; }
 }
+button:disabled,
+button.htmx-request {
+  opacity: 0.65;
+}
+
 @media print {
   .sidebar, .topbar, .skip, .pied, .notice, .tabs { display: none; }
   .onglet { display: block; }

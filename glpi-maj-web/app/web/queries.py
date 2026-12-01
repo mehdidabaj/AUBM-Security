@@ -14,9 +14,10 @@ from app.actions.ranges import version_in_ranges
 from app.actions.rules import PARTITION, include_low, inventory_is_old, stale_days
 from app.actions.versions import is_outdated, parse_version
 from app.glpi.service import glpi_computer_url, latest_successful, visible_run
-from app.models.actions import ComputedAction
+from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction
 from app.models.history import SecurityWatch, SoftwareChange
-from app.models.inventory import CheckRun, ComputerRecord
+from app.models.inventory import CheckRun, ComputerRecord, SoftwareInstall
+from app.models.taches import Synthese
 from app.models.sources import SourceRun
 from app.security_topics import KIND_LABELS, bulletin_kind
 from app.watches import follows, watched_keys
@@ -63,63 +64,182 @@ def _computers(db: Session, run: CheckRun) -> list[ComputerRecord]:
     )
 
 
+def _page_demandee(params: dict) -> int:
+    try:
+        return max(1, int(params.get("page") or "1"))
+    except ValueError:
+        return 1
+
+
+def _motif(terme: str) -> str:
+    propre = terme.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{propre}%"
+
+
+def _ligne_poste(settings: Settings, computer: ComputerRecord, actions: list[ComputedAction], count_low: bool, en_cours: bool) -> dict:
+    if en_cours and not actions:
+        priority = "lecture"
+        up_to_date = False
+    else:
+        priority = priority_of(actions)
+        up_to_date = is_up_to_date(actions, count_low)
+    return {
+        "glpi_id": computer.glpi_id,
+        "nom": computer.name,
+        "service": computer.group_name,
+        "priorite": priority,
+        "priorite_libelle": SEVERITY_LABELS.get(priority, priority),
+        "a_jour": up_to_date,
+        "actions": len([item for item in actions if item.severity != "autre"]),
+        "logiciels": [],
+        "lien": glpi_computer_url(settings, computer.glpi_id),
+        "modification": computer.last_inventory_at,
+        "inventaire": computer.inventory_updated_at,
+        "agent": computer.agent.last_contact if computer.agent is not None else None,
+        "inventaire_ancien": inventory_is_old(computer),
+        "raison": " ".join(item.explanation for item in actions if item.explanation)[:500],
+    }
+
+
+def _actions_des(db: Session, run: CheckRun, glpi_ids: list[int]) -> dict[int, list[ComputedAction]]:
+    if not glpi_ids:
+        return {}
+    grouped: dict[int, list[ComputedAction]] = defaultdict(list)
+    rows = db.scalars(
+        select(ComputedAction).where(
+            ComputedAction.check_run_id == run.id,
+            ComputedAction.glpi_computer_id.in_(glpi_ids),
+        )
+    )
+    for action in rows:
+        grouped[action.glpi_computer_id].append(action)
+    return grouped
+
+
 def computer_views(db: Session, settings: Settings, params: dict) -> dict:
     run = visible_run(db)
     if run is None:
         return {"run": None, "en_cours": False, "lus": 0, "installations": 0, "rows": [], "total": 0, "page": 1, "pages": 1, "services": [], "logiciels": []}
-    grouped = actions_by_computer(db, run)
-    count_low = include_low(db)
     en_cours = run.status == "running"
+    lus = int(db.scalar(select(func.count()).select_from(ComputerRecord).where(ComputerRecord.check_run_id == run.id)) or 0)
+    installations = int(
+        db.scalar(
+            select(func.count())
+            .select_from(SoftwareInstall)
+            .join(ComputerRecord, SoftwareInstall.computer_id == ComputerRecord.id)
+            .where(ComputerRecord.check_run_id == run.id)
+        )
+        or 0
+    )
+    services = list(
+        db.scalars(
+            select(ComputerRecord.group_name)
+            .where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name != "")
+            .distinct()
+            .order_by(ComputerRecord.group_name)
+        )
+    )
+    logiciels = list(
+        db.scalars(
+            select(SoftwareInstall.name)
+            .join(ComputerRecord, SoftwareInstall.computer_id == ComputerRecord.id)
+            .where(ComputerRecord.check_run_id == run.id, SoftwareInstall.name != "")
+            .distinct()
+            .order_by(SoftwareInstall.name)
+        )
+    )
+    count_low = include_low(db)
+    page = _page_demandee(params)
+    taille = 50
+    filtre = any((params.get(cle) or "").strip() for cle in ("service", "priorite", "a_jour", "logiciel", "q"))
+    tri = params.get("tri") or "nom"
+    if not filtre and tri == "nom":
+        pages = max(1, (lus + taille - 1) // taille)
+        if page > pages:
+            page = pages
+        sens = ComputerRecord.name.desc() if params.get("sens") == "desc" else ComputerRecord.name.asc()
+        computers = list(
+            db.scalars(
+                select(ComputerRecord)
+                .where(ComputerRecord.check_run_id == run.id)
+                .options(selectinload(ComputerRecord.agent))
+                .order_by(sens, ComputerRecord.glpi_id)
+                .offset((page - 1) * taille)
+                .limit(taille)
+            )
+        )
+        grouped = _actions_des(db, run, [item.glpi_id for item in computers])
+        rows = [_ligne_poste(settings, computer, grouped.get(computer.glpi_id, []), count_low, en_cours) for computer in computers]
+        return {
+            "run": run,
+            "en_cours": en_cours,
+            "lus": lus,
+            "installations": installations,
+            "rows": rows,
+            "total": lus,
+            "page": page,
+            "pages": pages,
+            "services": services,
+            "logiciels": logiciels,
+        }
+    ids_logiciel: set[int] | None = None
+    if (params.get("logiciel") or "").strip():
+        ids_logiciel = set(
+            db.scalars(
+                select(ComputerRecord.glpi_id)
+                .join(SoftwareInstall, SoftwareInstall.computer_id == ComputerRecord.id)
+                .where(ComputerRecord.check_run_id == run.id, SoftwareInstall.name == params["logiciel"])
+            )
+        )
+    recherche = (params.get("q") or "").strip().lower()
+    ids_recherche: set[int] | None = None
+    if recherche:
+        motif = _motif(recherche)
+        par_nom = set(
+            db.scalars(
+                select(ComputerRecord.glpi_id).where(
+                    ComputerRecord.check_run_id == run.id,
+                    func.lower(ComputerRecord.name).like(motif, escape="\\"),
+                )
+            )
+        )
+        par_logiciel = set(
+            db.scalars(
+                select(ComputerRecord.glpi_id)
+                .join(SoftwareInstall, SoftwareInstall.computer_id == ComputerRecord.id)
+                .where(
+                    ComputerRecord.check_run_id == run.id,
+                    func.lower(SoftwareInstall.name).like(motif, escape="\\"),
+                )
+            )
+        )
+        ids_recherche = par_nom | par_logiciel
+    computers = list(
+        db.scalars(
+            select(ComputerRecord)
+            .where(ComputerRecord.check_run_id == run.id)
+            .options(selectinload(ComputerRecord.agent))
+            .order_by(ComputerRecord.glpi_id)
+        )
+    )
+    grouped = actions_by_computer(db, run)
     rows = []
-    services = set()
-    logiciels = set()
-    lus = 0
-    installations = 0
-    for computer in _computers(db, run):
-        lus += 1
-        installations += len(computer.software)
-        actions = grouped.get(computer.glpi_id, [])
-        if en_cours and not actions:
-            priority = "lecture"
-            up_to_date = False
-        else:
-            priority = priority_of(actions)
-            up_to_date = is_up_to_date(actions, count_low)
-        names = sorted({item.name for item in computer.software})
-        services.add(computer.group_name)
-        logiciels.update(names)
+    for computer in computers:
         if params.get("service") and computer.group_name != params["service"]:
             continue
-        if params.get("priorite") and priority != params["priorite"]:
+        if ids_logiciel is not None and computer.glpi_id not in ids_logiciel:
             continue
-        if params.get("a_jour") == "oui" and not up_to_date:
+        if ids_recherche is not None and computer.glpi_id not in ids_recherche:
             continue
-        if params.get("a_jour") == "non" and up_to_date:
+        ligne = _ligne_poste(settings, computer, grouped.get(computer.glpi_id, []), count_low, en_cours)
+        if params.get("priorite") and ligne["priorite"] != params["priorite"]:
             continue
-        if params.get("logiciel") and params["logiciel"] not in names:
+        if params.get("a_jour") == "oui" and not ligne["a_jour"]:
             continue
-        query = (params.get("q") or "").strip().lower()
-        if query and query not in computer.name.lower() and query not in " ".join(names).lower():
+        if params.get("a_jour") == "non" and ligne["a_jour"]:
             continue
-        rows.append(
-            {
-                "glpi_id": computer.glpi_id,
-                "nom": computer.name,
-                "service": computer.group_name,
-                "priorite": priority,
-                "priorite_libelle": SEVERITY_LABELS.get(priority, priority),
-                "a_jour": up_to_date,
-                "actions": len([item for item in actions if item.severity != "autre"]),
-                "logiciels": names,
-                "lien": glpi_computer_url(settings, computer.glpi_id),
-                "modification": computer.last_inventory_at,
-                "inventaire": computer.inventory_updated_at,
-                "agent": computer.agent.last_contact if computer.agent is not None else None,
-                "inventaire_ancien": inventory_is_old(computer),
-                "raison": " ".join(item.explanation for item in actions if item.explanation)[:500],
-            }
-        )
-    sort = params.get("tri") or "nom"
+        rows.append(ligne)
+    sort = tri
     reverse = params.get("sens") == "desc"
 
     def key(row):
@@ -134,11 +254,6 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         return value
 
     rows.sort(key=key, reverse=reverse)
-    try:
-        page = max(1, int(params.get("page") or "1"))
-    except ValueError:
-        page = 1
-    taille = 50
     total = len(rows)
     pages = max(1, (total + taille - 1) // taille)
     if page > pages:
@@ -153,8 +268,8 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         "total": total,
         "page": page,
         "pages": pages,
-        "services": sorted(item for item in services if item),
-        "logiciels": sorted(logiciels),
+        "services": services,
+        "logiciels": logiciels,
     }
 
 
@@ -167,16 +282,21 @@ def _partition(db: Session, run: CheckRun, grouped: dict[int, list[ComputedActio
     return counts
 
 
-def dashboard(db: Session, settings: Settings) -> dict:
-    run = latest_successful(db)
-    if run is None:
-        return {"run": None, "sources": source_overview(db), "evolution": [], "par_logiciel": []}
+def _empreinte(db: Session, run: CheckRun) -> str:
+    actions = int(
+        db.scalar(select(func.count()).select_from(ComputedAction).where(ComputedAction.check_run_id == run.id)) or 0
+    )
+    suivi = db.scalar(select(func.max(ActionFollowUp.updated_at)))
+    decision = db.scalar(select(func.max(AlertDisposition.updated_at)))
+    return f"{run.id}:{run.computer_count}:{actions}:{int(include_low(db))}:{suivi or ''}:{decision or ''}"
+
+
+def _calculer_synthese(db: Session, run: CheckRun) -> dict:
     grouped = actions_by_computer(db, run)
     count_low = include_low(db)
     analysed = len(run.computers)
     partition = _partition(db, run, grouped)
     up = partition["a_jour"]
-    critical = partition["critique"]
     action_count = 0
     silent = []
     per_product: Counter[str] = Counter()
@@ -189,7 +309,55 @@ def dashboard(db: Session, settings: Settings) -> dict:
                 per_product[label] += 1
             if action.kind == "agent_silencieux":
                 silent.append(computer.name)
-    evolution = []
+    return {
+        "analyses": analysed,
+        "a_jour": up,
+        "a_mettre_a_jour": analysed - up,
+        "critiques": partition["critique"],
+        "repartition": partition,
+        "evolution_postes": _delta(db, run, partition),
+        "actions": action_count,
+        "silencieux": silent,
+        "inventaires_anciens": sum(
+            1
+            for computer in run.computers
+            if inventory_is_old(computer) and is_up_to_date(grouped.get(computer.glpi_id, []), count_low)
+        ),
+        "par_logiciel": per_product.most_common(10),
+        "top_postes": _top_postes(run, grouped),
+        "services_exposes": _services_exposes(run, grouped),
+        "kev": _kev_presentes(grouped),
+    }
+
+
+def memoriser_synthese(db: Session, run: CheckRun) -> dict:
+    """Calcule et range la synthèse. Le tableau de bord la relit tant que rien n'a changé."""
+    empreinte = _empreinte(db, run)
+    corps = _calculer_synthese(db, run)
+    ligne = db.scalar(select(Synthese).where(Synthese.check_run_id == run.id))
+    if ligne is None:
+        ligne = Synthese(check_run_id=run.id, empreinte=empreinte, corps="{}", calcule_at=utcnow())
+        db.add(ligne)
+    ligne.empreinte = empreinte
+    ligne.corps = json.dumps(corps, ensure_ascii=False)
+    ligne.calcule_at = utcnow()
+    db.commit()
+    return corps
+
+
+def _lire_synthese(db: Session, run: CheckRun) -> dict | None:
+    empreinte = _empreinte(db, run)
+    ligne = db.scalar(select(Synthese).where(Synthese.check_run_id == run.id))
+    if ligne is None or ligne.empreinte != empreinte:
+        return None
+    try:
+        corps = json.loads(ligne.corps or "{}")
+    except json.JSONDecodeError:
+        return None
+    return corps if isinstance(corps, dict) else None
+
+
+def _evolution(db: Session) -> list[dict]:
     runs = list(db.scalars(select(CheckRun).where(CheckRun.status == "success").order_by(CheckRun.id)))
     totals: dict[int, int] = {}
     run_ids = [item.id for item in runs]
@@ -200,33 +368,29 @@ def dashboard(db: Session, settings: Settings) -> dict:
             .group_by(ComputedAction.check_run_id)
         ):
             totals[int(run_id)] = int(total)
-    for item in runs:
-        evolution.append(
-            {
-                "label": item.finished_at.strftime("%d/%m %H:%M") if item.finished_at else str(item.id),
-                "actions": totals.get(item.id, 0),
-            }
-        )
-    summary = json.loads(run.summary_json or "{}")
+    return [
+        {
+            "label": item.finished_at.strftime("%d/%m %H:%M") if item.finished_at else str(item.id),
+            "actions": totals.get(item.id, 0),
+        }
+        for item in runs
+    ]
+
+
+def dashboard(db: Session, settings: Settings) -> dict:
+    run = latest_successful(db)
+    if run is None:
+        return {"run": None, "sources": source_overview(db), "evolution": [], "par_logiciel": []}
+    stockee = _lire_synthese(db, run)
+    if stockee is None:
+        stockee = memoriser_synthese(db, run)
     return {
         "run": run,
-        "analyses": analysed,
-        "a_jour": up,
-        "a_mettre_a_jour": analysed - up,
-        "critiques": critical,
-        "repartition": partition,
-        "evolution_postes": _delta(db, run, partition),
-        "actions": action_count,
-        "silencieux": silent,
-        "resume": summary,
+        "resume": json.loads(run.summary_json or "{}"),
         "sources": source_overview(db),
         "fraicheur": source_freshness(db),
-        "inventaires_anciens": sum(1 for computer in run.computers if inventory_is_old(computer) and is_up_to_date(grouped.get(computer.glpi_id, []), count_low)),
-        "par_logiciel": per_product.most_common(10),
-        "evolution": evolution,
-        "top_postes": _top_postes(run, grouped),
-        "services_exposes": _services_exposes(run, grouped),
-        "kev": _kev_presentes(grouped),
+        "evolution": _evolution(db),
+        **stockee,
     }
 
 
@@ -282,26 +446,42 @@ def rechercher(db: Session, q: str) -> dict:
     run = latest_successful(db)
     if run is None:
         return vide
-    aiguille = terme.lower()
-    postes = []
+    motif = _motif(terme)
+    postes = [
+        {"glpi_id": glpi_id, "nom": nom, "service": service or "—"}
+        for glpi_id, nom, service in db.execute(
+            select(ComputerRecord.glpi_id, ComputerRecord.name, ComputerRecord.group_name)
+            .where(ComputerRecord.check_run_id == run.id, func.lower(ComputerRecord.name).like(motif, escape="\\"))
+            .order_by(ComputerRecord.name)
+            .limit(20)
+        )
+    ]
     logiciels = []
-    cves = []
     vus_logiciels: set[str] = set()
+    for nom, poste, glpi_id in db.execute(
+        select(SoftwareInstall.name, ComputerRecord.name, ComputerRecord.glpi_id)
+        .join(ComputerRecord, SoftwareInstall.computer_id == ComputerRecord.id)
+        .where(ComputerRecord.check_run_id == run.id, func.lower(SoftwareInstall.name).like(motif, escape="\\"))
+        .order_by(SoftwareInstall.name)
+        .limit(40)
+    ):
+        cle = (nom or "").lower()
+        if not cle or cle in vus_logiciels or len(logiciels) >= 20:
+            continue
+        vus_logiciels.add(cle)
+        logiciels.append({"nom": nom, "poste": poste, "glpi_id": glpi_id})
+    cves = []
     vus_cves: set[str] = set()
-    for computer in _computers(db, run):
-        if aiguille in computer.name.lower() and len(postes) < 20:
-            postes.append({"glpi_id": computer.glpi_id, "nom": computer.name, "service": computer.group_name or "—"})
-        for logiciel in computer.software:
-            nom = logiciel.name or ""
-            if aiguille in nom.lower() and nom.lower() not in vus_logiciels and len(logiciels) < 20:
-                vus_logiciels.add(nom.lower())
-                logiciels.append({"nom": nom, "poste": computer.name, "glpi_id": computer.glpi_id})
-    for action in db.scalars(select(ComputedAction).where(ComputedAction.check_run_id == run.id)):
+    for action in db.scalars(
+        select(ComputedAction)
+        .where(ComputedAction.check_run_id == run.id, func.lower(ComputedAction.cves_json).like(motif, escape="\\"))
+        .limit(40)
+    ):
         for cve in json.loads(action.cves_json or "[]"):
             if not isinstance(cve, dict):
                 continue
             identifiant = str(cve.get("id") or "")
-            if aiguille in identifiant.lower() and identifiant not in vus_cves and len(cves) < 20:
+            if terme.lower() in identifiant.lower() and identifiant not in vus_cves and len(cves) < 20:
                 vus_cves.add(identifiant)
                 cves.append({"id": identifiant, "poste": action.glpi_computer_id, "url": cve.get("url") or ""})
     return {"terme": terme, "postes": postes, "logiciels": logiciels, "cves": cves}

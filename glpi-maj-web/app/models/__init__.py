@@ -6,6 +6,7 @@ from app.models.auth import AppSetting, SessionToken, User
 from app.models.history import SecurityWatch, SoftwareChange
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
 from app.models.sources import BulletinForce, MsrcBuild, SourceCache, SourceRun
+from app.models.taches import Synthese, Tache
 
 __all__ = [
     "ActionFollowUp",
@@ -26,5 +27,7 @@ __all__ = [
     "SoftwareInstall",
     "SourceCache",
     "SourceRun",
+    "Synthese",
+    "Tache",
     "User",
 ]

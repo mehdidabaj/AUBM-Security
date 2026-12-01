@@ -86,6 +86,7 @@ ${ssl}
     Header always set X-Frame-Options "DENY"
     Header always set Referrer-Policy "same-origin"
     Header always set Content-Security-Policy "${POLITIQUE_CONTENU}"
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml
 ${hsts}
     ErrorLog \${APACHE_LOG_DIR}/glpi-maj-error.log
     CustomLog \${APACHE_LOG_DIR}/glpi-maj-access.log combined
@@ -106,7 +107,7 @@ appliquer_apache() {
     dest=/etc/apache2/sites-available/glpi-maj.conf
     tmp="$(mktemp)"
     ecrire_vhost "$config" "$tmp"
-    a2enmod proxy proxy_http headers >/dev/null
+    a2enmod proxy proxy_http headers deflate >/dev/null
     if grep -q "SSLEngine on" "$tmp"; then
         a2enmod ssl http2 >/dev/null
     fi

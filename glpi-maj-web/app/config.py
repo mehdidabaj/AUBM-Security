@@ -80,6 +80,8 @@ class Settings:
     https_enabled: bool
     https_cert: str
     https_key: str
+    web_workers: int
+    taches_externe: bool
 
     @property
     def demo_active(self) -> bool:
@@ -146,6 +148,8 @@ def load_settings(env_file: str | None = None) -> Settings:
         https_enabled=_bool(get("HTTPS_ENABLED", "non")),
         https_cert=get("HTTPS_CERT", "").strip(),
         https_key=get("HTTPS_KEY", "").strip(),
+        web_workers=_positive(get("WEB_WORKERS", "2"), 2),
+        taches_externe=_bool(get("TACHES_EXTERNE", "non")),
     )
 
 

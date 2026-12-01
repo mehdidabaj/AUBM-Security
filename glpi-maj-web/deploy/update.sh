@@ -93,10 +93,12 @@ if ! migrer_ou_revenir "$migration" /opt/glpi-maj-web/deploy/rollback.sh; then
     exit 1
 fi
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web.service /etc/systemd/system/glpi-maj-web.service
+install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-taches.service /etc/systemd/system/glpi-maj-web-taches.service
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.service /etc/systemd/system/glpi-maj-web-backup.service
 install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.timer /etc/systemd/system/glpi-maj-web-backup.timer
 systemctl daemon-reload
 systemctl restart glpi-maj-web
+systemctl enable --now glpi-maj-web-taches.service
 systemctl enable --now glpi-maj-web-backup.timer
 # shellcheck source=verif-timer.sh
 . /opt/glpi-maj-web/deploy/verif-timer.sh

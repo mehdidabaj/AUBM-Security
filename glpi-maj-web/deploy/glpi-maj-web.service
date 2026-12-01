@@ -8,10 +8,12 @@ User=glpimaj
 Group=glpimaj
 WorkingDirectory=/opt/glpi-maj-web
 Environment=APP_PORT=8001
+Environment=WEB_WORKERS=2
+Environment=TACHES_EXTERNE=oui
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=TZ=UTC
 EnvironmentFile=/etc/glpi-maj-web/config.env
-ExecStart=/opt/glpi-maj-web/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT}
+ExecStart=/opt/glpi-maj-web/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT} --workers ${WEB_WORKERS}
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

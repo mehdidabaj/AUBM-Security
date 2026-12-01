@@ -18,6 +18,11 @@ if systemctl is-active --quiet glpi-maj-web; then
 else
     dire ÉCHEC "service glpi-maj-web inactif."
 fi
+if systemctl is-active --quiet glpi-maj-web-taches; then
+    dire OK "service des tâches glpi-maj-web-taches actif."
+else
+    dire ÉCHEC "service des tâches glpi-maj-web-taches inactif."
+fi
 if systemctl is-active --quiet glpi-maj-web-verif.timer; then
     dire OK "minuteur de vérification actif."
     prochaine="$(systemctl list-timers glpi-maj-web-verif.timer --no-pager 2>/dev/null | awk 'NR==2 {print $1, $2}')"

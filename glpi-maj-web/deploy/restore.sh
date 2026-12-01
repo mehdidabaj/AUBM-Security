@@ -29,6 +29,7 @@ if [ -f "$config" ]; then
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop glpi-maj-web-taches || true
     systemctl stop glpi-maj-web || true
 fi
 
@@ -42,5 +43,6 @@ chown glpimaj:glpimaj "$database" 2>/dev/null || true
 
 if command -v systemctl >/dev/null 2>&1; then
     systemctl start glpi-maj-web || true
+    systemctl start glpi-maj-web-taches || true
 fi
 echo "Base restaurée depuis ${archive}"

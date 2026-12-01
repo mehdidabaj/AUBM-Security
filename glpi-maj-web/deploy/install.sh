@@ -93,10 +93,12 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG="$CONFIG" \
     bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli create-admin'
 
 install -m 0644 "$HERE/glpi-maj-web.service" /etc/systemd/system/glpi-maj-web.service
+install -m 0644 "$HERE/glpi-maj-web-taches.service" /etc/systemd/system/glpi-maj-web-taches.service
 install -m 0644 "$HERE/glpi-maj-web-backup.service" /etc/systemd/system/glpi-maj-web-backup.service
 install -m 0644 "$HERE/glpi-maj-web-backup.timer" /etc/systemd/system/glpi-maj-web-backup.timer
 systemctl daemon-reload
 systemctl enable --now glpi-maj-web.service
+systemctl enable --now glpi-maj-web-taches.service
 systemctl enable --now glpi-maj-web-backup.timer
 # shellcheck source=verif-timer.sh
 . "$HERE/verif-timer.sh"
