@@ -1,0 +1,30 @@
+---
+description: Règles permanentes du suivi des mises à jour du parc GLPI
+alwaysApply: true
+---
+
+# Suivi des mises à jour du parc GLPI
+
+Application interne Debian, dossier `glpi-maj-web`. Elle lit le parc GLPI, compare les logiciels aux sources publiques et classe chaque poste. Pas de Docker. Apache 8090 relaie Uvicorn sur `127.0.0.1:8001`.
+
+Python 3.11, FastAPI, Uvicorn, Jinja2, htmx, Chart.js, SQLAlchemy 2, Alembic, SQLite WAL, httpx, openpyxl, reportlab, bcrypt, pytest. Les rôles sont `lecture`, `technicien` et `admin`. Cinq échecs de connexion bloquent le compte 15 minutes. Cookies `HttpOnly` et `SameSite=Strict`. Jeton CSRF sur les POST.
+
+## Commandes
+
+- Tests : `cd glpi-maj-web && python3 -m pytest -q`. Tous doivent passer. Ne jamais désactiver ni supprimer un test ; adapter l'assertion si la règle demandée change.
+- Installation : `deploy/install.sh`. Mise à jour serveur : `sudo bash /opt/glpi-maj-web/deploy/update.sh` (`git pull --ff-only` de `main`, sans écraser `config.env`).
+- Restauration : `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db`.
+- Ne pas lancer ces scripts sur le serveur de production depuis un agent.
+
+## Classement
+
+Un poste n'est jamais « à jour » par défaut. `priority_of` retient la sévérité la plus haute. L'ordre est : critique, important, faible, à vérifier, non évalué, à jour. La somme de ces six groupes égale les postes analysés. Sans fait contrôlable, le poste est « non évalué » ou « à vérifier ».
+
+## Travail
+
+- Une branche et une pull request par changement, créées depuis `main` à jour. Fusion seulement si les tests passent et si l'intégration continue est verte. L'absence de workflow n'est pas un échec. Supprimer la branche après la fusion.
+- Ne jamais pousser `--force` sur `main`. `main` doit rester joignable par avance rapide.
+- Migrations Alembic sans perte de données, rejouables, compatibles avec `update.sh`. Ne pas écraser `config.env`.
+- Chaque réglage nouveau est dans `app/config.py` et `config.env.example`, avec une valeur par défaut, et il est documenté dans le README.
+- Point ambigu : la solution la plus prudente, puis une note dans `docs/AVANCEMENT.md`.
+- Aucun secret dans le dépôt. Interface et commentaires en français. Heures en GMT.

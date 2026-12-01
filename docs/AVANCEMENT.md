@@ -12,8 +12,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | C — couverture | fait | [#12](https://github.com/mehdidabaj/AUBM-Security/pull/12) | `bf43221` |
 | D — exploitation et sécurité | fait | [#13](https://github.com/mehdidabaj/AUBM-Security/pull/13) | `2686aba` |
 | E — parc d'exemple et documentation | fait | [#14](https://github.com/mehdidabaj/AUBM-Security/pull/14) | `a42ad98` |
-| F — nettoyage du code | fait | pull request de cette branche | squash « Étape F » |
-| G — règles permanentes | à faire | — | — |
+| F — nettoyage du code | fait | [#15](https://github.com/mehdidabaj/AUBM-Security/pull/15) | `be7c519` |
+| G — règles permanentes | fait | pull request de cette branche | squash « Étape G » |
 | H — test virtuel | à faire | — | — |
 | I — branches et clôture | à faire | — | — |
 
@@ -35,3 +35,4 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
 - Revue : les requêtes passent par SQLAlchemy, les pages Jinja échappent le texte, les jetons GLPI ne sont envoyés que dans les en-têtes HTTP. Aucun correctif de comportement n'a été nécessaire.
 - Nettoyage : import `include_low` inutilisé dans le moteur, import `compute_check` inutilisé dans un test, et une f-string sans variable. `itsdangerous` n'est importé nulle part : les sessions sont des jetons en base. Il est retiré. Les autres paquets restent, y compris `python-multipart`, exigé par les formulaires. Aucun secret (jeton, clé, mot de passe) dans l'arbre ni dans l'historique. L'exemple de configuration contient déjà l'adresse `195.200.200.16` ; elle est laissée. Le style Python est déjà uniforme ; un reformatage global n'a pas été appliqué.
+- Les règles permanentes sont dans `.cursor/rules/projet.mdc`, mentionnées dans le README.
