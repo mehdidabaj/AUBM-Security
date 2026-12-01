@@ -13,8 +13,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | D — exploitation et sécurité | fait | [#13](https://github.com/mehdidabaj/AUBM-Security/pull/13) | `2686aba` |
 | E — parc d'exemple et documentation | fait | [#14](https://github.com/mehdidabaj/AUBM-Security/pull/14) | `a42ad98` |
 | F — nettoyage du code | fait | [#15](https://github.com/mehdidabaj/AUBM-Security/pull/15) | `be7c519` |
-| G — règles permanentes | fait | pull request de cette branche | squash « Étape G » |
-| H — test virtuel | à faire | — | — |
+| G — règles permanentes | fait | [#16](https://github.com/mehdidabaj/AUBM-Security/pull/16) | `112cb1a` |
+| H — test virtuel | fait | pull request de cette branche | squash « Étape H » |
 | I — branches et clôture | à faire | — | — |
 
 ## Décisions
@@ -36,3 +36,4 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Revue : les requêtes passent par SQLAlchemy, les pages Jinja échappent le texte, les jetons GLPI ne sont envoyés que dans les en-têtes HTTP. Aucun correctif de comportement n'a été nécessaire.
 - Nettoyage : import `include_low` inutilisé dans le moteur, import `compute_check` inutilisé dans un test, et une f-string sans variable. `itsdangerous` n'est importé nulle part : les sessions sont des jetons en base. Il est retiré. Les autres paquets restent, y compris `python-multipart`, exigé par les formulaires. Aucun secret (jeton, clé, mot de passe) dans l'arbre ni dans l'historique. L'exemple de configuration contient déjà l'adresse `195.200.200.16` ; elle est laissée. Le style Python est déjà uniforme ; un reformatage global n'a pas été appliqué.
 - Les règles permanentes sont dans `.cursor/rules/projet.mdc`, mentionnées dans le README.
+- Le test virtuel a tourné sur Ubuntu 24.04 avec Python 3.12.3 : ni conteneur Debian 12, ni Python 3.11, ni Apache. `install.sh` n'a pas été lancé sur la machine, parce qu'il installe des paquets et un service systemd. Les mêmes étapes (copie, venv, configuration, migration, Uvicorn) ont été rejouées dans `/tmp`. `systemd-analyze verify` signale seulement l'absence de `/opt/glpi-maj-web` sur cette machine.

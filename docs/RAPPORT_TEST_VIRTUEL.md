@@ -1,0 +1,16 @@
+# Rapport du test virtuel
+
+Exécuté le 1er décembre 2026, vers 20:28 GMT, sur la machine de l'agent (Ubuntu 24.04, Python 3.12.3). Python 3.11 et un conteneur Debian 12 ne sont pas disponibles. Apache n'est pas installé. `install.sh` n'a pas été lancé : il installerait des paquets et un service systemd. Les étapes qu'il fait ensuite (copie du code, environnement virtuel neuf, `config.env`, migration, Uvicorn sur `127.0.0.1`) ont été rejouées dans `/tmp/virtuel`.
+
+| Test | Résultat | Durée | Détail |
+| --- | --- | --- | --- |
+| H1 — installation neuve | réussi | 2,7 s | Alembic à la révision `012`. Vingt postes d'exemple. Uvicorn répond sur `127.0.0.1:8765`. Le bandeau « DONNÉES D'EXEMPLE » est affiché. L'administrateur est créé. |
+| H2 — migration d'une base existante | réussi | 2,6 s | Code du tag `sauvegarde-avant-phases` (révision `008`). Parc d'exemple, deux vérifications, 39 fiches de postes, 38 correspondances, une décision de suivi et un compte technicien. Passage au code actuel par la copie d'`update.sh` (`rsync` sans `config.env`, puis `python -m app.cli upgrade`). Deuxième passage identique. Révision `012`. Aucune ligne perdue. `config.env` inchangé. |
+| H3 — scripts et avance rapide | réussi | 0,1 s | `bash -n` sur les 9 scripts de `deploy/`. `git pull --ff-only` simulé entre deux dépôts locaux. `systemd-analyze verify` retourne 1 uniquement parce que `/opt/glpi-maj-web` n'existe pas sur cette machine. Les unités n'ont pas d'autre erreur. |
+| H4 — pages et rôles | réussi | 3,0 s | Admin, technicien et lecture. Tableau de bord, postes, fiche, par logiciel, correspondances, sécurité, me concerne et sources : 200. Paramètres et journal d'audit : 200 pour l'admin, 403 pour les deux autres. Aucun 500, aucune exception dans le journal d'Uvicorn. Cinq échecs de connexion, le sixième indique le verrouillage. Cookies `HttpOnly` et `SameSite=Strict`. |
+| H5 — vérification du parc d'exemple | réussi | 1,1 s | Critique 9, important 4, faible 1, à vérifier 2, non évalué 1, à jour 3. Somme 20. Arrêt puis relance : même répartition. |
+| H6 — sources injoignables ou trop courtes | réussi | 0,1 s | CERT-FR, MSRC, Debian, GitHub, winget et KEV injoignables : la collecte se termine en `partial`, les caches restent, le message « non actualisée » est émis. Deux bulletins CERT-FR au lieu de 100 sont refusés. Les postes à jour restent 3. |
+| H7 — Excel et PDF | réussi | 0,6 s | Feuilles « PC – actions à faire », « Plan d'action par PC », « Résumé », « Listes ». Le PDF fait 6 pages. Les deux fichiers contiennent « DONNÉES D'EXEMPLE », « À vérifier », « Non évalué » et le service Comptabilité. |
+| H8 — sauvegarde et restauration | réussi | 0,0 s | Copie SQLite par la même commande que `backup.sh` (ce script écrit toujours dans `/var/backups` et lit `/etc/glpi-maj-web/config.env`). Base modifiée, puis `restore.sh` réel. L'administrateur d'origine revient. La copie `.avant-restauration` garde la base modifiée. |
+| H9 — 2 000 postes | réussi | 5,0 s | Vérification complète 3,0 s, incrémentale 1,0 s. Tableau de bord 0,11 s, liste des postes 0,20 s, fiche 0,00 s. Aucun écran au-delà de 2 s. |
+| H10 — pytest | réussi | 33,7 s | 120 tests passent. Aucun workflow d'intégration continue : ce statut n'est pas un échec. |

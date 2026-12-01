@@ -16,3 +16,4 @@
 - Parc d'exemple de vingt postes couvrant les cas de classement.
 - `itsdangerous` retiré : les sessions sont des jetons stockés en base.
 - Règles permanentes dans `.cursor/rules/projet.mdc`.
+- Test virtuel H1 à H10, rapport dans `docs/RAPPORT_TEST_VIRTUEL.md`.
