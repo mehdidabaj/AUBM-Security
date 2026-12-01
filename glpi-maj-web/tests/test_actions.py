@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from app.actions.engine import compute_check, follow_up_for, is_up_to_date, priority_of, set_follow_up
+from app.actions.engine import follow_up_for, is_up_to_date, priority_of, set_follow_up
 from app.actions.mapping import set_mapping, suggest_slug, unmatched_names
 from app.actions.versions import (
     adobe_file_version_hides_track,

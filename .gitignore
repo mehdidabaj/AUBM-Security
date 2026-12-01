@@ -5,7 +5,12 @@ venv/
 .pytest_cache/
 *.db
 *.sqlite3
+*.db-wal
+*.db-shm
+config.env
 glpi-maj-web/config.env
+backups/
+caches/
 .mypy_cache/
 .ruff_cache/
 htmlcov/
