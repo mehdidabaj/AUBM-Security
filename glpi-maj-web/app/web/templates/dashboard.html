@@ -93,7 +93,7 @@
     </tbody>
   </table>
 </section>
-<script id="chart-data" type="application/json">{{ chart|tojson }}</script>
+<div id="chart-data" hidden data-chart="{{ chart|tojson|e }}"></div>
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/dashboard.js"></script>
 {% endif %}

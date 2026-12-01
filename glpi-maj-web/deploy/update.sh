@@ -32,6 +32,12 @@ fi
 
 depot="$(cat /etc/glpi-maj-web/repo_root)"
 config=/etc/glpi-maj-web/config.env
+# shellcheck source=acces.sh
+. "$HERE/acces.sh"
+if ! reseaux_autorises "$config" >/dev/null; then
+    echo "Mise à jour arrêtée : ALLOWED_NETWORKS est refusé. config.env n'a pas été modifié." >&2
+    exit 1
+fi
 hint=""
 if [ -s /etc/glpi-maj-web/app_dir ]; then
     hint="$(cat /etc/glpi-maj-web/app_dir)"

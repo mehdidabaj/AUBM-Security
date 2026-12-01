@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Le port 8090 autorise par défaut le réseau `195.200.200.0/24` et les plages privées. Une plage publique ou `0.0.0.0/0` est refusée. La politique de contenu n'autorise plus les styles en ligne. HTTPS actif sert HTTP/2.
 - Une migration en échec pendant `update.sh` ramène le code et la base à la version précédente.
 - Les exports portent la date et l'heure GMT dans leur nom. La fiche d'un poste non évalué indique l'action conseillée. Les heures restent en GMT, sans conversion locale.
 - `check.sh` affiche OK, ATTENTION ou ÉCHEC pour le service, la base, les sources et la sauvegarde. Un ÉCHEC donne un code de sortie non nul.

@@ -4,7 +4,7 @@
   {% elif progression.en_cours or progression.recharger %}
   <p class="muted">Taux de collecte</p>
   <p class="progress-percent">{{ progression.pourcent }} %</p>
-  <div class="progress-track"><span style="width: {{ progression.pourcent }}%"></span></div>
+  <div class="progress-track"><span class="p{{ progression.pourcent }}"></span></div>
   <p class="muted">{{ progression.texte }}</p>
   {% if progression.en_cours %}
   <p class="muted">{{ progression.lus }} poste{% if progression.lus != 1 %}s{% endif %} déjà lu{% if progression.lus != 1 %}s{% endif %}, {{ progression.logiciels }} logiciel{% if progression.logiciels != 1 %}s{% endif %} déjà lié{% if progression.logiciels != 1 %}s{% endif %}.</p>

@@ -201,7 +201,28 @@ tbody tr:hover { background: #f7fafb; }
 .progress { margin-top: 0.8rem; }
 .progress-percent { margin: 0.2rem 0; font-size: 1.8rem; font-weight: 700; }
 .progress-track { height: 0.75rem; background: #e6eef2; border-radius: 999px; overflow: hidden; }
-.progress-track span { display: block; height: 100%; background: var(--accent); }
+.progress-track span { display: block; height: 100%; background: var(--accent); width: 0; }
+.progress-track span.p0 { width: 0%; }
+.progress-track span.p1 { width: 1%; } .progress-track span.p2 { width: 2%; } .progress-track span.p3 { width: 3%; } .progress-track span.p4 { width: 4%; } .progress-track span.p5 { width: 5%; }
+.progress-track span.p6 { width: 6%; } .progress-track span.p7 { width: 7%; } .progress-track span.p8 { width: 8%; } .progress-track span.p9 { width: 9%; } .progress-track span.p10 { width: 10%; }
+.progress-track span.p11 { width: 11%; } .progress-track span.p12 { width: 12%; } .progress-track span.p13 { width: 13%; } .progress-track span.p14 { width: 14%; } .progress-track span.p15 { width: 15%; }
+.progress-track span.p16 { width: 16%; } .progress-track span.p17 { width: 17%; } .progress-track span.p18 { width: 18%; } .progress-track span.p19 { width: 19%; } .progress-track span.p20 { width: 20%; }
+.progress-track span.p21 { width: 21%; } .progress-track span.p22 { width: 22%; } .progress-track span.p23 { width: 23%; } .progress-track span.p24 { width: 24%; } .progress-track span.p25 { width: 25%; }
+.progress-track span.p26 { width: 26%; } .progress-track span.p27 { width: 27%; } .progress-track span.p28 { width: 28%; } .progress-track span.p29 { width: 29%; } .progress-track span.p30 { width: 30%; }
+.progress-track span.p31 { width: 31%; } .progress-track span.p32 { width: 32%; } .progress-track span.p33 { width: 33%; } .progress-track span.p34 { width: 34%; } .progress-track span.p35 { width: 35%; }
+.progress-track span.p36 { width: 36%; } .progress-track span.p37 { width: 37%; } .progress-track span.p38 { width: 38%; } .progress-track span.p39 { width: 39%; } .progress-track span.p40 { width: 40%; }
+.progress-track span.p41 { width: 41%; } .progress-track span.p42 { width: 42%; } .progress-track span.p43 { width: 43%; } .progress-track span.p44 { width: 44%; } .progress-track span.p45 { width: 45%; }
+.progress-track span.p46 { width: 46%; } .progress-track span.p47 { width: 47%; } .progress-track span.p48 { width: 48%; } .progress-track span.p49 { width: 49%; } .progress-track span.p50 { width: 50%; }
+.progress-track span.p51 { width: 51%; } .progress-track span.p52 { width: 52%; } .progress-track span.p53 { width: 53%; } .progress-track span.p54 { width: 54%; } .progress-track span.p55 { width: 55%; }
+.progress-track span.p56 { width: 56%; } .progress-track span.p57 { width: 57%; } .progress-track span.p58 { width: 58%; } .progress-track span.p59 { width: 59%; } .progress-track span.p60 { width: 60%; }
+.progress-track span.p61 { width: 61%; } .progress-track span.p62 { width: 62%; } .progress-track span.p63 { width: 63%; } .progress-track span.p64 { width: 64%; } .progress-track span.p65 { width: 65%; }
+.progress-track span.p66 { width: 66%; } .progress-track span.p67 { width: 67%; } .progress-track span.p68 { width: 68%; } .progress-track span.p69 { width: 69%; } .progress-track span.p70 { width: 70%; }
+.progress-track span.p71 { width: 71%; } .progress-track span.p72 { width: 72%; } .progress-track span.p73 { width: 73%; } .progress-track span.p74 { width: 74%; } .progress-track span.p75 { width: 75%; }
+.progress-track span.p76 { width: 76%; } .progress-track span.p77 { width: 77%; } .progress-track span.p78 { width: 78%; } .progress-track span.p79 { width: 79%; } .progress-track span.p80 { width: 80%; }
+.progress-track span.p81 { width: 81%; } .progress-track span.p82 { width: 82%; } .progress-track span.p83 { width: 83%; } .progress-track span.p84 { width: 84%; } .progress-track span.p85 { width: 85%; }
+.progress-track span.p86 { width: 86%; } .progress-track span.p87 { width: 87%; } .progress-track span.p88 { width: 88%; } .progress-track span.p89 { width: 89%; } .progress-track span.p90 { width: 90%; }
+.progress-track span.p91 { width: 91%; } .progress-track span.p92 { width: 92%; } .progress-track span.p93 { width: 93%; } .progress-track span.p94 { width: 94%; } .progress-track span.p95 { width: 95%; }
+.progress-track span.p96 { width: 96%; } .progress-track span.p97 { width: 97%; } .progress-track span.p98 { width: 98%; } .progress-track span.p99 { width: 99%; } .progress-track span.p100 { width: 100%; }
 .progress-results { max-height: 28rem; overflow: auto; margin-top: 0.6rem; }
 .badge.lecture, .badge.a_verifier, .badge.inconnue { background: #64748b; }
 .badge.logiciel, .badge.automatique { background: #1d4ed8; }

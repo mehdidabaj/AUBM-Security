@@ -22,7 +22,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | F4 — retour en arrière | fait | [#23](https://github.com/mehdidabaj/AUBM-Security/pull/23) | `3cd7d85` |
 | F5 — contrôle après déploiement | fait | [#24](https://github.com/mehdidabaj/AUBM-Security/pull/24) | `3d3f223` |
 | F6 — corrections diverses | fait | [#25](https://github.com/mehdidabaj/AUBM-Security/pull/25) | `f253673` |
-| F7 — test virtuel et clôture | fait | pull request de cette branche | squash « F7 » |
+| F7 — test virtuel et clôture | fait | [#26](https://github.com/mehdidabaj/AUBM-Security/pull/26) | `1de04ef` |
+| 1 — accès réseau (prompt maître) | fait | pull request de cette branche | squash « Étape 1 » |
 
 ## Décisions
 
@@ -36,7 +37,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Le Security Tracker ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est classé comme une CVE sans note. Un paquet vulnérable sans version corrigée est « à vérifier ».
 - Microsoft 365 sans canal lisible est comparé au build le plus ancien des canaux connus.
 - `DEBIAN_TRACKER_URL` et `DEBIAN_TRACKER_HOURS` (24). Au démarrage, une source nouvelle est cochée.
-- `ALLOWED_NETWORKS` absent, vide ou invalide : `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`, avec un avertissement. `::1` n'est pas ajouté : les contrôles locaux passent par `127.0.0.1`. Le réseau `195.200.200.0/24` n'est pas ajouté tout seul, parce qu'il n'est pas un réseau privé : il se renseigne dans `config.env` si le parc s'y trouve.
+- `ALLOWED_NETWORKS` absent : `195.200.200.0/24` et les plages privées. Le réseau détecté par `ip -4 addr` (hors loopback et ponts Docker) est ajouté à ce défaut s'il n'y est pas, et affiché. Une ligne déjà écrite n'est jamais modifiée : on avertit seulement si le réseau du serveur en est absent. `0.0.0.0/0` et une plage publique qui n'est pas le réseau du serveur arrêtent `update.sh`. Le pare-feu local n'est pas modifié : `check.sh` propose la commande s'il est actif et ne mentionne pas le port 8090. Aucune branche Teams, Power Automate ou de retrait de GitHub n'existait.
+- `style-src` n'autorise plus les styles en ligne. La barre de progression utilise des classes, et les données du graphique sont dans un attribut. Contrôle Apache du 1er décembre 2026, 22:33 GMT : 200 depuis 195.200.200.10, 10.1.2.3, 172.16.5.5, 192.168.1.9 et 127.0.0.1 ; 403 depuis 203.0.113.10, avec les en-têtes et sans `unsafe-inline`.
 - `HTTPS_ENABLED=oui` sans certificat ou clé lisible laisse le port en HTTP et avertit, pour ne pas couper le service. HSTS (`max-age=31536000`, sans `includeSubDomains`) n'est envoyé que lorsque le certificat est réellement servi. Le cookie `Secure` est posé si HTTPS est actif ou si `SESSION_COOKIE_SECURE=1`.
 - `/docs`, `/redoc` et `/openapi.json` sont toujours fermés : l'application créée est celle de production. `style-src 'unsafe-inline'` reste autorisé pour la barre de progression déjà écrite en attribut `style`.
 - `AUTO_CHECK_HOURS` vaut 1. La vérification horaire relit GLPI en incrémental et recalcule tous les postes avec le cache. Au démarrage, elle ne part que si la dernière réussite est plus ancienne que ce délai (au plus égal : on ne relance pas). `0` ou vide désactive, sans avertissement si la valeur `1` est déjà dans `config.env`.

@@ -12,6 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import select
 
 from app.actions.rules import PARTITION
+from app.acces_reseau import lignes_acces
 from app.config import Settings, load_settings
 from app.database import make_engine, make_session_factory
 from app.glpi.service import latest_successful
@@ -36,6 +37,7 @@ def lignes(settings: Settings | None = None) -> list[tuple[str, str]]:
         resultat.extend(_msrc(db))
         resultat.extend(_verification(db))
         resultat.extend(_non_evalue(db))
+        resultat.extend(lignes_acces(reglages))
         if reglages.https_enabled:
             resultat.append(("OK", "HTTPS actif."))
         else:

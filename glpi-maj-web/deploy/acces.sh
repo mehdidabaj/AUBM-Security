@@ -2,8 +2,8 @@
 # Applique l'accès Apache du port 8090 (Require ip, HTTPS facultatif, en-têtes).
 set -euo pipefail
 
-DEFAUT_RESEAUX="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1"
-POLITIQUE_CONTENU="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+DEFAUT_RESEAUX="195.200.200.0/24 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1"
+POLITIQUE_CONTENU="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
 
 lire_cle() {
     local fichier="$1"
@@ -25,27 +25,20 @@ _oui() {
     esac
 }
 
+_python_reseau() {
+    local here py
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    if [ -x "$here/.venv/bin/python" ]; then
+        py="$here/.venv/bin/python"
+    else
+        py="python3"
+    fi
+    (cd "$here" && "$py" -m app.acces_reseau "$@")
+}
+
 reseaux_autorises() {
     local config="$1"
-    local brut=""
-    if [ -f "$config" ] && grep -qE '^ALLOWED_NETWORKS=' "$config"; then
-        brut="$(lire_cle "$config" ALLOWED_NETWORKS)"
-        brut="$(printf '%s' "$brut" | tr -s '[:space:]' ' ')"
-        if [ -z "$brut" ]; then
-            echo "ALLOWED_NETWORKS est vide : réseaux privés par défaut." >&2
-            printf '%s\n' "$DEFAUT_RESEAUX"
-            return 0
-        fi
-        if ! printf '%s' "$brut" | grep -qE '^[0-9A-Fa-f.:/ ]+$'; then
-            echo "ALLOWED_NETWORKS contient des caractères refusés : réseaux privés par défaut." >&2
-            printf '%s\n' "$DEFAUT_RESEAUX"
-            return 0
-        fi
-        printf '%s\n' "$brut"
-        return 0
-    fi
-    echo "ALLOWED_NETWORKS n'est pas renseigné : réseaux privés par défaut (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.1)." >&2
-    printf '%s\n' "$DEFAUT_RESEAUX"
+    _python_reseau effectifs --config "$config"
 }
 
 https_demande() {
@@ -71,7 +64,7 @@ ecrire_vhost() {
         cle="$(lire_cle "$config" HTTPS_KEY)"
         if [ -n "$cert" ] && [ -n "$cle" ] && [ -f "$cert" ] && [ -f "$cle" ] && chemin_sur "$cert" && chemin_sur "$cle"; then
             proto="https"
-            ssl="$(printf '    SSLEngine on\n    SSLCertificateFile %s\n    SSLCertificateKeyFile %s\n' "$cert" "$cle")"
+            ssl="$(printf '    SSLEngine on\n    Protocols h2 http/1.1\n    SSLCertificateFile %s\n    SSLCertificateKeyFile %s\n' "$cert" "$cle")"
             hsts='    Header always set Strict-Transport-Security "max-age=31536000"'
         else
             echo "HTTPS_ENABLED est actif, mais HTTPS_CERT ou HTTPS_KEY est absent ou illisible : le port 8090 reste en HTTP." >&2
@@ -115,7 +108,7 @@ appliquer_apache() {
     ecrire_vhost "$config" "$tmp"
     a2enmod proxy proxy_http headers >/dev/null
     if grep -q "SSLEngine on" "$tmp"; then
-        a2enmod ssl >/dev/null
+        a2enmod ssl http2 >/dev/null
     fi
     if [ -f "$dest" ]; then
         backup="$(mktemp)"
