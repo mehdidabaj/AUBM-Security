@@ -908,18 +908,37 @@ def _spawn_verification(app, run_id: int) -> None:
 
 
 def run_scheduled_verification(db: Session, settings: Settings) -> str:
-    """Vérification lancée par le minuteur. Ne démarre pas si une autre est déjà en cours."""
-    if not (settings.auto_check_time or "").strip():
+    """Vérification du minuteur : au démarrage, puis toutes les heures. Pas de second passage si une vérification est déjà en cours."""
+    if settings.auto_check_hours <= 0:
         return "desactivee"
     current = db.scalar(select(CheckRun).where(CheckRun.status == "running").order_by(CheckRun.id.desc()))
     if current is not None:
         current = _expire_if_stale(db, current)
     if current is not None and current.status == "running":
         return "deja"
-    origin = "demo" if settings.demo_active else "glpi"
-    run = _open_run(db, origin)
-    run_verification(db, settings, run_id=run.id)
+    run = _open_run(db, "automatique")
+    try:
+        run = run_verification(db, settings, run_id=run.id)
+    finally:
+        current = db.get(CheckRun, run.id)
+        if current is not None:
+            _annoncer_verification(db, current)
     return "terminee"
+
+
+def _annoncer_verification(db: Session, run: CheckRun) -> None:
+    """Laisse une notification visible et une ligne d'audit après le passage automatique."""
+    from app.auditlog import record_audit
+    from app.settings_store import set_setting
+    from app.timeutils import format_gmt
+
+    moment = format_gmt(run.finished_at or utcnow())
+    if run.status == "success":
+        texte = f"Vérification automatique terminée le {moment} (heure GMT)."
+    else:
+        texte = f"Vérification automatique non terminée le {moment} (heure GMT)."
+    record_audit(db, category="verification", account="système", summary=texte)
+    set_setting(db, "verification_automatique", texte)
 
 
 def start_verification(app, db: Session) -> CheckRun:

@@ -15,6 +15,9 @@
   {% if donnees_exemple %}
   <p class="notice">DONNÉES D'EXEMPLE</p>
   {% endif %}
+  {% if verification_automatique %}
+  <p class="notice">{{ verification_automatique }}</p>
+  {% endif %}
   {% if user %}
   <div class="shell">
     <aside class="sidebar">

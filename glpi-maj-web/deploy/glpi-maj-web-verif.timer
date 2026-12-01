@@ -1,8 +1,10 @@
 [Unit]
-Description=Planifie la vérification quotidienne de glpi-maj-web
+Description=Vérifie le parc au démarrage du serveur, puis toutes les heures
 
 [Timer]
-OnCalendar=*-*-* 02:00:00
+OnBootSec=1min
+OnUnitInactiveSec=1h
+AccuracySec=1min
 Persistent=true
 Unit=glpi-maj-web-verif.service
 

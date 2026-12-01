@@ -88,7 +88,7 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
 
 ## Vérification automatique
 
-`AUTO_CHECK_TIME` (défaut `02:00`, heure GMT) installe le minuteur `glpi-maj-web-verif.timer` via `install.sh` et `update.sh`. Une valeur vide le désactive. La commande `python -m app.cli verifier` ne démarre rien si une vérification est déjà en cours.
+`AUTO_CHECK_HOURS` (défaut `1`) lance une vérification une minute après le démarrage du serveur, puis toutes les heures. `0` ou une valeur vide la désactive. Le bandeau « Vérification automatique terminée le … (heure GMT) » s'affiche ensuite sur les pages. `python -m app.cli verifier` ne démarre rien si une vérification est déjà en cours. L'ancien réglage `AUTO_CHECK_TIME` n'est plus une heure fixe : une ligne vide continue de désactiver le minuteur.
 
 ## Restauration
 
@@ -197,7 +197,7 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 - **Configuration.** Un chargeur de la bibliothèque standard lit `config.env`, puis les variables d'environnement l'emportent. `HTTPS_PROXY` est honoré par httpx. Le fichier d'exemple est versionné ; le fichier réel est en `chmod 600` et ignoré par Git.
 - **Règles de travail.** `.cursor/rules/projet.mdc` rappelle l'architecture, les commandes, le classement et les règles de modification. Il s'applique à chaque session.
 - **Base.** SQLite `glpi-maj.db` dans `/var/lib/glpi-maj-web/`, chemin surchargeable pour les tests. L'URL absolue s'écrit `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` (les trois slashs du schéma, plus celui du chemin). Migrations Alembic, une révision par grande étape. Mode WAL activé à chaque connexion.
-- **Vérifications.** La collecte des sources et la lecture du parc se lancent à la main, depuis les pages Sources et Postes. `AUTO_CHECK_TIME` ajoute un passage quotidien.
+- **Vérifications.** La collecte des sources et la lecture du parc se lancent à la main, depuis les pages Sources et Postes. `AUTO_CHECK_HOURS` ajoute un passage au démarrage du serveur, puis toutes les heures.
 - **Mode démo.** `DEMO_MODE=auto` est actif lorsque `GLPI_APP_TOKEN` et `GLPI_USER_TOKEN` sont vides. Vingt postes, les sources simulées et une vérification précédente sont enregistrés. Le bandeau « DONNÉES D'EXEMPLE » reste affiché tant qu'un jeton GLPI est vide.
 - **Versions.** Comparateur maison par tuples numériques : builds Windows (`26300.9974`), Java (`8u511` et `1.8.0_511`), versions à quatre composants. Les formats non reconnus, dont « voir site », sont ignorés pour l'action de version.
 - **Manifests winget.** Lecture de la clé `PackageVersion` sans PyYAML. Clone superficiel `git clone --depth 1 --filter=blob:none --sparse`, puis sparse-checkout du seul dossier du paquet `manifests/{lettre}/{éditeur}/{paquet}`. Une commande git qui dépasse cinq minutes est abandonnée. Les flux RSS et Atom sont lus avec `xml.etree`, sans `feedparser`.
