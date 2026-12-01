@@ -6,15 +6,16 @@ from datetime import datetime, timedelta
 
 import httpx
 
-from app.actions.engine import is_up_to_date, set_alert_disposition
+from app.actions.engine import cve_within_policy, is_up_to_date, set_alert_disposition
 from app.actions.mapping import resolve_match, set_review
 from app.actions.normalize import normalize_software_name, original_name
 from app.actions.ranges import parse_ranges, version_in_ranges
 from app.actions.rules import inventory_is_old
-from app.actions.versions import compare_versions, parse_version
+from app.actions.versions import compare_versions, parse_version, windows_update_level
 from app.glpi.service import latest_successful, save_check
 from app.glpi.types import AgentItem, SoftwareItem
 from app.sources.cache import get_cache, payload_of, put_cache
+from app.sources.parsers import parse_cve_score
 from app.sources.service import _merge_cves, load_fallback_if_needed, replace_security_bulletins
 from app.web.queries import _postes_du_bulletin
 from app.timeutils import utcnow
@@ -240,3 +241,162 @@ def test_version_inconnue_et_inventaire_ancien_et_faux_positif(app):
         assert row.status == "corrige"
     finally:
         db.close()
+
+
+def test_age_des_cve_selon_kev_score_et_date():
+    moment = datetime(2026, 12, 1)
+    assert cve_within_policy({"kev": True, "cvss": 5.0, "revised": "2023-02-01"}, moment, 365) is True
+    assert cve_within_policy({"kev": False, "cvss": 5.0, "revised": "2023-02-01"}, moment, 365) is False
+    assert cve_within_policy({"cvss": 5.0, "revised": "2025-01-15"}, moment, 365) is False
+    assert cve_within_policy({"cvss": 5.0, "revised": "2026-06-01"}, moment, 365) is True
+    assert cve_within_policy({"cvss": 5.0, "revised": "2023-02-01"}, moment, 0) is True
+
+
+def test_une_cve_kev_ancienne_cree_une_action_si_la_version_est_dans_la_plage(app):
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        put_cache(
+            db,
+            "certfr",
+            "catalog",
+            {
+                "cves": {
+                    "CVE-2023-0001": {
+                        "id": "CVE-2023-0001",
+                        "products": ["firefox"],
+                        "kev": True,
+                        "cvss": 5.0,
+                        "cvss_origin": "ADP-CISA",
+                        "revised": "2023-02-01",
+                        "ranges": [{"kind": "lt", "high": "161"}],
+                        "reference": "CERTFR-2023-AVI-0001",
+                    }
+                }
+            },
+            origin="live",
+        )
+        save_check(db, [_machine(software=[SoftwareItem("Mozilla Firefox", "Mozilla", "160.0.1")])], "demo")
+        action = _kinds(db, 1)["version:firefox"]
+        assert "CVE-2023-0001" in action.cves_json
+        assert "score ADP-CISA" in action.explanation
+    finally:
+        db.close()
+
+
+def test_index_trop_court_conserve_le_catalogue(app):
+    from app.settings_store import set_setting
+
+    db = app.state.SessionLocal()
+    try:
+        set_setting(db, "sources_enabled", {"certfr": True, "msrc": False, "winget": False, "github": False})
+        moment = datetime(2026, 11, 1, 8, 30)
+        put_cache(
+            db,
+            "certfr",
+            "catalog",
+            {"cves": {"CVE-2026-1": {"id": "CVE-2026-1", "products": ["firefox"], "cvss": 9.8}}},
+            origin="live",
+            now=moment,
+        )
+        put_cache(
+            db,
+            "certfr",
+            "bulletins",
+            {"items": [{"reference": f"CERTFR-2026-AVI-{index:04d}", "title": "Firefox"} for index in range(100)]},
+            origin="live",
+            now=moment,
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if str(request.url).rstrip("/").endswith("/avis/json"):
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"reference": "CERTFR-2026-AVI-0001", "title": "Vulnérabilité dans Firefox", "last_revision_date": "2026-11-20"},
+                        {"reference": "CERTFR-2026-AVI-0002", "title": "Vulnérabilité dans Chrome", "last_revision_date": "2026-11-20"},
+                    ],
+                )
+            if str(request.url).rstrip("/").endswith("/alerte/json"):
+                return httpx.Response(200, json=[])
+            return httpx.Response(500, text="indisponible")
+
+        notes: list[str] = []
+        replace_security_bulletins(
+            db,
+            app.state.settings,
+            names=["Mozilla Firefox"],
+            http=httpx.Client(transport=httpx.MockTransport(handler)),
+            sleep=lambda _seconds: None,
+            now=datetime(2026, 12, 1, 9, 0),
+            note=notes.append,
+        )
+        assert "CVE-2026-1" in payload_of(get_cache(db, "certfr", "catalog"))["cves"]
+        assert len(payload_of(get_cache(db, "certfr", "bulletins"))["items"]) == 100
+        assert any("CERT-FR non actualisée" in line for line in notes)
+    finally:
+        db.close()
+
+
+def test_correctif_windows_grace_retard_et_kev(app):
+    moment = utcnow()
+    recent = (moment - timedelta(days=3)).date().isoformat()
+    ancien = (moment - timedelta(days=40)).date().isoformat()
+    assert windows_update_level("26300.1", {"version": "26300.9974", "release_date": recent}, now=moment, grace_days=14) is None
+    assert (
+        windows_update_level(
+            "26300.1",
+            {"version": "26300.9974", "release_date": ancien, "builds": [{"version": "26300.9974"}]},
+            now=moment,
+            grace_days=14,
+        )
+        == "important"
+    )
+    assert (
+        windows_update_level(
+            "26300.1",
+            {
+                "version": "26300.9974",
+                "release_date": ancien,
+                "builds": [{"version": "26300.5000"}, {"version": "26300.9974"}],
+            },
+            now=moment,
+            grace_days=14,
+        )
+        == "critique"
+    )
+    assert (
+        windows_update_level(
+            "26300.1",
+            {"version": "26300.9974", "release_date": ancien, "builds": [{"version": "26300.9974"}], "fixed_cves": ["CVE-2024-1"]},
+            kev_ids={"CVE-2024-1"},
+            now=moment,
+            grace_days=14,
+        )
+        == "critique"
+    )
+
+    db = app.state.SessionLocal()
+    try:
+        load_fallback_if_needed(db)
+        save_check(db, [_machine(os_build="10.0.26300")], "demo")
+        action = _kinds(db, 1)["windows_update:windows-26h2"]
+        assert action.installed_version == "version inconnue"
+        assert is_up_to_date([action], False) is False
+    finally:
+        db.close()
+
+
+def test_origine_du_score_cvss():
+    both = parse_cve_score(
+        {
+            "containers": {
+                "cna": {"metrics": [{"cvssV3_1": {"baseScore": 4.0, "baseSeverity": "MEDIUM"}}]},
+                "adp": [{"metrics": [{"cvssV3_1": {"baseScore": 8.8, "baseSeverity": "HIGH"}}]}],
+            }
+        }
+    )
+    assert both["cvss"] == 8.8
+    assert both["cvss_origin"] == "ADP-CISA"
+    cna = parse_cve_score({"containers": {"cna": {"metrics": [{"cvssV3_1": {"baseScore": 9.1, "baseSeverity": "CRITICAL"}}]}}})
+    assert cna["cvss_origin"] == "CNA"

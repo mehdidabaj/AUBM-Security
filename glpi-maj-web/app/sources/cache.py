@@ -82,12 +82,16 @@ def remember_version(
     url: str | None = None,
     mode: str = "ge",
     now: datetime | None = None,
+    extra: dict | None = None,
 ) -> None:
+    payload = {"version": version, "url": url, "mode": mode}
+    if extra:
+        payload.update(extra)
     put_cache(
         db,
         source,
         cache_key,
-        {"version": version, "url": url, "mode": mode},
+        payload,
         origin="live",
         now=now,
     )

@@ -499,7 +499,23 @@ def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: 
     count = 1
     for feature, build in (parsed.get("windows") or {}).items():
         key = f"windows-{feature.lower()}"
-        remember_version(db, "msrc", key, build, url=parsed["url"], now=now)
+        previous = payload_of(get_cache(db, "msrc", key))
+        builds = [item for item in previous.get("builds") or [] if isinstance(item, dict) and item.get("version")]
+        if build and not any(item.get("version") == build for item in builds):
+            builds.append({"version": build, "date": parsed.get("release_date") or ""})
+        remember_version(
+            db,
+            "msrc",
+            key,
+            build,
+            url=parsed["url"],
+            now=now,
+            extra={
+                "release_date": parsed.get("release_date") or "",
+                "builds": builds,
+                "fixed_cves": [item.get("id") for item in parsed.get("cves") or [] if item.get("id")],
+            },
+        )
         count += 1
     if parsed.get("m365"):
         remember_version(db, "msrc", "m365", parsed["m365"], url=parsed["url"], now=now)
@@ -729,7 +745,11 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
             cve_id = str(entry["id"])
             stored = previous.get(cve_id)
             if isinstance(stored, dict) and isinstance(stored.get("cvss"), (int, float)):
-                known[cve_id] = {"cvss": stored["cvss"], "cvss_label": ""}
+                known[cve_id] = {
+                    "cvss": stored["cvss"],
+                    "cvss_label": stored.get("cvss_label") or "",
+                    "cvss_origin": stored.get("cvss_origin") or "",
+                }
             else:
                 missing.append(cve_id)
         say(f"Notes de gravité pour {reference}" + (f" ({len(missing)} nouvelles)" if missing else ""))
@@ -739,6 +759,7 @@ def _collect_certfr(db, client, products, sleep, now, force: bool = False, quick
             score = scores.get(str(entry["id"])) or {}
             noted = dict(parsed)
             noted["cvss"] = score.get("cvss")
+            noted["cvss_origin"] = score.get("cvss_origin") or ""
             noted["severite"] = severity_name(
                 noted["cvss"], alert=parsed["alert"], cvss_label=score.get("cvss_label") or ""
             )
@@ -1224,6 +1245,7 @@ def _remember_certfr(cves: dict, parsed: dict, cve_id: str, slugs: list[str]) ->
         "summary": summary,
         "alert": alert,
         "cvss": parsed.get("cvss"),
+        "cvss_origin": parsed.get("cvss_origin") or (previous or {}).get("cvss_origin") or "",
         "severite": parsed.get("severite") or "",
         "reference": reference,
         "revised": parsed.get("revised") or "",
@@ -1260,20 +1282,31 @@ def _ranges_of(parsed: dict) -> list[dict]:
     return found
 
 
-def _require_bulletins(db, bulletins: list) -> None:
-    """Refuse un index illisible ou trop court quand un cache existe déjà."""
+def _require_bulletins(db, bulletins: list, *, source: str = "certfr") -> None:
+    """Refuse un index illisible, trop court, ou trop petit face au cache de la même source."""
     if not isinstance(bulletins, list) or any(not isinstance(item, dict) or not item.get("reference") for item in bulletins):
         raise RuntimeError("Le format des bulletins CERT-FR est inattendu.")
-    previous = payload_of(get_cache(db, "certfr", "bulletins")).get("items") or []
+    previous = payload_of(get_cache(db, source, "bulletins")).get("items") or []
+    if not previous:
+        return
     minimum = _bulletin_minimum()
-    if previous and len(bulletins) < minimum:
+    if len(bulletins) < minimum:
         raise RuntimeError("Trop peu de bulletins CERT-FR pour remplacer les précédents.")
+    ratio = _bulletin_ratio()
+    if len(bulletins) < ratio * len(previous):
+        raise RuntimeError("Trop peu de bulletins CERT-FR par rapport au cache précédent.")
 
 
 def _bulletin_minimum() -> int:
     from app.config import load_settings
 
     return max(1, int(load_settings().bulletin_min_count))
+
+
+def _bulletin_ratio() -> float:
+    from app.config import load_settings
+
+    return float(load_settings().bulletin_min_ratio)
 
 
 def _merge_cves(previous: dict, current: dict) -> dict:
