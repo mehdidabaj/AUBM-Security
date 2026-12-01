@@ -41,6 +41,21 @@
   <article class="card stat"><span>Actions</span><strong>{{ data.actions }}</strong></article>
 </section>
 
+<section class="card">
+  <h2>Corrections automatiques</h2>
+  <p>{{ data.corrections.dernieres }} depuis la dernière vérification, {{ data.corrections.jours }} sur 30 jours.</p>
+  {% if data.corrections.seuls %}
+  <p>Logiciels qui se mettent à jour seuls :</p>
+  <ul>
+    {% for nom, nombre in data.corrections.seuls %}
+    <li>{{ nom }} ({{ nombre }})</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Aucun logiciel ne s'est mis à jour seul sur 30 jours.</p>
+  {% endif %}
+</section>
+
 <section class="split">
   <article class="card">
     <h2>Répartition</h2>

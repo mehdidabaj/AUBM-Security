@@ -386,10 +386,23 @@ def _evolution(db: Session) -> list[dict]:
 def dashboard(db: Session, settings: Settings) -> dict:
     run = latest_successful(db)
     if run is None:
-        return {"run": None, "sources": source_overview(db), "evolution": [], "par_logiciel": []}
+        return {
+            "run": None,
+            "sources": source_overview(db),
+            "evolution": [],
+            "par_logiciel": [],
+            "corrections": {"dernieres": 0, "jours": 0, "seuls": []},
+        }
     stockee = _lire_synthese(db, run)
     if stockee is None:
         stockee = memoriser_synthese(db, run)
+    from app.history import corrections_recentes
+
+    precedent = db.scalar(
+        select(CheckRun)
+        .where(CheckRun.status == "success", CheckRun.id < run.id)
+        .order_by(CheckRun.id.desc())
+    )
     return {
         "run": run,
         "resume": json.loads(run.summary_json or "{}"),
@@ -397,6 +410,7 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "fraicheur": source_freshness(db),
         "evolution": _evolution(db),
         **stockee,
+        "corrections": corrections_recentes(db, precedent),
     }
 
 
@@ -503,6 +517,39 @@ def _delta(db: Session, run: CheckRun, current: dict[str, int]) -> dict[str, int
     return {key: current[key] - before[key] for key in PARTITION}
 
 
+def _documents_perimes(db: Session, run: CheckRun, computer: ComputerRecord, grouped: dict, detailed: list) -> list[str]:
+    from app.history import document_perime
+    from app.models.history import DocumentGenere
+
+    empreinte = "|".join(sorted(item["action"].action_key for item in detailed))
+    perimes = []
+    if document_perime(db, f"poste:{computer.glpi_id}", "script", run.id, empreinte):
+        perimes.append("script")
+    if document_perime(db, f"poste:{computer.glpi_id}", "fiche", run.id, empreinte):
+        perimes.append("fiche")
+    if not computer.group_name:
+        return perimes
+    service = db.scalar(
+        select(DocumentGenere).where(
+            DocumentGenere.cible == f"service:{computer.group_name}",
+            DocumentGenere.genre == "fiche",
+        )
+    )
+    if service is None:
+        return perimes
+    identifiants = {
+        glpi_id
+        for glpi_id, groupe in db.execute(
+            select(ComputerRecord.glpi_id, ComputerRecord.group_name).where(ComputerRecord.check_run_id == run.id)
+        )
+        if groupe == computer.group_name
+    }
+    cles = [action.action_key for glpi_id in identifiants for action in grouped.get(glpi_id, [])]
+    if service.run_id != run.id or service.empreinte != "|".join(sorted(cles)):
+        perimes.append("service")
+    return perimes
+
+
 def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | None:
     run = visible_run(db)
     if run is None:
@@ -517,7 +564,8 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
     from app.actions.guides import decrire, index_guides
     from app.actions.rules import SEVERITY_RANK
 
-    actions = actions_by_computer(db, run).get(glpi_id, [])
+    grouped = actions_by_computer(db, run)
+    actions = grouped.get(glpi_id, [])
     guides = index_guides(db)
     detailed = []
     for action in actions:
@@ -566,6 +614,9 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
             "minutes": minutes,
             "a_planifier": a_planifier,
         },
+        "run_id": run.id,
+        "empreinte": "|".join(sorted(item["action"].action_key for item in detailed)),
+        "documents_perimes": _documents_perimes(db, run, computer, grouped, detailed),
         "decisions": _decisions_du_poste(db, computer),
         "historique": list(
             db.scalars(

@@ -244,7 +244,7 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 
 ## Plan d'action
 
-Chaque poste affiche ses actions, regroupées quand une mise à jour corrige plusieurs failles. L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé. Un technicien copie la commande, télécharge un script à relire (il n'est jamais lancé) ou une fiche PDF. « Marquer comme fait » reste en attente jusqu'au prochain inventaire. L'administrateur peut remplacer un guide ; le lien doit être https et déjà connu.
+Chaque poste affiche ses actions, regroupées quand une mise à jour corrige plusieurs failles. L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé. Un technicien copie la commande, télécharge un script à relire (il n'est jamais lancé) ou une fiche PDF. « Marquer comme fait » reste en attente jusqu'au prochain inventaire. L'administrateur peut remplacer un guide ; le lien doit être https et déjà connu. Une version corrigée lue dans GLPI retire l'action du plan et l'écrit dans l'historique, acteur « système ».
 
 ## Limites
 

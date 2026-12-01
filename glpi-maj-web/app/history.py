@@ -171,3 +171,230 @@ def _snapshots(db: Session, run_id: int) -> dict[int, dict]:
 
 def _unchanged(previous: str, current: str) -> bool:
     return normalize_name(previous).lower() == normalize_name(current).lower()
+
+
+_NOTES_CORRECTION = ("Corrigé automatiquement", "Corrigé et confirmé")
+
+
+def constater_corrections(db: Session, run: CheckRun, previous: CheckRun | None, actions: list, computers) -> None:
+    """Une version nouvelle et non vulnérable sort du plan. Un retour rouvre l'action."""
+    if previous is None:
+        return
+    anciens = {
+        action.action_key: action
+        for action in db.scalars(select(ComputedAction).where(ComputedAction.check_run_id == previous.id))
+    }
+    nouveaux = {action.action_key: action for action in actions}
+    postes = {computer.glpi_id: computer for computer in computers}
+    for cle, ancien in anciens.items():
+        if cle in nouveaux:
+            _fermer_cves_partielles(db, ancien, nouveaux[cle], postes.get(ancien.glpi_computer_id))
+            continue
+        poste = postes.get(ancien.glpi_computer_id)
+        if poste is None or not _version_corrigee(db, poste, ancien):
+            continue
+        _ecrire_correction(db, run, poste, ancien)
+    for cle, action in nouveaux.items():
+        if cle in anciens:
+            continue
+        _rouvrir_si_retour(db, action)
+
+
+def corrections_recentes(db: Session, previous: CheckRun | None) -> dict:
+    """Comptes depuis la vérification précédente et sur 30 jours, plus les logiciels autonomes."""
+    from datetime import timedelta
+
+    seuil = utcnow() - timedelta(days=30)
+    notes = _NOTES_CORRECTION
+    jours = db.scalar(
+        select(func_count()).select_from(SoftwareChange).where(
+            SoftwareChange.note.like("Corrigé %"),
+            SoftwareChange.detected_at >= seuil,
+        )
+    ) or 0
+    dernieres = 0
+    if previous is not None and previous.finished_at is not None:
+        dernieres = db.scalar(
+            select(func_count()).select_from(SoftwareChange).where(
+                SoftwareChange.note.like("Corrigé %"),
+                SoftwareChange.detected_at >= previous.finished_at,
+            )
+        ) or 0
+    comptes: dict[str, int] = defaultdict(int)
+    lignes = db.execute(
+        select(SoftwareChange.software_name).where(
+            SoftwareChange.origin == "automatique",
+            SoftwareChange.note == "Mise à jour",
+            SoftwareChange.detected_at >= seuil,
+        )
+    )
+    for (nom,) in lignes:
+        if nom:
+            comptes[nom] += 1
+    seuls = sorted(comptes.items(), key=lambda item: (-item[1], item[0].casefold()))[:8]
+    return {"dernieres": int(dernieres), "jours": int(jours), "seuls": seuls}
+
+
+def memoriser_document(db: Session, cible: str, genre: str, run_id: int, empreinte: str) -> None:
+    from app.models.history import DocumentGenere
+
+    ligne = db.scalar(select(DocumentGenere).where(DocumentGenere.cible == cible, DocumentGenere.genre == genre))
+    if ligne is None:
+        ligne = DocumentGenere(cible=cible, genre=genre)
+        db.add(ligne)
+    ligne.run_id = run_id
+    ligne.empreinte = empreinte
+    ligne.generated_at = utcnow()
+    db.commit()
+
+
+def document_perime(db: Session, cible: str, genre: str, run_id: int, empreinte: str) -> bool:
+    from app.models.history import DocumentGenere
+
+    ligne = db.scalar(select(DocumentGenere).where(DocumentGenere.cible == cible, DocumentGenere.genre == genre))
+    if ligne is None:
+        return False
+    return ligne.run_id != run_id or ligne.empreinte != empreinte
+
+
+def func_count():
+    from sqlalchemy import func
+
+    return func.count()
+
+
+def _version_corrigee(db: Session, poste: ComputerRecord, ancien: ComputedAction) -> bool:
+    actuelle = _version_actuelle(db, poste, ancien)
+    if not actuelle or _unchanged(ancien.installed_version, actuelle):
+        return False
+    if ancien.installed_version:
+        compared = compare_versions(actuelle, ancien.installed_version)
+        if compared is not None and compared <= 0:
+            return False
+    return True
+
+
+def _version_actuelle(db: Session, poste: ComputerRecord, action: ComputedAction) -> str:
+    slug = action.product_slug or ""
+    if action.kind.startswith("windows") or slug.startswith("windows"):
+        return canonical_windows_build(poste.os_build) or (poste.os_version or "")
+    trouves: list[str] = []
+    for software in poste.software:
+        trouve = resolve_slug(db, software.name)
+        if trouve == slug or normalize_name(software.name).lower() == slug:
+            if software.version:
+                trouves.append(software.version)
+    if not trouves:
+        return ""
+    return highest_version(trouves) or trouves[0]
+
+
+def _ecrire_correction(db: Session, run: CheckRun, poste: ComputerRecord, ancien: ComputedAction) -> None:
+    from app.models.actions import ActionFollowUp
+    from app.timeutils import format_gmt
+
+    suivi = db.scalar(select(ActionFollowUp).where(ActionFollowUp.action_key == ancien.action_key))
+    marque = suivi is not None and (
+        bool((suivi.technician or "").strip()) or suivi.status in {"en_cours", "attente", "ecart", "fait"}
+    )
+    libelle = "Corrigé et confirmé" if marque else "Corrigé automatiquement"
+    actuelle = _version_actuelle(db, poste, ancien)
+    moment = poste.last_inventory_at or run.finished_at or utcnow()
+    slug = ancien.product_slug or ancien.action_key.split(":")[-1]
+    nom = PRODUCTS[slug].label if slug in PRODUCTS else (ancien.title or slug)
+    db.add(
+        SoftwareChange(
+            glpi_computer_id=poste.glpi_id,
+            computer_name=poste.name or "",
+            software_key=slug,
+            software_name=nom,
+            previous_version=ancien.installed_version or "",
+            new_version=actuelle,
+            origin="automatique",
+            actor="système",
+            note=f"{libelle}. Inventaire du {format_gmt(moment)} (heure GMT).",
+            detected_at=utcnow(),
+        )
+    )
+    if suivi is not None and suivi.status != "fait":
+        suivi.status = "fait"
+        suivi.updated_at = utcnow()
+
+
+def _fermer_cves_partielles(db: Session, ancien: ComputedAction, nouveau: ComputedAction, poste) -> None:
+    import json
+
+    from app.auditlog import record_alert_change
+    from app.models.actions import AlertDisposition
+
+    avant = {item.get("id") for item in json.loads(ancien.cves_json or "[]") if isinstance(item, dict) and item.get("id")}
+    apres = {item.get("id") for item in json.loads(nouveau.cves_json or "[]") if isinstance(item, dict) and item.get("id")}
+    fermees = sorted(avant - apres)
+    if not fermees:
+        return
+    slug = ancien.product_slug or ""
+    lignes = list(
+        db.scalars(
+            select(AlertDisposition).where(
+                AlertDisposition.product_slug == slug,
+                AlertDisposition.cve_id.in_(fermees),
+                AlertDisposition.status != "corrige",
+            )
+        )
+    )
+    for ligne in lignes:
+        record_alert_change(
+            db,
+            fingerprint=ligne.fingerprint,
+            product_slug=ligne.product_slug,
+            installed_version=ligne.installed_version,
+            cve_id=ligne.cve_id,
+            old_status=ligne.status,
+            new_status="corrige",
+            comment="Correction partielle constatée à l'inventaire.",
+            account="système",
+        )
+        ligne.status = "corrige"
+        ligne.updated_at = utcnow()
+    if not lignes:
+        return
+    nom = PRODUCTS[slug].label if slug in PRODUCTS else (ancien.title or slug)
+    db.add(
+        SoftwareChange(
+            glpi_computer_id=ancien.glpi_computer_id,
+            computer_name=getattr(poste, "name", "") or "",
+            software_key=slug,
+            software_name=nom,
+            previous_version=ancien.installed_version or "",
+            new_version=nouveau.installed_version or "",
+            origin="automatique",
+            actor="système",
+            note="Correction partielle : " + ", ".join(fermees),
+            detected_at=utcnow(),
+        )
+    )
+
+
+def _rouvrir_si_retour(db: Session, action: ComputedAction) -> None:
+    from app.models.actions import ActionFollowUp
+
+    slug = action.product_slug or action.action_key.split(":")[-1]
+    deja = db.scalar(
+        select(SoftwareChange.id).where(
+            SoftwareChange.glpi_computer_id == action.glpi_computer_id,
+            SoftwareChange.software_key == slug,
+            SoftwareChange.note.like("Corrigé %"),
+        )
+    )
+    if deja is None:
+        return
+    prefix = "Réapparue après correction."
+    if prefix not in (action.explanation or ""):
+        action.explanation = f"{prefix} {action.explanation or ''}".strip()
+    suivi = db.scalar(select(ActionFollowUp).where(ActionFollowUp.action_key == action.action_key))
+    if suivi is not None and suivi.status == "fait":
+        suivi.status = "a_faire"
+        suivi.marque_run_id = None
+        suivi.updated_at = utcnow()
+        if "réapparue après correction" not in (suivi.comment or ""):
+            suivi.comment = ("réapparue après correction. " + (suivi.comment or "")).strip()

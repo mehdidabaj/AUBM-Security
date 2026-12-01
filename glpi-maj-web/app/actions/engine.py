@@ -71,6 +71,9 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     _mark_corrected(db, computers)
     _update_summary(db, run, previous, created)
     confirmer_suivis(db, run, created)
+    from app.history import constater_corrections
+
+    constater_corrections(db, run, previous, created, computers)
     db.commit()
     return created
 

@@ -45,3 +45,17 @@ class SecurityWatch(Base):
     current_revised: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     current_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     current_closed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class DocumentGenere(Base):
+    """Script ou fiche déjà téléchargé, pour signaler qu'il ne suit plus le plan."""
+
+    __tablename__ = "documents_generes"
+    __table_args__ = (UniqueConstraint("cible", "genre", name="uq_documents_cible_genre"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cible: Mapped[str] = mapped_column(String(200), nullable=False)
+    genre: Mapped[str] = mapped_column(String(20), nullable=False)
+    run_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    empreinte: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
