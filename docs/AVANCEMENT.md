@@ -26,7 +26,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | 1 — accès réseau (prompt maître) | fait | [#27](https://github.com/mehdidabaj/AUBM-Security/pull/27) | `0d8c5a6` |
 | 2 — GitHub sans jeton | fait | [#28](https://github.com/mehdidabaj/AUBM-Security/pull/28) | `776c070` |
 | 3 — contrôle GLPI, courriel, pip-audit | fait | [#29](https://github.com/mehdidabaj/AUBM-Security/pull/29) | `ef13c6e` |
-| 4 — détection et classement | fait | pull request de cette branche | squash « Étape 4 » |
+| 4 — détection et classement | fait | [#30](https://github.com/mehdidabaj/AUBM-Security/pull/30) | `e2980fd` |
+| 5 — design | fait | pull request de cette branche | squash « Étape 5 » |
 
 ## Décisions
 
@@ -53,6 +54,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Les sources suivent `REFRESH_CERTFR_HOURS` 4, `REFRESH_KEV_HOURS` 6, `REFRESH_DEBIAN_HOURS` 12, `REFRESH_MSRC_HOURS` 24, `REFRESH_EPSS_HOURS` 24, `REFRESH_GITHUB_HOURS` 24. `WINGET_MAX_AGE_HOURS` reste 24. Les notes MITRE ne sont pas reprogrammées : seulement une CVE nouvelle ou sans note. Un échec est retenté aux trois passages suivants, puis au délai normal. « Lancer une vérification » continue de remplacer les bulletins comme avant ; le passage automatique, lui, respecte ces délais.
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache. Sans jeton, 60 appels par heure au plus, lus dans `X-RateLimit-Remaining` et `X-RateLimit-Reset`. Les postes les plus nombreux passent d'abord. Winget, MSRC, CERT-FR ou Debian déjà frais pour un logiciel évitent l'appel. L'écran Sources affiche les appels restants.
 - Étape 4 : la correspondance, les versions, l'âge des CVE, la bascule des bulletins, l'historique MSRC, Microsoft 365 et Debian étaient déjà conformes. Le référentiel local gagne Windows 10 (fin 2025-10-14), Windows 11 (date future, donc sans effet) et Office 2021 (fin 2026-10-13). Une date se change dans le fichier, sans code. La migration Windows 10 vers Windows 11 reste l'action principale déjà testée.
+- Étape 5 : variables CSS, thèmes clair et sombre, barre latérale par sections, recherche globale, fiches en onglets, badges identiques dans l'interface, le PDF et l'Excel. Le score 0-100 et les retards ne sont pas encore calculés : le tableau de bord le dit, et les postes sont classés par priorité. La cloche ouvre une liste vide en attendant les événements.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
 - Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
 - Revue : les requêtes passent par SQLAlchemy, les pages Jinja échappent le texte, les jetons GLPI ne sont envoyés que dans les en-têtes HTTP. Aucun correctif de comportement n'a été nécessaire.

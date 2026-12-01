@@ -32,6 +32,20 @@
       }
     });
   }
+  var anneau = document.getElementById("chart-repartition");
+  if (anneau && data.repartition) {
+    new window.Chart(anneau, {
+      type: "doughnut",
+      data: {
+        labels: ["Critique", "Important", "Faible", "À vérifier", "Non évalué", "À jour"],
+        datasets: [{
+          data: data.repartition,
+          backgroundColor: ["#9f1239", "#c2410c", "#1d4ed8", "#92400e", "#475569", "#047857"]
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } }
+    });
+  }
   var evolution = document.getElementById("chart-evolution");
   if (evolution) {
     new window.Chart(evolution, {

@@ -15,7 +15,7 @@
     <label>Priorité
       <select name="priorite">
         <option value="">Toutes</option>
-        {% for value, label in [("critique", "Critique"), ("important", "Important"), ("faible", "Faible"), ("lecture", "Lecture"), ("a_jour", "À jour")] %}
+        {% for value, label in [("critique", "Critique"), ("important", "Important"), ("faible", "Faible"), ("a_verifier", "À vérifier"), ("non_evalue", "Non évalué"), ("lecture", "Lecture"), ("a_jour", "À jour")] %}
         <option value="{{ value }}" {% if params.priorite == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>

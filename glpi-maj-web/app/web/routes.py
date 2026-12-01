@@ -36,6 +36,7 @@ def _no_store(response: HTMLResponse) -> HTMLResponse:
 
 def render(request: Request, name: str, status_code: int = 200, **context) -> HTMLResponse:
     db = request.app.state.SessionLocal()
+    verif_en_cours = False
     try:
         user = current_user(request, db)
         from app.settings_store import get_setting
@@ -48,8 +49,16 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
             row = get_valid_session(db, request.cookies.get(SESSION_COOKIE))
             if row is not None:
                 csrf = row.csrf_token
+        if user is not None:
+            from app.glpi.service import visible_run
+
+            courant = visible_run(db)
+            verif_en_cours = courant is not None and courant.status == "running"
     finally:
         db.close()
+    from app.presentation import ICONES
+    from app.timeutils import format_gmt, utcnow
+    from app.version import VERSION
     from app.web.queries import SEVERITY_LABELS
 
     payload = {
@@ -58,6 +67,10 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "csrf_token": csrf,
         "role_rank": ROLE_RANK,
         "gravites": SEVERITY_LABELS,
+        "icones": ICONES,
+        "version": VERSION,
+        "heure_gmt": format_gmt(utcnow()),
+        "verif_en_cours": verif_en_cours,
         "donnees_exemple": _donnees_exemple(request),
         "verification_automatique": verification_automatique,
         "https_actif": bool(request.app.state.settings.https_enabled),

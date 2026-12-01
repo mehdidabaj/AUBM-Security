@@ -5,7 +5,7 @@
   <p><a href="/postes">Retour aux postes</a></p>
   <div class="title-row">
     <h1>{{ detail.computer.name }}</h1>
-    <span class="badge {{ detail.priorite }}">{{ gravites.get(detail.priorite, detail.priorite) }}</span>
+    {% with cle=detail.priorite %}{% include "badge.html" %}{% endwith %}
   </div>
   <p class="muted">{% if detail.en_cours and not detail.actions %}Lecture en cours{% elif detail.priorite == "non_evalue" %}Non évalué{% elif detail.a_jour %}À jour{% else %}À mettre à jour{% endif %}</p>
   {% if detail.priorite == "non_evalue" %}
@@ -33,9 +33,16 @@
   <p class="notice">Inventaire ancien : le contact agent ou la mise à jour d'inventaire dépasse le délai configuré. {% if detail.a_jour %}Le poste est à jour seulement avec cette réserve.{% endif %}</p>
   {% endif %}
   <p><a href="{{ detail.lien }}" target="_blank" rel="noopener">Fiche GLPI</a></p>
+  <nav class="tabs" aria-label="Fiche du poste">
+    <a href="#plan">Plan d'action</a>
+    <a href="#resume">Résumé</a>
+    <a href="#failles">Failles</a>
+    <a href="#logiciels">Logiciels</a>
+    <a href="#historique">Historique</a>
+  </nav>
 </section>
 
-<section class="card">
+<section class="card onglet" id="logiciels">
   <h2>Logiciels relevés</h2>
   <ul class="chips">
     {% for logiciel in detail.computer.software %}
@@ -46,7 +53,26 @@
   </ul>
 </section>
 
-<section class="card">
+<section class="card onglet" id="resume">
+  <h2>Résumé</h2>
+  <p>{% if detail.a_jour %}Le poste est à jour.{% elif detail.priorite == "non_evalue" %}Le poste n'est pas évalué.{% else %}Le poste demande une action.{% endif %} Service {{ detail.computer.group_name or "—" }}.</p>
+</section>
+
+<section class="card onglet" id="failles">
+  <h2>Failles</h2>
+  {% set ns = namespace(n=0) %}
+  <ul class="liste">
+    {% for item in detail.actions %}
+      {% for cve in item.cves %}
+      {% set ns.n = ns.n + 1 %}
+      <li>{% if cve.url %}<a href="{{ cve.url }}">{{ cve.id }}</a>{% else %}{{ cve.id }}{% endif %} {% if cve.kev %}KEV{% endif %}</li>
+      {% endfor %}
+    {% endfor %}
+  </ul>
+  {% if ns.n == 0 %}<p class="empty">Aucune faille listée.</p>{% endif %}
+</section>
+
+<section class="card onglet" id="historique">
   <h2>Décisions sur les failles</h2>
   <table>
     <thead><tr><th>Date GMT</th><th>Compte</th><th>CVE</th><th>Ancien</th><th>Nouveau</th><th>Commentaire</th></tr></thead>
@@ -65,9 +91,6 @@
       {% endfor %}
     </tbody>
   </table>
-</section>
-
-<section class="card">
   <h2>Historique des mises à jour</h2>
   <table>
     <thead><tr><th>Date</th><th>Origine</th><th>Logiciel</th><th>Avant</th><th>Après</th><th>Note</th></tr></thead>
@@ -88,8 +111,8 @@
   </table>
 </section>
 
-<section class="card">
-  <h2>Actions</h2>
+<section class="card onglet" id="plan">
+  <h2>Plan d'action</h2>
   {% for item in detail.actions %}
   <article class="action action-{{ item.action.severity }}">
     <h3><span class="badge {{ item.action.severity }}">{{ gravites.get(item.action.severity, item.action.severity) }}</span> {{ item.action.title }}</h3>

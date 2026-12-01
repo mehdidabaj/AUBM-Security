@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.exports.model import build_model
+from app.presentation import texte_badge
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 PAGE = landscape(A4)
@@ -125,7 +126,7 @@ def story_for(model: dict) -> list:
         ["Poste", "Priorité", "À jour", "Inventaire ancien", "Actions", "Raison"],
         lambda poste: [
             poste["nom"],
-            poste["priorite_libelle"],
+            texte_badge(poste["priorite"]),
             poste["a_jour"],
             poste.get("inventaire_ancien") or "Non",
             str(poste["nombre"]),
@@ -168,7 +169,7 @@ def story_for(model: dict) -> list:
         model.get("a_verifier") or [],
         styles,
         ["Poste", "Priorité", "Actions", "Raison"],
-        lambda poste: [poste["nom"], poste["priorite_libelle"], str(poste["nombre"]), (poste.get("raison") or "")[:180]],
+        lambda poste: [poste["nom"], texte_badge(poste["priorite"]), str(poste["nombre"]), (poste.get("raison") or "")[:180]],
         "Aucun poste à vérifier.",
     )
     story.append(Paragraph(SECTIONS[6], styles["h"]))
@@ -177,7 +178,7 @@ def story_for(model: dict) -> list:
         model.get("non_evalue") or [],
         styles,
         ["Poste", "Priorité", "Actions", "Raison"],
-        lambda poste: [poste["nom"], poste["priorite_libelle"], str(poste["nombre"]), (poste.get("raison") or "")[:180]],
+        lambda poste: [poste["nom"], texte_badge(poste["priorite"]), str(poste["nombre"]), (poste.get("raison") or "")[:180]],
         "Aucun poste non évalué.",
     )
     return story

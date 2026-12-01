@@ -20,7 +20,7 @@
         <td>{{ row.modification|gmt }}</td>
         <td>{{ row.inventaire|gmt }}</td>
         <td>{{ row.agent|gmt }}</td>
-        <td><span class="badge {{ row.priorite }}">{{ row.priorite_libelle }}</span></td>
+        <td>{% with cle=row.priorite %}{% include "badge.html" %}{% endwith %}</td>
         <td>{{ row.actions }}</td>
         <td>{% if row.priorite == "lecture" %}—{% elif row.a_jour %}Oui{% else %}Non{% endif %}{% if row.inventaire_ancien %} — inventaire ancien{% endif %}</td>
         <td><a href="{{ row.lien }}" target="_blank" rel="noopener">Ouvrir</a></td>
@@ -30,4 +30,15 @@
       {% endfor %}
     </tbody>
   </table>
+  {% if view.pages > 1 %}
+  <nav class="pages" aria-label="Pages">
+    <p>{{ view.total }} poste(s), page {{ view.page }} sur {{ view.pages }}.</p>
+    {% if view.page > 1 %}
+    <a href="/postes?page={{ view.page - 1 }}&amp;tri={{ params.tri }}&amp;sens={{ params.sens }}&amp;service={{ params.service }}&amp;priorite={{ params.priorite }}&amp;a_jour={{ params.a_jour }}&amp;logiciel={{ params.logiciel }}&amp;q={{ params.q }}">Page précédente</a>
+    {% endif %}
+    {% if view.page < view.pages %}
+    <a href="/postes?page={{ view.page + 1 }}&amp;tri={{ params.tri }}&amp;sens={{ params.sens }}&amp;service={{ params.service }}&amp;priorite={{ params.priorite }}&amp;a_jour={{ params.a_jour }}&amp;logiciel={{ params.logiciel }}&amp;q={{ params.q }}">Page suivante</a>
+    {% endif %}
+  </nav>
+  {% endif %}
 </section>
