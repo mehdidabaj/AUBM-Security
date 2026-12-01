@@ -111,7 +111,7 @@ def enabled_sources(db: Session) -> set[str]:
     stored = get_setting(db, "sources_enabled", None)
     if not isinstance(stored, dict):
         return {key for key, _label in SOURCE_LABELS}
-    return {key for key, enabled in stored.items() if enabled}
+    return {key for key, value in stored.items() if value}
 
 
 def names_from_inventory(db: Session) -> list[str]:
@@ -667,7 +667,15 @@ def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: 
         )
         count += 1
     if parsed.get("m365"):
-        remember_version(db, "msrc", "m365", parsed["m365"], url=parsed["url"], now=now)
+        remember_version(
+            db,
+            "msrc",
+            "m365",
+            parsed["m365"],
+            url=parsed["url"],
+            now=now,
+            extra={"channels": parsed.get("m365_channels") or {}},
+        )
         count += 1
     return count
 
@@ -820,6 +828,10 @@ def replace_security_bulletins(
             except Exception:
                 logger.exception("Le remplacement du bulletin Microsoft a échoué")
                 _signal_kept(db, "msrc", "Microsoft", note)
+        if "debian" in enabled:
+            from app.sources.debian import refresh_debian_tracker
+
+            refresh_debian_tracker(db, settings, client, moment)
     finally:
         if own:
             client.close()

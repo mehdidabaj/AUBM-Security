@@ -63,6 +63,8 @@ class Settings:
     cve_max_age_days: int
     windows_patch_grace_days: int
     msrc_history_months: int
+    debian_tracker_url: str
+    debian_tracker_hours: int
 
     @property
     def demo_active(self) -> bool:
@@ -113,6 +115,11 @@ def load_settings(env_file: str | None = None) -> Settings:
         cve_max_age_days=_non_negative(get("CVE_MAX_AGE_DAYS", "365"), 365),
         windows_patch_grace_days=_non_negative(get("WINDOWS_PATCH_GRACE_DAYS", "14"), 14),
         msrc_history_months=_positive(get("MSRC_HISTORY_MONTHS", "12"), 12),
+        debian_tracker_url=get(
+            "DEBIAN_TRACKER_URL",
+            "https://security-tracker.debian.org/tracker/data/json",
+        ),
+        debian_tracker_hours=_positive(get("DEBIAN_TRACKER_HOURS", "24"), 24),
     )
 
 

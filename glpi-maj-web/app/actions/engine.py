@@ -212,7 +212,8 @@ def _computer_actions(db, run, computer, rules, critical, important) -> list[Com
         version_action = _version_action(db, run, computer, slug, installs, critical, important, matches.get(slug))
         if version_action is not None:
             actions.append(version_action)
-    actions.extend(_other_actions(run, computer))
+    actions.extend(_eol_actions(run, computer, actions))
+    actions.extend(_other_actions(db, run, computer, critical, important))
     return actions
 
 
@@ -223,6 +224,44 @@ def _windows_actions(db, run, computer, rules) -> list[ComputedAction]:
     actions = []
     required = rules["required_feature"]
     installed = " ".join(part for part in (computer.os_name, computer.os_version, computer.os_build) if part)
+    if feature == "server-inconnu":
+        return [
+            _make(
+                run,
+                computer,
+                "windows-server",
+                "windows_server",
+                "a_verifier",
+                "Version de Windows Server non reconnue",
+                installed,
+                "",
+                [],
+                WINDOWS_GUIDE,
+                "Le nom, la version ou le build ne permettent pas d'identifier l'édition. Le serveur n'est pas à jour.",
+            )
+        ]
+    if feature.startswith("server-"):
+        from app.referentiel.support import entry_for_key
+
+        ended = entry_for_key(feature)
+        if ended is not None:
+            return [
+                _make(
+                    run,
+                    computer,
+                    ended["cle"],
+                    "windows_server",
+                    "critique",
+                    f"Fin de support : {ended['nom']}",
+                    installed,
+                    "",
+                    [],
+                    WINDOWS_GUIDE,
+                    f"Fin de support le {ended['fin']} (GMT).",
+                )
+            ]
+        patch = _windows_patch(db, run, computer, feature)
+        return [patch] if patch is not None else []
     if feature == "10" or _is_windows_10(computer.os_name, feature):
         actions.append(
             _make(
@@ -342,6 +381,10 @@ def _version_action(db, run, computer, slug, installs, critical, important, matc
         )
     installed = highest_version(versions)
     target = version_target(db, slug, installed)
+    if slug == "m365" and target is not None:
+        chosen = _m365_channel_version(target, installs)
+        if chosen:
+            target = {**target, "version": chosen}
     if installed is None or target is None:
         return None
     if slug in {"reader", "acrobat"} and adobe_file_version_hides_track(installed, target["version"]):
@@ -366,6 +409,12 @@ def _version_action(db, run, computer, slug, installs, critical, important, matc
     title = _action_title(label, shown, cves)
     if not applicable and uncertain and severity == "a_verifier":
         title = f"Vérifier {label} : bulletin ancien sans plage ni version corrigée"[:255]
+    from app.referentiel.support import entry_for_key, entry_for_name
+
+    ended = entry_for_key(slug) or entry_for_name(installs[0].name if installs else "")
+    if ended is not None:
+        severity = "critique"
+        title = f"Fin de support : {ended['nom']}"[:255]
     url = _best_url(cves, target.get("url") or "")
     return _make(
         run,
@@ -382,10 +431,113 @@ def _version_action(db, run, computer, slug, installs, critical, important, matc
     )
 
 
-def _other_actions(run, computer) -> list[ComputedAction]:
+def _eol_actions(run, computer, existing: list[ComputedAction]) -> list[ComputedAction]:
+    from app.referentiel.support import entry_for_name
+
+    covered = {action.product_slug for action in existing}
+    actions = []
+    for software in computer.software:
+        entry = entry_for_name(software.name)
+        if entry is None or entry["cle"] in covered:
+            continue
+        covered.add(entry["cle"])
+        actions.append(
+            _make(
+                run,
+                computer,
+                entry["cle"],
+                "eol",
+                "critique",
+                f"Fin de support : {entry['nom']}",
+                software.version or "",
+                "",
+                [],
+                "",
+                f"Fin de support le {entry['fin']} (GMT).",
+            )
+        )
+    return actions
+
+
+def _m365_channel_version(target: dict, installs) -> str | None:
+    channels = target.get("channels") or {}
+    blob = " ".join(f"{item.name} {item.version}" for item in installs).lower()
+    chosen = None
+    if "monthly" in blob or "mensuel" in blob:
+        chosen = channels.get("monthly")
+    elif "semi-annual" in blob or "semi annual" in blob or "semi-annuel" in blob:
+        chosen = channels.get("sac")
+    elif "current" in blob or "actuel" in blob:
+        chosen = channels.get("current")
+    if chosen:
+        return chosen
+    known = [value for key, value in channels.items() if key in {"current", "monthly", "sac"} and value]
+    if not known:
+        return None
+    return min(known, key=lambda item: parse_version(item) or ())
+
+
+def _debian_actions(db, run, computer, critical: float, important: float) -> list[ComputedAction]:
+    from app.sources.debian import vulnerable_packages
+
+    findings = vulnerable_packages(db, computer.os_name, computer.os_version, computer.software)
+    if findings is None:
+        return [
+            _make(
+                run,
+                computer,
+                "",
+                "linux",
+                "non_evalue",
+                "Non évalué : paquets Debian non contrôlés",
+                computer.os_name,
+                "",
+                [],
+                "",
+                "Aucun paquet exploitable, version de Debian inconnue, ou Debian Security Tracker indisponible sans cache.",
+            )
+        ]
+    kev = _kev_ids(db)
+    actions = []
+    for finding in findings:
+        cves = [
+            {
+                "id": item.get("id"),
+                "cvss": item.get("cvss") if isinstance(item.get("cvss"), (int, float)) else None,
+                "kev": item.get("id") in kev,
+                "epss": item.get("epss") if isinstance(item.get("epss"), (int, float)) else None,
+            }
+            for item in finding["cves"]
+        ]
+        severity = _severity(cves, False, critical, important)
+        title = f"Mettre à jour le paquet {finding['paquet']}"
+        if not finding["correctif"]:
+            severity = "a_verifier"
+            title = f"Vérifier le paquet {finding['paquet']} : pas de correctif annoncé"
+        actions.append(
+            _make(
+                run,
+                computer,
+                finding["paquet"],
+                "debian_paquet",
+                severity,
+                title,
+                finding["version"],
+                finding["correctif"],
+                cves,
+                "https://security-tracker.debian.org/",
+                f"Le correctif Debian est {finding['correctif']}.",
+            )
+        )
+    return actions
+
+
+def _other_actions(db, run, computer, critical: float, important: float) -> list[ComputedAction]:
     actions = []
     linux = _linux_server(computer)
     if linux:
+        if computer.software:
+            return _debian_actions(db, run, computer, critical, important)
         actions.append(
             _make(
                 run,
@@ -652,6 +804,8 @@ def windows_feature(os_name: str, os_version: str, os_build: str) -> str | None:
         return None
     if "windows" not in blob:
         return None
+    if "server" in blob:
+        return _server_feature(blob, os_build)
     if "windows 10" in blob:
         return "10"
     for feature in ("26H2", "25H2", "24H2", "23H2", "22H2", "21H2"):
@@ -666,6 +820,26 @@ def windows_feature(os_name: str, os_version: str, os_build: str) -> str | None:
     if major < 20000:
         return "10"
     return BUILD_FEATURES.get(major)
+
+
+def _server_feature(blob: str, os_build: str) -> str:
+    if "2012 r2" in blob or "2012r2" in blob:
+        return "server-2012r2"
+    if "2008" in blob:
+        return "server-2008"
+    if "2012" in blob:
+        return "server-2012"
+    parsed = parse_version(os_build)
+    major = parsed[0] if parsed else 0
+    if "2016" in blob or "1607" in blob or major == 14393:
+        return "server-2016"
+    if "2019" in blob or "1809" in blob or major == 17763:
+        return "server-2019"
+    if "2022" in blob or major == 20348:
+        return "server-2022"
+    if "2025" in blob or major == 26100:
+        return "server-2025"
+    return "server-inconnu"
 
 
 def _is_windows_10(os_name: str, feature: str) -> bool:

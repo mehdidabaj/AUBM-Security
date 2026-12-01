@@ -8,8 +8,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | --- | --- | --- | --- |
 | 0 — tag et ce fichier | fait | — | — |
 | A — fin de la phase 1 | fait | [#10](https://github.com/mehdidabaj/AUBM-Security/pull/10) | `7c4ef7e` |
-| B — classement et traçabilité | fait | pull request de cette branche | squash « Étape B » |
-| C — couverture | à faire | — | — |
+| B — classement et traçabilité | fait | [#11](https://github.com/mehdidabaj/AUBM-Security/pull/11) | `fdb99b6` |
+| C — couverture | fait | pull request de cette branche | squash « Étape C » |
 | D — exploitation et sécurité | à faire | — | — |
 | E — parc d'exemple et documentation | à faire | — | — |
 | F — nettoyage du code | à faire | — | — |
@@ -25,3 +25,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Aucun workflow d'intégration continue n'existe dans le dépôt. La porte de fusion est `python3 -m pytest -q`. Un statut CI « indisponible » n'est pas un échec.
 - « À jour » exige l'absence de critique, d'important, de faible, d'à vérifier et de non évalué. Un serveur Debian sans contrôle des paquets et un poste sans logiciel sont non évalués. L'historique des décisions est une table ajoutée ; la table courante garde le dernier état. Le passage automatique en corrigé est signé « système ».
 - Le compteur d'actions compte aussi les actions « non évalué », puisqu'elles ne sont plus de sévérité « autre ».
+- Windows Server 2022 « version 23H2 » n'est pas mélangé au build LTSC 20348. Une édition serveur non reconnue est « à vérifier ».
+- Le Security Tracker ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est classé comme une CVE sans note. Un paquet vulnérable sans version corrigée est « à vérifier ».
+- Microsoft 365 sans canal lisible est comparé au build le plus ancien des canaux connus.
+- `DEBIAN_TRACKER_URL` et `DEBIAN_TRACKER_HOURS` (24). Au démarrage, une source nouvelle est cochée.
