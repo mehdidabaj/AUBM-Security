@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+DEFAULT_ALLOWED_NETWORKS = "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1"
+_NETWORK_RE = re.compile(r"^[0-9A-Fa-f.:/ ]+$")
 
 
 def _load_env_file(path: Path) -> dict[str, str]:
@@ -66,6 +70,10 @@ class Settings:
     debian_tracker_url: str
     debian_tracker_hours: int
     auto_check_hours: int
+    allowed_networks: str
+    https_enabled: bool
+    https_cert: str
+    https_key: str
 
     @property
     def demo_active(self) -> bool:
@@ -122,7 +130,20 @@ def load_settings(env_file: str | None = None) -> Settings:
         ),
         debian_tracker_hours=_positive(get("DEBIAN_TRACKER_HOURS", "24"), 24),
         auto_check_hours=_auto_check_hours(get, file_values),
+        allowed_networks=_allowed_networks(get, file_values),
+        https_enabled=_bool(get("HTTPS_ENABLED", "non")),
+        https_cert=get("HTTPS_CERT", "").strip(),
+        https_key=get("HTTPS_KEY", "").strip(),
     )
+
+
+def _allowed_networks(get, file_values: dict[str, str]) -> str:
+    """Réseaux autorisés sur le port 8090. Absent, vide ou invalide : réseaux privés."""
+    present = "ALLOWED_NETWORKS" in os.environ or "ALLOWED_NETWORKS" in file_values
+    raw = " ".join(get("ALLOWED_NETWORKS", "").split())
+    if not present or not raw or _NETWORK_RE.fullmatch(raw) is None:
+        return DEFAULT_ALLOWED_NETWORKS
+    return raw
 
 
 def _auto_check_hours(get, file_values: dict[str, str]) -> int:

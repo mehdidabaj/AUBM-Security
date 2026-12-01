@@ -80,7 +80,11 @@ def test_service_apache_et_desinstallation():
     assert "/var/lib/glpi-maj-web" in uninstall
     assert "ports.conf" not in uninstall
     install = (DEPLOY / "install.sh").read_text(encoding="utf-8")
-    assert "apache2ctl configtest" in install
+    update = (DEPLOY / "update.sh").read_text(encoding="utf-8")
+    acces = (DEPLOY / "acces.sh").read_text(encoding="utf-8")
+    assert "appliquer_apache" in install
+    assert "appliquer_apache" in update
+    assert "apache2ctl configtest" in acces
     assert "systemctl stop glpi-maj-web" in install
 
 

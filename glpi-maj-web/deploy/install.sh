@@ -102,17 +102,9 @@ systemctl enable --now glpi-maj-web-backup.timer
 . "$HERE/verif-timer.sh"
 install_verif_timer "$CONFIG"
 
-if command -v apache2ctl >/dev/null 2>&1; then
-    install -m 0644 "$HERE/apache-listen-8090.conf" /etc/apache2/conf-available/glpi-maj-listen-8090.conf
-    install -m 0644 "$HERE/apache-glpi-maj.conf" /etc/apache2/sites-available/glpi-maj.conf
-    a2enmod proxy proxy_http headers
-    a2enconf glpi-maj-listen-8090
-    a2ensite glpi-maj
-    apache2ctl configtest
-    systemctl reload apache2
-else
-    echo "Apache n'est pas installé : le service écoute seulement sur 127.0.0.1:${APP_PORT}."
-fi
+# shellcheck source=acces.sh
+. "$HERE/acces.sh"
+appliquer_apache "$CONFIG"
 
 echo "Vérification de l'accès sortant aux sources :"
 "$HERE/probe-sources.sh" || true

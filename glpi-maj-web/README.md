@@ -94,9 +94,27 @@ sudo -u glpimaj env GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env \
 
 `sudo bash /opt/glpi-maj-web/deploy/restore.sh /var/backups/glpi-maj-web/glpi-maj-AAAAMMJJ-HHMMSS.db` arrête le service, remplace la base par la sauvegarde choisie, puis redémarre le service. L'ancienne base est copiée à côté, avec le suffixe `.avant-restauration`.
 
-## HTTPS
+## Accès et HTTPS
 
-Apache publie déjà le service sur le port 8090 et le relaie vers `127.0.0.1:8001`. Pour un certificat interne, créez-le avec l'autorité de l'organisation, puis ajoutez dans le site Apache un hôte `*:8090` avec `SSLEngine on`, `SSLCertificateFile` et `SSLCertificateKeyFile`. Activez `ssl` (`a2enmod ssl`) et gardez le mandataire vers `http://127.0.0.1:8001/`. Les cookies de session peuvent alors passer en `SESSION_COOKIE_SECURE=1`.
+Apache n'accepte sur le port 8090 que les adresses de `ALLOWED_NETWORKS`. Le défaut est `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`. Si la ligne est absente ou vide, `install.sh` et `update.sh` utilisent ce défaut et affichent un avertissement. `127.0.0.1` reste nécessaire pour les contrôles lancés sur le serveur. L'adresse `::1` n'est pas incluse.
+
+L'adresse du serveur, `195.200.200.16`, n'est pas dans ces réseaux privés. Pour ouvrir l'application aux postes du parc qui s'y trouvent, ajoutez leur réseau dans `/etc/glpi-maj-web/config.env`, par exemple :
+
+```
+ALLOWED_NETWORKS=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 195.200.200.0/24 127.0.0.1
+```
+
+Puis relancez `sudo bash /opt/glpi-maj-web/deploy/update.sh`. Une adresse hors liste reçoit un refus 403 d'Apache, avant d'atteindre l'application.
+
+`HTTPS_ENABLED` vaut `non` par défaut : le port 8090 reste en HTTP et l'administrateur voit le bandeau « Connexion non chiffrée ». Pour passer en HTTPS, générez un certificat auto-signé ou déposez celui de l'organisation :
+
+```bash
+sudo bash /opt/glpi-maj-web/deploy/https.sh
+```
+
+Le script écrit `/etc/glpi-maj-web/tls/certificat.pem` et `cle.pem`. Il ne modifie pas `config.env`. Ajoutez ensuite `HTTPS_ENABLED=oui`, `HTTPS_CERT` et `HTTPS_KEY`, puis relancez `update.sh`. Le cookie de session devient `Secure` et l'en-tête HSTS est envoyé. Si `HTTPS_ENABLED=oui` mais que le certificat ou la clé manque, le port reste en HTTP et un avertissement est affiché.
+
+Les réponses portent `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` et une politique de contenu qui n'autorise que les scripts servis par l'application (htmx et Chart.js). `/docs`, `/redoc` et `/openapi.json` répondent 404.
 
 ## Mise à jour
 
@@ -191,7 +209,7 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 
 ## Choix techniques
 
-- **HTTP interne.** Les cookies sont `HttpOnly` et `SameSite=Strict`. L'attribut `Secure` est commandé par `SESSION_COOKIE_SECURE` et reste à `0`, parce qu'Apache sert l'application en HTTP sur le port 8090.
+- **HTTP interne.** Les cookies sont `HttpOnly` et `SameSite=Strict`. L'attribut `Secure` est posé lorsque `HTTPS_ENABLED=oui`, ou lorsque `SESSION_COOKIE_SECURE=1`. Sans HTTPS, l'administrateur voit « Connexion non chiffrée ».
 - **Verrouillage.** Cinq échecs de connexion bloquent le compte 15 minutes. Les sessions sont stockées en base, ce qui permet la déconnexion et l'invalidation.
 - **Premier admin.** `install.sh` lit `ADMIN_USER` et `ADMIN_PASSWORD`. Sans mot de passe, il en génère un et l'affiche une seule fois. `python -m app.cli create-admin` reprend le même rôle.
 - **Configuration.** Un chargeur de la bibliothèque standard lit `config.env`, puis les variables d'environnement l'emportent. `HTTPS_PROXY` est honoré par httpx. Le fichier d'exemple est versionné ; le fichier réel est en `chmod 600` et ignoré par Git.

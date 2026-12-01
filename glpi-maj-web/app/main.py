@@ -19,6 +19,12 @@ from app.web.routes import router
 
 logger = logging.getLogger(__name__)
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+    "base-uri 'self'; object-src 'none'"
+)
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = PACKAGE_DIR / "web" / "templates"
 STATIC_DIR = PACKAGE_DIR / "web" / "static"
@@ -51,7 +57,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.close()
         yield
 
-    app = FastAPI(title="Suivi des mises à jour GLPI", lifespan=lifespan)
+    app = FastAPI(
+        title="Suivi des mises à jour GLPI",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.state.settings = settings
     engine = make_engine(settings.database_url)
     app.state.engine = engine
@@ -63,6 +75,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
     app.include_router(pages_router)
+
+    @app.middleware("http")
+    async def en_tetes_securite(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        if settings.https_enabled:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

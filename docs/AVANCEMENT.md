@@ -16,6 +16,13 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | G — règles permanentes | fait | [#16](https://github.com/mehdidabaj/AUBM-Security/pull/16) | `112cb1a` |
 | H — test virtuel | fait | [#17](https://github.com/mehdidabaj/AUBM-Security/pull/17) | `250a78d` |
 | I — branches et clôture | fait | pull request de cette branche | squash « Étape I » |
+| F1 — accès et HTTPS | fait | pull request de cette branche | squash « F1 » |
+| F2 — fréquences | à faire | — | — |
+| F3 — déploiement sûr | à faire | — | — |
+| F4 — retour en arrière | à faire | — | — |
+| F5 — contrôle après déploiement | à faire | — | — |
+| F6 — corrections diverses | à faire | — | — |
+| F7 — test virtuel et clôture | à faire | — | — |
 
 ## Décisions
 
@@ -29,6 +36,9 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Le Security Tracker ne fournit pas le CVSS. Sans score, sans KEV et sans EPSS, le paquet est classé comme une CVE sans note. Un paquet vulnérable sans version corrigée est « à vérifier ».
 - Microsoft 365 sans canal lisible est comparé au build le plus ancien des canaux connus.
 - `DEBIAN_TRACKER_URL` et `DEBIAN_TRACKER_HOURS` (24). Au démarrage, une source nouvelle est cochée.
+- `ALLOWED_NETWORKS` absent, vide ou invalide : `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1`, avec un avertissement. `::1` n'est pas ajouté : les contrôles locaux passent par `127.0.0.1`. Le réseau `195.200.200.0/24` n'est pas ajouté tout seul, parce qu'il n'est pas un réseau privé : il se renseigne dans `config.env` si le parc s'y trouve.
+- `HTTPS_ENABLED=oui` sans certificat ou clé lisible laisse le port en HTTP et avertit, pour ne pas couper le service. HSTS (`max-age=31536000`, sans `includeSubDomains`) n'est envoyé que lorsque le certificat est réellement servi. Le cookie `Secure` est posé si HTTPS est actif ou si `SESSION_COOKIE_SECURE=1`.
+- `/docs`, `/redoc` et `/openapi.json` sont toujours fermés : l'application créée est celle de production. `style-src 'unsafe-inline'` reste autorisé pour la barre de progression déjà écrite en attribut `style`.
 - `AUTO_CHECK_HOURS` vaut 1. La vérification part une minute après le démarrage du serveur, puis toutes les heures. Un bandeau et une ligne d'audit indiquent qu'elle est terminée. `0` ou vide désactive. Une vérification déjà en cours n'est pas relancée. `AUTO_CHECK_TIME` n'est plus une heure fixe.
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
