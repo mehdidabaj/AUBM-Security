@@ -26,6 +26,28 @@ def parse_ranges(text: object) -> list[dict]:
     return found
 
 
+def parse_fixed_version(text: object) -> str | None:
+    """Version corrigée citée par un bulletin, si la formulation est reconnaissable."""
+    blob = str(text or "").lower().replace("’", "'")
+    found: list[str] = []
+    patterns = (
+        rf"versions? corrigées?(?: dans| à partir de| en)?(?: la)? version {_TOKEN}",
+        rf"corrigées? dans(?: la)? version {_TOKEN}",
+        rf"à partir de(?: la)? version {_TOKEN}",
+        rf"fixed in(?: version)? {_TOKEN}",
+    )
+    for pattern in patterns:
+        found.extend(match.group(1) for match in re.finditer(pattern, blob))
+    if not found:
+        return None
+    best = found[0]
+    for candidate in found[1:]:
+        compared = compare_versions(candidate, best)
+        if compared is not None and compared > 0:
+            best = candidate
+    return best
+
+
 def version_in_ranges(installed: object, ranges: list[dict] | None) -> bool | None:
     """True si la version est dans au moins une plage. None si aucune plage n'est lisible."""
     if not ranges:

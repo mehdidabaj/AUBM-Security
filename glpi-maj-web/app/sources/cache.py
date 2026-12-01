@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.actions.versions import compare_versions, powershell_channel_target
-from app.models.sources import SourceCache
+from app.models.sources import BulletinForce, MsrcBuild, SourceCache
 from app.sources.catalog import PRODUCTS, SOURCE_LABELS
 from app.timeutils import format_gmt, utcnow
 
@@ -95,6 +95,55 @@ def remember_version(
         origin="live",
         now=now,
     )
+
+
+def remember_msrc_build(db: Session, branch: str, version: str, release_date: str = "", now: datetime | None = None) -> None:
+    """Ajoute un cumul s'il n'est pas déjà connu. Ne remplace pas les builds plus anciens."""
+    if not branch or not version:
+        return
+    row = db.scalar(select(MsrcBuild).where(MsrcBuild.branch == branch, MsrcBuild.version == version))
+    if row is None:
+        db.add(
+            MsrcBuild(
+                branch=branch,
+                version=version,
+                release_date=release_date or "",
+                recorded_at=now or utcnow(),
+            )
+        )
+        return
+    if release_date and not row.release_date:
+        row.release_date = release_date
+
+
+def msrc_build_history(db: Session, branch: str) -> list[dict]:
+    rows = db.scalars(select(MsrcBuild).where(MsrcBuild.branch == branch).order_by(MsrcBuild.id))
+    return [{"version": row.version, "date": row.release_date} for row in rows]
+
+
+def record_forced_replacement(
+    db: Session,
+    *,
+    source: str,
+    account: str,
+    count_before: int,
+    count_after: int,
+    now: datetime | None = None,
+) -> BulletinForce:
+    row = BulletinForce(
+        source=source,
+        account=account,
+        forced_at=now or utcnow(),
+        count_before=count_before,
+        count_after=count_after,
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+def forced_replacements(db: Session, limit: int = 20) -> list[BulletinForce]:
+    return list(db.scalars(select(BulletinForce).order_by(BulletinForce.id.desc()).limit(limit)))
 
 
 def _source_payloads(db: Session) -> dict[tuple[str, str], dict]:

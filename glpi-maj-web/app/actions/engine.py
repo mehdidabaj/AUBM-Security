@@ -19,6 +19,7 @@ from app.actions.rules import (
 )
 from app.actions.versions import (
     adobe_file_version_hides_track,
+    compare_versions,
     highest_version,
     is_outdated,
     parse_version,
@@ -27,7 +28,7 @@ from app.actions.versions import (
 from app.glpi.normalize import canonical_windows_build
 from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction
 from app.models.inventory import CheckRun, ComputerRecord
-from app.sources.cache import is_end_of_life, payload_of, version_target
+from app.sources.cache import is_end_of_life, msrc_build_history, payload_of, version_target
 from app.sources.cache import get_cache
 from app.sources.catalog import PRODUCTS
 from app.sources.parsers import severity_name
@@ -257,6 +258,7 @@ def _windows_patch(db, run, computer, feature: str):
     if not build:
         return None
     target = version_target(db, slug) or {}
+    target = _with_build_history(db, feature, target)
     if "." not in build:
         return _make(
             run,
@@ -323,17 +325,26 @@ def _version_action(db, run, computer, slug, installs, critical, important, matc
         return None
     if slug in {"reader", "acrobat"} and adobe_file_version_hides_track(installed, target["version"]):
         return None
-    cves = [item for item in _without_waived(db, slug, installed, _cves_for(db, slug)) if _range_allows(installed, item)]
-    ranged = _covered_by_range(installed, cves)
+    applicable, uncertain, contextual = _split_cves(installed, _without_waived(db, slug, installed, _cves_for(db, slug)))
     outdated = is_outdated(installed, target["version"], target.get("mode") or "ge")
-    if not outdated and not ranged:
+    if not outdated and not applicable and not uncertain:
         return None
     eol = is_end_of_life(db, slug)
-    severity = _severity(cves, eol, critical, important)
+    if applicable or (outdated and contextual):
+        cves = applicable + (contextual if outdated else [])
+        severity = _severity(cves, eol, critical, important)
+    elif uncertain and not outdated:
+        cves = uncertain
+        severity = "a_verifier"
+    else:
+        cves = uncertain
+        severity = "critique" if eol else "faible"
     if match is not None and match.status == "a_verifier":
         severity = "a_verifier"
     shown = _display_target(target)
     title = _action_title(label, shown, cves)
+    if not applicable and uncertain and severity == "a_verifier":
+        title = f"Vérifier {label} : bulletin ancien sans plage ni version corrigée"[:255]
     url = _best_url(cves, target.get("url") or "")
     return _make(
         run,
@@ -452,6 +463,7 @@ def _cves_for(db: Session, slug: str) -> list[dict]:
                 "reference": row.get("reference") or "",
                 "cvss_origin": row.get("cvss_origin") or "",
                 "revised": row.get("revised") or row.get("published") or "",
+                "fixed_version": row.get("fixed_version") or "",
             }
         )
     rank = {"critique": 0, "important": 1, "moyenne": 2, "faible": 3}
@@ -494,12 +506,58 @@ def _kev_ids(db: Session) -> set[str]:
     return {str(cve_id) for cve_id, row in catalog.items() if isinstance(row, dict) and row.get("kev")}
 
 
-def _range_allows(installed: str, item: dict) -> bool:
-    """Sans plage, la CVE reste citée. Avec plage, seule une version dedans crée l'action."""
+def _with_build_history(db: Session, feature: str, target: dict) -> dict:
+    """Complète le dernier build MSRC avec les cumuls déjà enregistrés pour la branche."""
+    merged = dict(target)
+    builds = [item for item in merged.get("builds") or [] if isinstance(item, dict)]
+    known = {str(item.get("version")) for item in builds if item.get("version")}
+    for item in msrc_build_history(db, feature):
+        if item["version"] not in known:
+            builds.append(item)
+            known.add(item["version"])
+    merged["builds"] = builds
+    return merged
+
+
+def _split_cves(installed: str, cves: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    applicable: list[dict] = []
+    uncertain: list[dict] = []
+    contextual: list[dict] = []
+    now = utcnow()
+    max_age = _runtime().cve_max_age_days
+    for item in cves:
+        effect = _cve_effect(installed, item, now, max_age)
+        if effect == "applique":
+            applicable.append(item)
+        elif effect == "incertain":
+            uncertain.append(item)
+        elif effect == "contexte":
+            contextual.append(item)
+    return applicable, uncertain, contextual
+
+
+def _cve_effect(installed: str, item: dict, now: datetime, max_age_days: int) -> str:
+    """Applique, ignore, ou laisse à vérifier quand ni la plage ni la version corrigée ne sont connues."""
     ranges = item.get("ranges") or []
-    if not ranges:
-        return True
-    return version_in_ranges(installed, ranges) is True
+    verdict = version_in_ranges(installed, ranges) if ranges else None
+    if verdict is True:
+        return "applique"
+    if verdict is False:
+        return "ignore"
+    fixed = str(item.get("fixed_version") or "").strip()
+    if fixed:
+        compared = compare_versions(installed, fixed)
+        if compared is not None:
+            return "ignore" if compared >= 0 else "applique"
+    published = _bulletin_date(item)
+    aged = (
+        max_age_days != 0
+        and published is not None
+        and now - published >= timedelta(days=max_age_days)
+    )
+    if aged:
+        return "incertain"
+    return "contexte"
 
 
 def _best_url(cves: list[dict], fallback: str) -> str:
@@ -627,14 +685,6 @@ def _runtime():
 def _epss_high(cves: list[dict]) -> bool:
     limit = _runtime().epss_important
     return any(isinstance(item.get("epss"), (int, float)) and float(item["epss"]) >= limit for item in cves)
-
-
-def _covered_by_range(installed: str, cves: list[dict]) -> bool:
-    for item in cves:
-        verdict = version_in_ranges(installed, item.get("ranges") or [])
-        if verdict:
-            return True
-    return False
 
 
 def _without_waived(db: Session, slug: str, version: str, cves: list[dict]) -> list[dict]:

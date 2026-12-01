@@ -4,12 +4,14 @@ from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction,
 from app.models.auth import AppSetting, SessionToken, User
 from app.models.history import SecurityWatch, SoftwareChange
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
-from app.models.sources import SourceCache, SourceRun
+from app.models.sources import BulletinForce, MsrcBuild, SourceCache, SourceRun
 
 __all__ = [
     "ActionFollowUp",
     "AlertDisposition",
     "AgentRecord",
+    "BulletinForce",
+    "MsrcBuild",
     "AppSetting",
     "ComputedAction",
     "CheckRun",
