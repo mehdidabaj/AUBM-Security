@@ -14,8 +14,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | E — parc d'exemple et documentation | fait | [#14](https://github.com/mehdidabaj/AUBM-Security/pull/14) | `a42ad98` |
 | F — nettoyage du code | fait | [#15](https://github.com/mehdidabaj/AUBM-Security/pull/15) | `be7c519` |
 | G — règles permanentes | fait | [#16](https://github.com/mehdidabaj/AUBM-Security/pull/16) | `112cb1a` |
-| H — test virtuel | fait | pull request de cette branche | squash « Étape H » |
-| I — branches et clôture | à faire | — | — |
+| H — test virtuel | fait | [#17](https://github.com/mehdidabaj/AUBM-Security/pull/17) | `250a78d` |
+| I — branches et clôture | fait | pull request de cette branche | squash « Étape I » |
 
 ## Décisions
 
@@ -37,3 +37,4 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Nettoyage : import `include_low` inutilisé dans le moteur, import `compute_check` inutilisé dans un test, et une f-string sans variable. `itsdangerous` n'est importé nulle part : les sessions sont des jetons en base. Il est retiré. Les autres paquets restent, y compris `python-multipart`, exigé par les formulaires. Aucun secret (jeton, clé, mot de passe) dans l'arbre ni dans l'historique. L'exemple de configuration contient déjà l'adresse `195.200.200.16` ; elle est laissée. Le style Python est déjà uniforme ; un reformatage global n'a pas été appliqué.
 - Les règles permanentes sont dans `.cursor/rules/projet.mdc`, mentionnées dans le README.
 - Le test virtuel a tourné sur Ubuntu 24.04 avec Python 3.12.3 : ni conteneur Debian 12, ni Python 3.11, ni Apache. `install.sh` n'a pas été lancé sur la machine, parce qu'il installe des paquets et un service systemd. Les mêmes étapes (copie, venv, configuration, migration, Uvicorn) ont été rejouées dans `/tmp`. `systemd-analyze verify` signale seulement l'absence de `/opt/glpi-maj-web` sur cette machine.
+- Les fusions dans `main` sont des squashes. `git branch --merged origin/main` ne voit donc pas les anciennes branches comme fusionnées. Elles sont conservées, avec leur dernier commit : `feature/glpi-maj-web` `fc02bd1`, `cursor/historique-msrc-9a3e` `d9b67a8`, `cursor/complements-detection-9a3e` `ba38619`, `cursor/detection-cve-windows-9a3e` `9e3dd58`, `cursor/failles-et-design-9a3e` `23ffc32`, `cursor/fiabilite-parc-9a3e` `efca113`. La pull request #9 est fermée sans fusion : son contenu est dans `7c4ef7e`.
