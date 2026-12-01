@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Le référentiel local des fins de support ajoute Windows 10, Windows 11 (date future) et Office 2021. Une date se modifie dans le fichier.
 - `check.sh` ouvre une session GLPI lorsque les jetons sont renseignés. L'envoi d'e-mails désactivé est signalé. `pip-audit` reste une information.
 - GitHub Releases reste utilisable sans jeton : 60 appels par heure, ETag, et aucun appel si une autre source couvre déjà le logiciel.
 - Le port 8090 autorise par défaut le réseau `195.200.200.0/24` et les plages privées. Une plage publique ou `0.0.0.0/0` est refusée. La politique de contenu n'autorise plus les styles en ligne. HTTPS actif sert HTTP/2.
