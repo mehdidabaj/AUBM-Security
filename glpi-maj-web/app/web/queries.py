@@ -39,7 +39,13 @@ SEVERITY_LABELS = {
     "non_evalue": "Non évalué",
     "inconnue": "Gravité inconnue",
 }
-STATUS_LABELS = {"a_faire": "À faire", "en_cours": "En cours", "fait": "Fait"}
+STATUS_LABELS = {
+    "a_faire": "À faire",
+    "en_cours": "En cours",
+    "attente": "En attente de confirmation",
+    "ecart": "Marquée faite mais toujours vulnérable",
+    "fait": "Fait",
+}
 
 
 def actions_by_computer(db: Session, run: CheckRun) -> dict[int, list[ComputedAction]]:
@@ -508,17 +514,39 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
     )
     if computer is None:
         return None
+    from app.actions.guides import decrire, index_guides
+    from app.actions.rules import SEVERITY_RANK
+
     actions = actions_by_computer(db, run).get(glpi_id, [])
+    guides = index_guides(db)
     detailed = []
     for action in actions:
         follow = follow_up_for(db, action.action_key)
+        cves = json.loads(action.cves_json or "[]")
         detailed.append(
             {
                 "action": action,
-                "cves": json.loads(action.cves_json or "[]"),
+                "cves": cves,
                 "suivi": follow,
+                "guide": decrire(db, action, index=guides),
+                "kev": any(isinstance(cve, dict) and cve.get("kev") for cve in cves),
             }
         )
+    detailed.sort(
+        key=lambda item: (
+            0 if item["kev"] else 1,
+            -SEVERITY_RANK.get(item["action"].severity, 0),
+            item["action"].title.lower(),
+        )
+    )
+    minutes = 0
+    a_planifier = False
+    for item in detailed:
+        duree = item["guide"]["duree"]
+        if duree.endswith(" min") and duree.split()[0].isdigit():
+            minutes += int(duree.split()[0])
+        elif duree == "à planifier":
+            a_planifier = True
     en_cours = run.status == "running" and not actions
     limit = utcnow() - timedelta(days=stale_days(db))
     hors_ligne = computer.last_inventory_at is None or computer.last_inventory_at < limit
@@ -531,6 +559,13 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
         "inventaire_ancien": inventory_is_old(computer),
         "en_cours": run.status == "running",
         "lien": glpi_computer_url(settings, glpi_id),
+        "resume_plan": {
+            "nombre": len(detailed),
+            "kev": sum(1 for item in detailed if item["kev"]),
+            "redemarrage": any(item["guide"]["redemarrage"] == "oui" for item in detailed),
+            "minutes": minutes,
+            "a_planifier": a_planifier,
+        },
         "decisions": _decisions_du_poste(db, computer),
         "historique": list(
             db.scalars(
@@ -830,8 +865,11 @@ def software_rollout(db: Session) -> list[dict]:
                 bucket["services"].add(computer.group_name)
             if action.target_version:
                 bucket["cible"] = action.target_version
+    from app.actions.guides import apercu_logiciel
+
     rows = []
     for bucket in buckets.values():
+        apercu = apercu_logiciel(db, bucket["slug"], bucket["titre"], bucket["cible"])
         rows.append(
             {
                 "nom": bucket["nom"],
@@ -839,6 +877,9 @@ def software_rollout(db: Session) -> list[dict]:
                 "cible": bucket["cible"],
                 "postes": len(bucket["postes"]),
                 "services": sorted(bucket["services"]),
+                "commande": apercu["commande"],
+                "conseil": apercu["conseil"],
+                "lien": apercu["lien"],
             }
         )
     rows.sort(key=lambda item: (-item["postes"], item["nom"].casefold()))

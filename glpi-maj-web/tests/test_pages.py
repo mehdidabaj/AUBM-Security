@@ -68,9 +68,10 @@ def test_action_faite_quitte_la_liste(client, admin):
     )
     assert saved.status_code == 303
     again = client.get("/postes/4")
-    assert titre not in again.text
+    assert titre in again.text
     assert "Migrer vers Microsoft 365 Apps" in again.text
-    assert "Suivi : Fait" in again.text
+    assert "En attente de confirmation" in again.text
+    assert "Forcer l'inventaire dans GLPI" in again.text
     assert "Migration faite" in again.text
 
 

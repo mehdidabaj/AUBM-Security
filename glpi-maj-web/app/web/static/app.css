@@ -410,6 +410,13 @@ table, input, select, textarea, .action { background: var(--card); color: inheri
 @media (min-width: 1600px) {
   .content { max-width: 1400px; }
 }
+pre.commande {
+  white-space: pre-wrap;
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 0.6rem 0.8rem;
+}
+
 button:disabled,
 button.htmx-request {
   opacity: 0.65;

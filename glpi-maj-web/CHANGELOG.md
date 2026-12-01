@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Plan d'action par poste : commande à copier, durée, redémarrage, lien officiel. Guides surchargeables par l'administrateur. Script à relire, jamais exécuté. Fiches PDF. « Marquer comme fait » attend le prochain inventaire.
 - Les tâches longues vont dans une file lue par `glpi-maj-web-taches`. Uvicorn a 2 processus. Les pages restent sous les objectifs de `docs/PERFORMANCE.md`, y compris pendant une vérification.
 - Interface : barre latérale par sections, recherche, thèmes clair et sombre, fiches en onglets, badges communs à l'écran, au PDF et à l'Excel.
 - Le référentiel local des fins de support ajoute Windows 10, Windows 11 (date future) et Office 2021. Une date se modifie dans le fichier.

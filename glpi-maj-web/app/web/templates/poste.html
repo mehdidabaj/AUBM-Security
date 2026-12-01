@@ -113,12 +113,47 @@
 
 <section class="card onglet" id="plan">
   <h2>Plan d'action</h2>
+  {% if detail.resume_plan.nombre %}
+  <p>{{ detail.resume_plan.nombre }} action(s){% if detail.resume_plan.kev %}, dont {{ detail.resume_plan.kev }} avec une faille exploitée (KEV){% endif %}.
+    {% if detail.resume_plan.minutes %}Durée estimée {{ detail.resume_plan.minutes }} min{% if detail.resume_plan.a_planifier %}, et des actions à planifier{% endif %}.{% elif detail.resume_plan.a_planifier %}Durée à planifier.{% endif %}
+    {% if detail.resume_plan.redemarrage %}Un redémarrage est à prévoir.{% endif %}
+  </p>
+  <p class="muted">L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé.</p>
+  {% endif %}
+  {% if role_rank[user.role] >= role_rank["technicien"] %}
+  <p>
+    <a href="/postes/{{ detail.computer.glpi_id }}/script">Script à relire</a>
+    · <a href="/postes/{{ detail.computer.glpi_id }}/fiche.pdf">Fiche d'intervention</a>
+    {% if detail.computer.group_name %}· <a href="/fiches/service.pdf?service={{ detail.computer.group_name }}">Fiche du service</a>{% endif %}
+  </p>
+  {% endif %}
   {% for item in detail.actions %}
   <article class="action action-{{ item.action.severity }}">
-    <h3><span class="badge {{ item.action.severity }}">{{ gravites.get(item.action.severity, item.action.severity) }}</span> {{ item.action.title }}</h3>
+    <h3>{{ loop.index }}. <span class="badge {{ item.action.severity }}">{{ gravites.get(item.action.severity, item.action.severity) }}</span> {{ item.action.title }}</h3>
     {% if item.action.explanation %}
     <p>{{ item.action.explanation }}</p>
     {% endif %}
+    {% if item.cves|length > 1 %}
+    <p>Cette mise à jour corrige {{ item.cves|length }} failles.</p>
+    {% endif %}
+    <dl class="facts">
+      <div><dt>Méthode</dt><dd>{{ item.guide.libelle }}</dd></div>
+      <div><dt>Redémarrage</dt><dd>{{ item.guide.redemarrage }}</dd></div>
+      <div><dt>Durée estimée</dt><dd>{{ item.guide.duree }}</dd></div>
+    </dl>
+    {% if item.guide.etapes %}
+    <ol>
+      {% for etape in item.guide.etapes %}<li>{{ etape }}</li>{% endfor %}
+    </ol>
+    {% endif %}
+    {% if item.guide.commande %}
+    <pre class="commande" id="cmd-{{ loop.index }}">{{ item.guide.commande }}</pre>
+    <p><button type="button" data-copier="cmd-{{ loop.index }}">Copier la commande</button></p>
+    {% endif %}
+    {% if item.guide.lien %}
+    <p><a href="{{ item.guide.lien }}" target="_blank" rel="noopener">Lien officiel</a></p>
+    {% endif %}
+    <p>Vérifier : {{ item.guide.verification }}</p>
     {% if item.action.installed_version or item.action.target_version %}
     <div class="version-compare">
       <div><span>Installé</span><strong>{{ item.action.installed_version or "—" }}</strong></div>
@@ -175,10 +210,16 @@
     <form method="post" action="/postes/{{ detail.computer.glpi_id }}/suivi" class="suivi">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="action_key" value="{{ item.action.action_key }}">
+      {% if item.suivi and item.suivi.status == "ecart" %}
+      <p class="notice">Marquée faite mais toujours vulnérable.</p>
+      {% endif %}
+      {% if item.suivi and item.suivi.status in ("attente", "ecart") %}
+      <p>En attente de confirmation par le prochain inventaire. Forcer l'inventaire dans GLPI (tâche Inventaire de l'agent), puis relancer une vérification. L'application ne modifie pas GLPI.</p>
+      {% endif %}
       <label>État
         <select name="status">
-          {% for value, label in statuts.items() %}
-          <option value="{{ value }}" {% if item.suivi and item.suivi.status == value %}selected{% endif %}>{{ label }}</option>
+          {% for value, label in [("a_faire", "À faire"), ("en_cours", "En cours"), ("fait", "Marquer comme fait")] %}
+          <option value="{{ value }}" {% if item.suivi and (item.suivi.status == value or (value == "fait" and item.suivi.status in ["attente", "ecart", "fait"])) %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </label>

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Guides{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Guides de mise à jour</h1>
+  <p class="muted">Une surcharge remplace le guide intégré. Les variables <code>{winget_id}</code>, <code>{paquet}</code>, <code>{cible}</code>, <code>{kb}</code> et <code>{nom}</code> sont remplacées à l'affichage. Le lien reste https et officiel.</p>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  {% if erreur %}<p class="notice">{{ erreur }}</p>{% endif %}
+  <form method="post" action="/guides">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Méthode
+      <select name="methode">
+        {% for cle, libelle in methodes %}
+        <option value="{{ cle }}">{{ libelle }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Logiciel (vide = toute la méthode)
+      <input name="logiciel" placeholder="chrome">
+    </label>
+    <label class="wide">Étapes
+      <textarea name="etapes" rows="4"></textarea>
+    </label>
+    <label class="wide">Commande
+      <textarea name="commande" rows="2"></textarea>
+    </label>
+    <label>Redémarrage
+      <select name="redemarrage">
+        <option value="non">non</option>
+        <option value="oui">oui</option>
+        <option value="selon">selon</option>
+      </select>
+    </label>
+    <label>Durée <input name="duree" placeholder="15 min"></label>
+    <label class="wide">Lien officiel <input name="lien" placeholder="https://learn.microsoft.com/..."></label>
+    <label class="wide">Comment vérifier
+      <input name="verification">
+    </label>
+    <button type="submit">Enregistrer le guide</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Surcharges enregistrées</h2>
+  <table>
+    <thead><tr><th>Méthode</th><th>Logiciel</th><th>Lien</th><th>Compte</th><th>Heure GMT</th></tr></thead>
+    <tbody>
+      {% for ligne in guides %}
+      <tr>
+        <td>{{ ligne.methode }}</td>
+        <td>{{ ligne.logiciel or "défaut" }}</td>
+        <td>{{ ligne.lien or "—" }}</td>
+        <td>{{ ligne.acteur or "—" }}</td>
+        <td>{{ ligne.updated_at|gmt }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">Aucune surcharge. Les guides intégrés s'appliquent.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

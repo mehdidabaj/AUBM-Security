@@ -47,6 +47,7 @@
         <details open>
           <summary>Administration</summary>
           <a href="/parametres" {% if request.url.path.startswith("/parametres") %}class="active" aria-current="page"{% endif %}>Paramètres</a>
+          <a href="/guides" {% if request.url.path.startswith("/guides") %}class="active" aria-current="page"{% endif %}>Guides</a>
           <a href="/audit" {% if request.url.path.startswith("/audit") %}class="active" aria-current="page"{% endif %}>Journal d'audit</a>
         </details>
         {% endif %}

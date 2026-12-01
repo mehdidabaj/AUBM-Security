@@ -211,8 +211,9 @@ def test_regles_fixes_seuils_et_suivi(app):
 
         key = _kinds(db, 9)["version:vlc"].action_key
         set_follow_up(db, key, status="fait", technician="Nina", comment="Fait au labo", followed_on=now)
+        assert follow_up_for(db, key).status == "attente"
         again = save_check(db, machines, "demo")
-        assert follow_up_for(db, key).status == "fait"
+        assert follow_up_for(db, key).status == "ecart"
         assert follow_up_for(db, key).technician == "Nina"
         assert any(row.action_key == key for row in db.scalars(select(ComputedAction).where(ComputedAction.check_run_id == again.id)))
     finally:

@@ -28,7 +28,8 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | 3 — contrôle GLPI, courriel, pip-audit | fait | [#29](https://github.com/mehdidabaj/AUBM-Security/pull/29) | `ef13c6e` |
 | 4 — détection et classement | fait | [#30](https://github.com/mehdidabaj/AUBM-Security/pull/30) | `e2980fd` |
 | 5 — design | fait | [#31](https://github.com/mehdidabaj/AUBM-Security/pull/31) | `5776073` |
-| 6 — performance | en cours | pull request de cette branche | squash « Étape 6 » |
+| 6 — performance | fait | [#32](https://github.com/mehdidabaj/AUBM-Security/pull/32) | `05a60b6` |
+| 7 — plan et guides | en cours | pull request de cette branche | squash « Étape 7 » |
 
 ## Décisions
 
@@ -56,6 +57,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 - Un HTTP 429 de GitHub attend le délai annoncé puis réessaie. L'échec conserve le cache. Sans jeton, 60 appels par heure au plus, lus dans `X-RateLimit-Remaining` et `X-RateLimit-Reset`. Les postes les plus nombreux passent d'abord. Winget, MSRC, CERT-FR ou Debian déjà frais pour un logiciel évitent l'appel. L'écran Sources affiche les appels restants.
 - Étape 4 : la correspondance, les versions, l'âge des CVE, la bascule des bulletins, l'historique MSRC, Microsoft 365 et Debian étaient déjà conformes. Le référentiel local gagne Windows 10 (fin 2025-10-14), Windows 11 (date future, donc sans effet) et Office 2021 (fin 2026-10-13). Une date se change dans le fichier, sans code. La migration Windows 10 vers Windows 11 reste l'action principale déjà testée.
 - Étape 5 : variables CSS, thèmes clair et sombre, barre latérale par sections, recherche globale, fiches en onglets, badges identiques dans l'interface, le PDF et l'Excel. Le score 0-100 et les retards ne sont pas encore calculés : le tableau de bord le dit, et les postes sont classés par priorité. La cloche ouvre une liste vide en attendant les événements.
+- Étape 7 : le plan trie d'abord les failles exploitées (KEV), puis la priorité. Le score 0-100 n'est pas calculé ici : il arrive à l'étape 9. « Marquer comme fait » est enregistré « en attente de confirmation » jusqu'à un inventaire plus récent. S'il reste vulnérable, l'alerte est « marquée faite mais toujours vulnérable ». Le script est généré et jamais lancé. Un lien de guide n'est accepté que s'il est vide ou https vers un domaine déjà connu.
 - Étape 6 : la file est toujours écrite quand `TACHES_EXTERNE=oui`. Le service systemd le pose, donc le web répond et `glpi-maj-web-taches` exécute. Sans ce réglage, le fil déjà testé continue, pour que les tests n'attendent pas un service. Une vérification qui publie encore son avancement n'est pas coupée à 15 minutes : seules 15 minutes sans battement sont un échec. L'arrêt répond tout de suite ; une lecture déjà partie s'arrête au plus tard au bout du délai de 30 secondes. Les exports à l'écran restent directs. Le tableau de bord relit une synthèse tant que le parc et les suivis n'ont pas changé.
 - Le bandeau « DONNÉES D'EXEMPLE » s'affiche tant qu'un des deux jetons GLPI est vide.
 - Le parc d'exemple garde les noms déjà utilisés par les tests. Les cas nouveaux (KEV, cumuls, serveurs, Debian, correspondance douteuse, faux positif, risque accepté) sont portés par ces vingt postes. La somme de la répartition vaut 20.
