@@ -686,6 +686,7 @@ def finalize_run(db: Session, run: CheckRun, reprise: int = 0, relus: int = 0) -
             "postes_retires": sorted(previous_ids - current_ids),
             "postes_corriges": [],
             "nouvelles_actions": [],
+            "postes_relus": relus,
         },
         ensure_ascii=False,
     )
@@ -796,6 +797,7 @@ def run_verification(
     settings: Settings,
     http: httpx.Client | None = None,
     run_id: int | None = None,
+    remplacer_bulletins: bool = True,
 ) -> CheckRun:
     if run_id is None:
         run = _open_run(db, "demo" if settings.demo_active else "glpi")
@@ -856,7 +858,7 @@ def run_verification(
                 client.collect(on_progress=on_progress, known=known or None)
         if _annulation_demandee(db, run.id):
             raise VerificationCancelled()
-        if not settings.demo_active:
+        if not settings.demo_active and remplacer_bulletins:
             _publish(db, run, 96, "Remplacement des bulletins de sécurité par les plus récents.")
             try:
                 from app.sources.service import replace_security_bulletins
@@ -907,36 +909,67 @@ def _spawn_verification(app, run_id: int) -> None:
     threading.Thread(target=worker, name="glpi-maj-verification", daemon=True).start()
 
 
-def run_scheduled_verification(db: Session, settings: Settings) -> str:
-    """Vérification du minuteur : au démarrage, puis toutes les heures. Pas de second passage si une vérification est déjà en cours."""
+def run_scheduled_verification(db: Session, settings: Settings, *, demarrage: bool = False, maintenant=None) -> str:
+    """Vérification du minuteur. Au démarrage, seulement si la précédente est trop ancienne."""
     if settings.auto_check_hours <= 0:
         return "desactivee"
+    moment = maintenant or utcnow()
+    if demarrage and _verification_recente(db, settings, moment):
+        return "recente"
     current = db.scalar(select(CheckRun).where(CheckRun.status == "running").order_by(CheckRun.id.desc()))
     if current is not None:
         current = _expire_if_stale(db, current)
     if current is not None and current.status == "running":
         return "deja"
+    from app.sources.schedule import actualiser_sources_dues
+
+    debut = utcnow()
+    bilan = actualiser_sources_dues(db, settings, now=moment)
     run = _open_run(db, "automatique")
     try:
-        run = run_verification(db, settings, run_id=run.id)
+        run = run_verification(db, settings, run_id=run.id, remplacer_bulletins=False)
     finally:
         current = db.get(CheckRun, run.id)
         if current is not None:
-            _annoncer_verification(db, current)
+            _annoncer_verification(db, current, bilan=bilan, debut=debut)
     return "terminee"
 
 
-def _annoncer_verification(db: Session, run: CheckRun) -> None:
+def _verification_recente(db: Session, settings: Settings, moment) -> bool:
+    """Vrai si une vérification réussie date de moins de AUTO_CHECK_HOURS."""
+    from datetime import timedelta
+
+    precedente = latest_successful(db)
+    if precedente is None or precedente.finished_at is None:
+        return False
+    return moment - precedente.finished_at <= timedelta(hours=settings.auto_check_hours)
+
+
+def _annoncer_verification(db: Session, run: CheckRun, *, bilan: dict | None = None, debut=None) -> None:
     """Laisse une notification visible et une ligne d'audit après le passage automatique."""
     from app.auditlog import record_audit
     from app.settings_store import set_setting
     from app.timeutils import format_gmt
 
     moment = format_gmt(run.finished_at or utcnow())
+    secondes = 0
+    if debut is not None and run.finished_at is not None:
+        secondes = max(0, int((run.finished_at - debut).total_seconds()))
+    compte = bilan or {"actualisees": [], "cache": [], "echecs": []}
+    try:
+        relus = int(json.loads(run.summary_json or "{}").get("postes_relus") or 0)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        relus = 0
+    detail = (
+        f"Durée {secondes} s, {relus} postes relus, "
+        f"{len(compte.get('actualisees') or [])} source(s) actualisée(s), "
+        f"{len(compte.get('cache') or [])} en cache, "
+        f"{len(compte.get('echecs') or [])} en échec."
+    )
     if run.status == "success":
-        texte = f"Vérification automatique terminée le {moment} (heure GMT)."
+        texte = f"Vérification automatique terminée le {moment} (heure GMT). {detail}"
     else:
-        texte = f"Vérification automatique non terminée le {moment} (heure GMT)."
+        texte = f"Vérification automatique non terminée le {moment} (heure GMT). {detail}"
     record_audit(db, category="verification", account="système", summary=texte)
     set_setting(db, "verification_automatique", texte)
 

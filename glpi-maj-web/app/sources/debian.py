@@ -42,11 +42,22 @@ def debian_codename(os_name: str, os_version: str) -> str | None:
     return CODENAMES.get(digits)
 
 
-def refresh_debian_tracker(db: Session, settings: Settings, client: httpx.Client, now: datetime | None = None) -> bool:
+def refresh_debian_tracker(
+    db: Session,
+    settings: Settings,
+    client: httpx.Client,
+    now: datetime | None = None,
+    force: bool = False,
+) -> bool:
     """Met le cache à jour. Un échec conserve l'ancien cache et n'interrompt pas l'appelant."""
     moment = now or utcnow()
     current = get_cache(db, "debian", "tracker")
-    if current is not None and current.checked_at and moment - current.checked_at < timedelta(hours=settings.debian_tracker_hours):
+    if (
+        not force
+        and current is not None
+        and current.checked_at
+        and moment - current.checked_at < timedelta(hours=settings.debian_tracker_hours)
+    ):
         return True
     try:
         response = get_with_retries(client, settings.debian_tracker_url, sleep=lambda _seconds: None)

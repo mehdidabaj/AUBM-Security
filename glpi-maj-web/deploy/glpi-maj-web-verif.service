@@ -8,5 +8,5 @@ User=glpimaj
 Group=glpimaj
 WorkingDirectory=/opt/glpi-maj-web
 Environment=GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env
-ExecStart=/opt/glpi-maj-web/.venv/bin/python -m app.cli verifier
+ExecStart=/bin/bash -c 'secondes=$(awk "{print int($$1)}" /proc/uptime); if [ "$$secondes" -lt 300 ]; then exec /opt/glpi-maj-web/.venv/bin/python -m app.cli verifier --demarrage; else exec /opt/glpi-maj-web/.venv/bin/python -m app.cli verifier; fi'
 SyslogIdentifier=glpi-maj-web-verif

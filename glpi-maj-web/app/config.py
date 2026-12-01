@@ -70,6 +70,12 @@ class Settings:
     debian_tracker_url: str
     debian_tracker_hours: int
     auto_check_hours: int
+    refresh_certfr_hours: int
+    refresh_kev_hours: int
+    refresh_debian_hours: int
+    refresh_msrc_hours: int
+    refresh_epss_hours: int
+    refresh_github_hours: int
     allowed_networks: str
     https_enabled: bool
     https_cert: str
@@ -130,6 +136,12 @@ def load_settings(env_file: str | None = None) -> Settings:
         ),
         debian_tracker_hours=_positive(get("DEBIAN_TRACKER_HOURS", "24"), 24),
         auto_check_hours=_auto_check_hours(get, file_values),
+        refresh_certfr_hours=_positive(get("REFRESH_CERTFR_HOURS", "4"), 4),
+        refresh_kev_hours=_positive(get("REFRESH_KEV_HOURS", "6"), 6),
+        refresh_debian_hours=_positive(get("REFRESH_DEBIAN_HOURS", "12"), 12),
+        refresh_msrc_hours=_positive(get("REFRESH_MSRC_HOURS", "24"), 24),
+        refresh_epss_hours=_positive(get("REFRESH_EPSS_HOURS", "24"), 24),
+        refresh_github_hours=_positive(get("REFRESH_GITHUB_HOURS", "24"), 24),
         allowed_networks=_allowed_networks(get, file_values),
         https_enabled=_bool(get("HTTPS_ENABLED", "non")),
         https_cert=get("HTTPS_CERT", "").strip(),
