@@ -82,6 +82,7 @@ def parse_msrc(document: dict) -> dict:
     windows: dict[str, str] = {}
     preview_windows: dict[str, str] = {}
     m365 = None
+    m365_channels: dict[str, str] = {}
     cves = []
     for vulnerability in document.get("Vulnerability") or []:
         cve_id = vulnerability.get("CVE") or ""
@@ -109,9 +110,13 @@ def parse_msrc(document: dict) -> dict:
                         if current is None or _prefer(build, current):
                             bucket[feature] = build
                 if kind == "m365":
-                    found = _M365.search(description)
+                    found = _M365.search(description) or _M365.search(names.get(str(product_id), ""))
                     if found and (m365 is None or _prefer(found.group(0), m365)):
                         m365 = found.group(0)
+                    if found and feature:
+                        current = m365_channels.get(feature)
+                        if current is None or _prefer(found.group(0), current):
+                            m365_channels[feature] = found.group(0)
         if not windows or not m365:
             notes = " ".join(_text(note.get("Value")) for note in (vulnerability.get("Notes") or []))
             if not m365:
@@ -126,6 +131,7 @@ def parse_msrc(document: dict) -> dict:
         "title": _text(document.get("DocumentTitle")),
         "windows": {**preview_windows, **windows},
         "m365": m365,
+        "m365_channels": m365_channels,
         "cves": cves,
     }
 
@@ -330,11 +336,29 @@ def _text(value) -> str:
 def _classify_product(name: str) -> tuple[str | None, str | None]:
     lowered = name.lower()
     if "365" in lowered:
-        return None, "m365"
+        return _office_channel(lowered), "m365"
+    if "windows server 2025" in lowered:
+        return "server-2025", "windows"
+    if "windows server 2022" in lowered and "23h2" not in lowered:
+        return "server-2022", "windows"
+    if "windows server 2019" in lowered:
+        return "server-2019", "windows"
+    if "windows server 2016" in lowered:
+        return "server-2016", "windows"
     for feature in ("26H2", "25H2", "24H2", "23H2", "22H2", "21H2"):
         if feature.lower() in lowered:
             return feature, "windows"
     return None, None
+
+
+def _office_channel(name: str) -> str | None:
+    if "monthly enterprise" in name or "canal mensuel" in name:
+        return "monthly"
+    if "semi-annual" in name or "semi annual" in name or "semi-annuel" in name:
+        return "sac"
+    if "current channel" in name or "canal actuel" in name:
+        return "current"
+    return None
 
 
 def _highest_build(text: str) -> str | None:

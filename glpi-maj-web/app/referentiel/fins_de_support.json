@@ -1,0 +1,25 @@
+{
+  "format": "Chaque produit a une cle, un nom, une date de fin de support au format AAAA-MM-JJ (GMT) et des indices. Un indice est cherché dans le nom GLPI : il correspond seulement s'il n'est pas suivi d'un chiffre. Une date future n'est pas encore une fin de support.",
+  "produits": [
+    {"cle": "windows-server-2008", "nom": "Windows Server 2008", "fin": "2020-01-14", "indices": ["windows server 2008"]},
+    {"cle": "windows-server-2012", "nom": "Windows Server 2012", "fin": "2023-10-10", "indices": ["windows server 2012"]},
+    {"cle": "windows-server-2012r2", "nom": "Windows Server 2012 R2", "fin": "2023-10-10", "indices": ["windows server 2012 r2"]},
+    {"cle": "sql-server-2008", "nom": "SQL Server 2008", "fin": "2019-07-09", "indices": ["sql server 2008"]},
+    {"cle": "sql-server-2012", "nom": "SQL Server 2012", "fin": "2022-07-12", "indices": ["sql server 2012"]},
+    {"cle": "sql-server-2014", "nom": "SQL Server 2014", "fin": "2024-07-09", "indices": ["sql server 2014"]},
+    {"cle": "sql-server-2016", "nom": "SQL Server 2016", "fin": "2026-07-14", "indices": ["sql server 2016"]},
+    {"cle": "office-2013", "nom": "Office 2013", "fin": "2023-04-11", "indices": ["office 2013"]},
+    {"cle": "office-2016", "nom": "Office 2016", "fin": "2025-10-14", "indices": ["office 2016"]},
+    {"cle": "office-2019", "nom": "Office 2019", "fin": "2025-10-14", "indices": ["office 2019"]},
+    {"cle": "java8", "nom": "Java 8 public", "fin": "2019-01-31", "indices": ["java 8", "jre 8", "java(tm) se runtime environment 8"]},
+    {"cle": "reader-xi", "nom": "Adobe Reader XI", "fin": "2017-10-15", "indices": ["reader xi", "acrobat reader xi", "adobe reader xi"]},
+    {"cle": "reader-dc-classic", "nom": "Adobe Reader DC Classic", "fin": "2022-07-12", "indices": ["dc classic", "reader classic", "acrobat classic"]},
+    {"cle": "php-7", "nom": "PHP 7", "fin": "2022-11-28", "indices": ["php 7"]},
+    {"cle": "php-8.0", "nom": "PHP 8.0", "fin": "2023-11-26", "indices": ["php 8.0"]},
+    {"cle": "php-8.1", "nom": "PHP 8.1", "fin": "2025-12-31", "indices": ["php 8.1"]},
+    {"cle": "python-2", "nom": "Python 2", "fin": "2020-01-01", "indices": ["python 2"]},
+    {"cle": "python-3.8", "nom": "Python 3.8", "fin": "2024-10-07", "indices": ["python 3.8"]},
+    {"cle": "python-3.9", "nom": "Python 3.9", "fin": "2025-10-31", "indices": ["python 3.9"]},
+    {"cle": "python-3.10", "nom": "Python 3.10", "fin": "2026-10-31", "indices": ["python 3.10"]}
+  ]
+}

@@ -31,6 +31,7 @@ SOURCE_LABELS = (
     ("github", "Logiciels libres (GitHub Releases)"),
     ("msrc", "Correctifs Microsoft (MSRC)"),
     ("certfr", "Avis de sécurité (CERT-FR)"),
+    ("debian", "Paquets Debian (Security Tracker)"),
 )
 
 RETIRED_SOURCES = frozenset({"endoflife", "nvd", "kev", "feeds"})
