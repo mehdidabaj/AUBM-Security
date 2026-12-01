@@ -14,3 +14,4 @@
 - Bandeau « DONNÉES D'EXEMPLE » tant que les jetons GLPI sont vides.
 - `deploy/restore.sh` restaure une sauvegarde quotidienne.
 - Parc d'exemple de vingt postes couvrant les cas de classement.
+- `itsdangerous` retiré : les sessions sont des jetons stockés en base.

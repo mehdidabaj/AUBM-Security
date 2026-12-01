@@ -208,7 +208,7 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 - **Interface.** htmx 2.0.4 et Chart.js 4.4.6 sont copiés dans `app/web/static/vendor/`. Le PDF A4 paysage utilise DejaVu Sans, copié dans le dépôt, en plus du paquet `fonts-dejavu` installé sur le serveur.
 - **Service.** Uvicorn est lancé par `sh -c` pour développer `$APP_PORT` lu dans `EnvironmentFile`. `PYTHONDONTWRITEBYTECODE=1` évite d'écrire des fichiers `.pyc` sous `ProtectSystem=strict`. Le fuseau du service est `UTC` : les heures affichées sont en GMT.
 - **Mise à jour du code.** Le clone Git est noté dans `/etc/glpi-maj-web/repo_root` et le dossier de l'application dans `app_dir`. `update.sh` fait `git pull` puis `rsync`. `uninstall.sh` laisse `/var/lib/glpi-maj-web` et les sauvegardes, sauf avec `--purge`.
-- **Dépendances.** FastAPI, Uvicorn, SQLAlchemy 2, Alembic, httpx, bcrypt, openpyxl, reportlab, Jinja2, python-multipart, itsdangerous, pytest, versions épinglées dans `requirements.txt`. Python 3.11. Pas de Node.js, pas de CDN, pas de Docker.
+- **Dépendances.** FastAPI, Uvicorn, SQLAlchemy 2, Alembic, httpx, bcrypt, openpyxl, reportlab, Jinja2, python-multipart, pytest, versions épinglées dans `requirements.txt`. Python 3.11. Pas de Node.js, pas de CDN, pas de Docker.
 - **Intouchable.** Le VirtualHost GLPI, l'application du port 8080, et toute source DGSSI.
 
 ## Correspondances, versions et fraîcheur

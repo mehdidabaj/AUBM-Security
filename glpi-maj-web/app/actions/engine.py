@@ -14,7 +14,6 @@ from app.actions.rules import (
     OFFICE_SLUGS,
     SEVERITY_RANK,
     fixed_rules,
-    include_low,
     threshold,
 )
 from app.actions.versions import (

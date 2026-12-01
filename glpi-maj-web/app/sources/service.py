@@ -341,7 +341,7 @@ def _collect_winget(db, settings, products, runner, now) -> int:
         product = by_id.get(package_id)
         if product is None:
             continue
-        remember_version(db, "winget", product.slug, version, url=f"https://github.com/microsoft/winget-pkgs", now=now)
+        remember_version(db, "winget", product.slug, version, url="https://github.com/microsoft/winget-pkgs", now=now)
         count += 1
     return count
 
