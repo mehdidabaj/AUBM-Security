@@ -466,6 +466,145 @@ def _security_release(updates: list) -> dict:
     return max(pool, key=stamp)
 
 
+_MSRC_MONTHS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+
+def fill_msrc_history(db, client, sleep, now, quick: bool = False, note=None) -> None:
+    """Complète msrc_builds avec les cumuls des derniers mois. Un échec n'interrompt pas la vérification."""
+    from app.sources.cache import msrc_history_by_branch
+
+    months = _history_months()
+    known = msrc_history_by_branch(db)
+    if known and all(item["mois"] >= months for item in known):
+        return
+    try:
+        stored = _download_msrc_months(client, sleep, now, months, quick)
+        for feature, build, release_date in stored:
+            remember_msrc_build(db, feature, build, release_date, now)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("L'historique MSRC n'a pas pu être récupéré")
+        message = "Historique MSRC non récupéré. Nouvel essai à la prochaine vérification."
+        logger.warning(message)
+        db.add(
+            SourceRun(
+                source="msrc",
+                started_at=now,
+                finished_at=now,
+                status="error",
+                error=message,
+                message=message,
+            )
+        )
+        db.commit()
+        if note:
+            note(message)
+
+
+def _history_months() -> int:
+    from app.config import load_settings
+
+    return max(1, int(load_settings().msrc_history_months))
+
+
+def _download_msrc_months(client, sleep, now, months: int, quick: bool) -> list[tuple[str, str, str]]:
+    listing = get_with_retries(
+        client,
+        MSRC_UPDATES,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        timeout=20 if quick else 120,
+        attempts=2 if quick else 3,
+        sleep=sleep,
+    )
+    if listing.status_code >= 400:
+        raise RuntimeError(f"MSRC a répondu HTTP {listing.status_code}.")
+    body = listing.json()
+    updates = body.get("value") if isinstance(body, dict) else body
+    if not isinstance(updates, list):
+        raise RuntimeError("MSRC n'a renvoyé aucune mise à jour.")
+    releases = _monthly_releases(updates, now, months)
+    stored: list[tuple[str, str, str]] = []
+    for release in releases:
+        identifier = str(release.get("ID") or release.get("Alias") or "")
+        if not identifier:
+            continue
+        document = get_with_retries(
+            client,
+            f"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{identifier}",
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            timeout=40 if quick else 120,
+            attempts=2 if quick else 3,
+            sleep=sleep,
+        )
+        if document.status_code >= 400:
+            raise RuntimeError(f"MSRC a répondu HTTP {document.status_code} pour {identifier}.")
+        parsed = parse_msrc(document.json())
+        release_date = str(release.get("CurrentReleaseDate") or release.get("InitialReleaseDate") or "")
+        for feature, build in (parsed.get("windows") or {}).items():
+            if feature and build:
+                stored.append((str(feature), str(build), release_date))
+    return stored
+
+
+def _monthly_releases(updates: list, now: datetime, months: int) -> list[dict]:
+    """Un bulletin de sécurité par mois, sur la fenêtre demandée. Les aperçus sont écartés."""
+    start = _month_shift(now, months - 1)
+    end = f"{now.year:04d}-{now.month:02d}"
+    chosen: dict[str, dict] = {}
+    for item in updates:
+        if not isinstance(item, dict) or _preview_release(item):
+            continue
+        month = _release_month(item)
+        if not month or month < start or month > end:
+            continue
+        current = chosen.get(month)
+        stamp = str(item.get("CurrentReleaseDate") or item.get("InitialReleaseDate") or "")
+        if current is None or stamp > str(current.get("CurrentReleaseDate") or current.get("InitialReleaseDate") or ""):
+            chosen[month] = item
+    return [chosen[month] for month in sorted(chosen)]
+
+
+def _preview_release(item: dict) -> bool:
+    blob = " ".join(str(item.get(key) or "") for key in ("ID", "Alias", "DocumentTitle", "Title")).lower()
+    return "preview" in blob
+
+
+def _release_month(item: dict) -> str:
+    stamp = str(item.get("CurrentReleaseDate") or item.get("InitialReleaseDate") or "")
+    if len(stamp) >= 7 and stamp[4] == "-":
+        return stamp[:7]
+    identifier = str(item.get("ID") or item.get("Alias") or "")
+    parts = identifier.split("-")
+    if len(parts) >= 2 and parts[0].isdigit():
+        number = _MSRC_MONTHS.get(parts[1][:3].lower())
+        if number:
+            return f"{int(parts[0]):04d}-{number:02d}"
+    return ""
+
+
+def _month_shift(moment: datetime, back: int) -> str:
+    year = moment.year
+    month = moment.month - back
+    while month <= 0:
+        month += 12
+        year -= 1
+    return f"{year:04d}-{month:02d}"
+
+
 def _collect_msrc(db, client, products, sleep, now, force: bool = False, quick: bool = False) -> int:
     if not any(product.triggers_msrc for product in products):
         return 0
@@ -673,6 +812,7 @@ def replace_security_bulletins(
                 logger.exception("Le remplacement des bulletins CERT-FR a échoué")
                 _signal_kept(db, "certfr", "CERT-FR", note)
         if "msrc" in enabled:
+            fill_msrc_history(db, client, sleeper, moment, quick=True, note=note)
             if note:
                 note("Lecture du bulletin Microsoft")
             try:

@@ -856,7 +856,7 @@ def run_verification(
                 client.collect(on_progress=on_progress, known=known or None)
         if _annulation_demandee(db, run.id):
             raise VerificationCancelled()
-        if not settings.demo_active and http is None:
+        if not settings.demo_active:
             _publish(db, run, 96, "Remplacement des bulletins de sécurité par les plus récents.")
             try:
                 from app.sources.service import replace_security_bulletins
@@ -864,7 +864,7 @@ def run_verification(
                 def _noter(message: str) -> None:
                     _publish(db, run, 96, message)
 
-                replace_security_bulletins(db, settings, names=_noms_du_parc(db, run), note=_noter)
+                replace_security_bulletins(db, settings, names=_noms_du_parc(db, run), note=_noter, http=http)
             except Exception:
                 logger.exception("Le remplacement des bulletins a échoué")
     except VerificationCancelled:

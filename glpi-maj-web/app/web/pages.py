@@ -182,7 +182,7 @@ async def suivi_securite(request: Request, db: Session = Depends(get_db)) -> Red
 @router.get("/sources", response_class=HTMLResponse)
 def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)
-    from app.sources.cache import forced_replacements, source_overview
+    from app.sources.cache import forced_replacements, msrc_history_by_branch, source_overview
 
     return render(
         request,
@@ -190,6 +190,7 @@ def sources_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespons
         apercu=source_overview(db),
         journal=journal(db),
         forcages=forced_replacements(db),
+        historique_msrc=msrc_history_by_branch(db),
         progression=_progress(db),
     )
 

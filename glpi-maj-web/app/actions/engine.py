@@ -23,6 +23,7 @@ from app.actions.versions import (
     highest_version,
     is_outdated,
     parse_version,
+    windows_beyond_history,
     windows_update_level,
 )
 from app.glpi.normalize import canonical_windows_build
@@ -275,26 +276,38 @@ def _windows_patch(db, run, computer, feature: str):
         )
     if not target.get("version"):
         return None
+    moment = utcnow()
+    grace = _runtime().windows_patch_grace_days
+    beyond = windows_beyond_history(build, target, now=moment, grace_days=grace)
     level = windows_update_level(
         build,
         target,
         kev_ids=_kev_ids(db),
-        now=utcnow(),
-        grace_days=_runtime().windows_patch_grace_days,
+        now=moment,
+        grace_days=grace,
     )
     if level is None:
         return None
+    title = "Installer le dernier correctif Windows Update"
+    explanation = ""
+    if beyond:
+        title = "Retard supérieur à l'historique connu"
+        explanation = (
+            f"Le build {build} est plus ancien que le plus ancien build connu de la branche {feature}. "
+            "Retard supérieur à l'historique connu."
+        )
     return _make(
         run,
         computer,
         slug,
         "windows_update",
         level,
-        "Installer le dernier correctif Windows Update",
+        title,
         build,
         str(target.get("version") or ""),
         [],
         target.get("url") or MSRC_GUIDE,
+        explanation,
     )
 
 
