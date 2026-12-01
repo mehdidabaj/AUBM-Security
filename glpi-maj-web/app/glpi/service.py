@@ -861,7 +861,10 @@ def run_verification(
             try:
                 from app.sources.service import replace_security_bulletins
 
-                replace_security_bulletins(db, settings, names=_noms_du_parc(db, run))
+                def _noter(message: str) -> None:
+                    _publish(db, run, 96, message)
+
+                replace_security_bulletins(db, settings, names=_noms_du_parc(db, run), note=_noter)
             except Exception:
                 logger.exception("Le remplacement des bulletins a échoué")
     except VerificationCancelled:
