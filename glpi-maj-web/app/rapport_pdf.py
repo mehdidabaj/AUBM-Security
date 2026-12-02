@@ -157,7 +157,7 @@ def build(report: dict) -> bytes:
                     Paragraph(_text(row["etat"]), normal),
                     Paragraph(_text(row["software"]), normal),
                     Paragraph(_text(row["version"] or "-"), normal),
-                    Paragraph(f'<font color="#1A7F37"><b>{_text(target)} ou plus</b></font>' if target else "-", normal),
+                    Paragraph(f'<font color="#1A7F37"><b>{_text(target)}{"" if target.startswith("Windows") else " ou plus"}</b></font>' if target else "-", normal),
                     Paragraph(bulletins, small),
                     Paragraph(_text(" ; ".join(row["reasons"])), small),
                 ]

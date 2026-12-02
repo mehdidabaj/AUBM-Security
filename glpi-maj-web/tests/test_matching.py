@@ -329,3 +329,16 @@ def test_similar_name_with_very_different_versions_is_to_check():
     # Écart normal (Chrome 120 contre 158) : toujours touché.
     chrome = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 158.0.1"}]
     assert evaluate_poste(catalog, {"software": [{"name": "Google Chrome", "version": "120.0"}]}, chrome)[0].status == TOUCHE
+
+
+def test_windows_10_touched_asks_for_migration():
+    from app.matching import Matcher
+
+    bulletins = [{"reference": "W", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 10 Version 22H2 pour systèmes x64 versions antérieures à 10.0.19045.7846"}]}]
+    matcher = Matcher(load_catalog(), bulletins, None)
+    poste = {"os_name": "Microsoft Windows 10 Professionnel", "os_version": "22H2", "software": []}
+    late = matcher.evaluate(dict(poste, os_build="19045.6456"))["W"][0]
+    assert late.status == TOUCHE and late.target == "Windows 11 (migration)"
+    assert "ESU" in late.reason and "19045.7846" in late.reason
+    # Poste inscrit à ESU et à jour : non touché.
+    assert matcher.evaluate(dict(poste, os_build="19045.7846"))["W"][0].status == NON_TOUCHE

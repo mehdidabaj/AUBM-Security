@@ -37,8 +37,8 @@
         <td>{{ row.grp }}</td>
         <td>{{ row.software }}</td>
         <td><span class="etiquette rouge">{{ row.version }}</span></td>
-        <td>{% if row.target %}<span class="etiquette vert">{{ row.target }} ou plus</span>{% else %}<span class="discret">voir le bulletin</span>{% endif %}</td>
-        <td>{{ row.ranges }}</td>
+        <td>{% if row.target %}<span class="etiquette vert">{{ row.target }}{% if not row.target.startswith('Windows') %} ou plus{% endif %}</span>{% else %}<span class="discret">voir le bulletin</span>{% endif %}</td>
+        <td>{{ row.ranges }}{% if row.reason %}<br><small class="discret">{{ row.reason }}</small>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
