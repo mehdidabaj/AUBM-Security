@@ -74,7 +74,8 @@
   <form method="post" action="/comptes">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Identifiant <input name="username" required></label>
-    <label>Mot de passe <input type="password" name="password" required></label>
+    <label>Mot de passe <input type="password" name="password" minlength="12" required></label>
+    <p class="muted">12 caractères au minimum. Un mot de passe courant est refusé.</p>
     <label>Rôle
       <select name="role">
         <option value="lecture">Lecture</option>
@@ -83,6 +84,15 @@
       </select>
     </label>
     <button type="submit">Créer le compte</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Sessions</h2>
+  <p class="muted">Une session inactive depuis {{ session_idle_minutes }} minutes est fermée. Cette action déconnecte tout le monde, y compris vous.</p>
+  <form method="post" action="/parametres/sessions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Déconnecter toutes les sessions</button>
   </form>
 </section>
 {% endblock %}

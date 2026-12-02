@@ -32,10 +32,17 @@ def create_admin(username: str, password: str, force: bool) -> str:
     settings = load_settings()
     ensure_database_parent(settings)
     command.upgrade(_alembic_config(settings.database_url), "head")
+    from app.auth.service import verifier_mot_de_passe
+
     generated = False
     if not password:
         password = secrets.token_urlsafe(18)
         generated = True
+    try:
+        verifier_mot_de_passe(password, username)
+    except AuthError as exc:
+        print(exc.message, file=sys.stderr)
+        return exc.message
     factory = make_session_factory(make_engine(settings.database_url))
     db = factory()
     try:
@@ -62,6 +69,32 @@ def create_admin(username: str, password: str, force: bool) -> str:
     return f"Administrateur « {username} » enregistré."
 
 
+def _sauvegarde_echec(message: str) -> None:
+    from app.auditlog import record_audit
+    from app.notifications import poser
+    from app.timeutils import utcnow
+
+    settings = load_settings()
+    ensure_database_parent(settings)
+    factory = make_session_factory(make_engine(settings.database_url))
+    db = factory()
+    try:
+        moment = utcnow().strftime("%Y-%m-%dT%H%M")
+        poser(
+            db,
+            empreinte=f"sauvegarde:{moment}",
+            kind="sauvegarde",
+            titre="Sauvegarde en échec",
+            message=(message or "La sauvegarde n'a pas abouti.")[:500],
+            lien="/",
+            cible_role="admin",
+        )
+        record_audit(db, category="sauvegarde", account="système", summary="Sauvegarde en échec", detail=(message or "")[:500])
+        db.commit()
+    finally:
+        db.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Administration de glpi-maj-web")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -74,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--force", action="store_true", help="Remplace le mot de passe s'il existe déjà")
     sub.add_parser("taches", help="Exécute la file des tâches longues jusqu'à l'arrêt du service")
     verifier = sub.add_parser("verifier", help="Lance la vérification planifiée si aucune n'est en cours")
+    echec = sub.add_parser("sauvegarde-echec", help="Signale une sauvegarde en échec")
+    echec.add_argument("message")
+
     verifier.add_argument(
         "--demarrage",
         action="store_true",
@@ -112,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(result)
         finally:
             db.close()
+        return 0
+    if args.command == "sauvegarde-echec":
+        _sauvegarde_echec(args.message)
+        print("Échec de sauvegarde signalé.")
         return 0
     if args.command == "create-admin":
         username = args.username or settings.admin_user or "admin"

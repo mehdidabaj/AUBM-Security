@@ -6,5 +6,6 @@ Type=oneshot
 User=glpimaj
 Group=glpimaj
 Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/glpi-maj-web
 ExecStart=/opt/glpi-maj-web/deploy/backup.sh
 SyslogIdentifier=glpi-maj-web-backup

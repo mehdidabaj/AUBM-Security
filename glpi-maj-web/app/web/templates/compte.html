@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Sécurité du compte{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Sécurité du compte</h1>
+  {% if obligatoire %}
+  <p>La double authentification est obligatoire pour un administrateur.</p>
+  {% else %}
+  <p>La double authentification est facultative pour ce rôle.</p>
+  {% endif %}
+  {% if confirme %}
+  <p class="ok">Double authentification active.</p>
+  {% elif secret %}
+  <p>Clé à enregistrer : <code>{{ secret }}</code></p>
+  <form method="post" action="/compte/totp/confirmer">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Code à 6 chiffres <input name="code" inputmode="numeric" required></label>
+    <button type="submit">Activer</button>
+  </form>
+  {% else %}
+  <form method="post" action="/compte/totp">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Activer la double authentification</button>
+  </form>
+  {% endif %}
+  {% if codes %}
+  <h2>Codes de secours</h2>
+  <p>Notez-les maintenant. Ils ne seront plus affichés.</p>
+  <ul class="liste">
+    {% for code in codes %}
+    <li><code>{{ code }}</code></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

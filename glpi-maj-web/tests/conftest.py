@@ -51,13 +51,20 @@ def client(app):
         yield test_client
 
 
+SECRET_TEST = "JBSWY3DPEHPK3PXP"
+
+
 @pytest.fixture()
 def admin(app):
     from app.auth.service import create_user
 
     db = app.state.SessionLocal()
     try:
-        return create_user(db, "admin", "motdepasse-admin", "admin")
+        user = create_user(db, "admin", "motdepasse-admin", "admin")
+        user.totp_secret = SECRET_TEST
+        user.totp_confirmed = 1
+        db.commit()
+        return user
     finally:
         db.close()
 
@@ -71,8 +78,21 @@ def csrf_from(html: str) -> str:
 def login(client: TestClient, username: str, password: str):
     page = client.get("/connexion")
     token = csrf_from(page.text)
-    return client.post(
+    response = client.post(
         "/connexion",
         data={"username": username, "password": password, "csrf_token": token},
         follow_redirects=False,
     )
+    if response.status_code == 200 and 'name="code"' in response.text:
+        from app.auth.totp import code_actuel
+
+        match = re.search(r'data-secret="([^"]+)"', response.text)
+        secret = match.group(1) if match else getattr(client, "totp_secret", SECRET_TEST)
+        token = csrf_from(response.text)
+        response = client.post(
+            "/connexion/totp",
+            data={"code": code_actuel(secret), "csrf_token": token},
+            follow_redirects=False,
+        )
+        client.totp_secret = secret
+    return response
