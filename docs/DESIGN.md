@@ -15,8 +15,6 @@ La barre latérale se replie par sections : Pilotage, Sécurité, et Administrat
 
 Le thème suit le réglage du navigateur. Le bouton Thème force le clair ou le sombre et le mémorise dans le navigateur. Les pages restent lisibles sur téléphone, tablette, ordinateur et grand écran. L'impression masque la navigation et montre tous les onglets de la fiche poste.
 
-Les cartes du tableau de bord mènent à la liste filtrée. L'anneau reprend la répartition. Le score de risque de 0 à 100 et les dates limites ne sont pas encore calculés : les postes sont classés par priorité, et la section « Actions en retard » le dit explicitement.
+Les cartes du tableau de bord mènent à la liste filtrée. L'anneau reprend la répartition. Le score de 0 à 100 et les dates limites sont sur la fiche et dans En retard. La cloche compte les notifications non lues. Le bandeau de crise reste visible tant qu'une campagne de crise est ouverte.
 
-La cloche ouvre une page vide. Les notifications elles-mêmes arrivent avec les événements du parc.
-
-Les captures d'écran sont dans `docs/captures/` : page de connexion, tableau de bord, fiche d'un poste et recherche.
+Les captures d'écran sont dans `docs/captures/` : page de connexion, tableau de bord, fiche d'un poste et recherche. Les pages ajoutées ensuite (indicateurs, exceptions, code de vérification) reprennent les mêmes cartes et les mêmes couleurs.
