@@ -407,6 +407,11 @@ def distribution_package(version: object) -> str | None:
 
 # --- Windows ----------------------------------------------------------------------------
 
+WINDOWS10_NOTE = (
+    "Windows 10 n'est plus supporté depuis le 14/10/2025 : sans abonnement ESU, ce correctif n'arrivera pas. "
+    "Migrer vers Windows 11."
+)
+
 _WINDOWS = re.compile(r"windows (?:server )?(?:11|10|20(?:08|12|16|19|22|25)(?: r2)?)")
 _FEATURE = re.compile(r"\b(\d{2}h\d|1507|1511|1607|1703|1709|1803|1809|1903|1909)\b")
 
@@ -633,6 +638,17 @@ class Matcher:
         return dict(results)
 
     def _windows_finding(self, reference: str, system_label: str, poste: dict, systems: list[dict]) -> Finding | None:
+        finding = self._windows_finding_raw(reference, system_label, poste, systems)
+        if finding is not None and finding.status == TOUCHE and windows_label(poste.get("os_name")) == "windows 10":
+            # Fin de support le 14/10/2025 : le correctif n'arrive qu'avec l'abonnement ESU.
+            return replace(
+                finding,
+                target="Windows 11 (migration)",
+                reason=WINDOWS10_NOTE + (f" Build corrigé avec ESU : {finding.target}." if finding.target else ""),
+            )
+        return finding
+
+    def _windows_finding_raw(self, reference: str, system_label: str, poste: dict, systems: list[dict]) -> Finding | None:
         from app.msrc import installed_build
 
         version = clean(poste.get("os_build")) or clean(poste.get("os_version"))
