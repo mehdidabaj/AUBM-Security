@@ -73,6 +73,16 @@
 </section>
 
 <section class="carte">
+  <h2>Rapports</h2>
+  <p class="exports">
+    <a class="bouton" href="/export/services.pdf">PDF par service</a>
+    <a class="bouton" href="/export/services.xlsx">Excel par service</a>
+    <a class="bouton" href="/bulletins/export.xlsx?filtre=parc">Excel par bulletin</a>
+  </p>
+  <p class="discret">Les rapports par service listent, pour chaque service, les postes touchés et à vérifier avec les bulletins concernés.</p>
+</section>
+
+<section class="carte">
   <h2>Bulletins qui touchent le plus de postes</h2>
   {% if data.top %}
   <table class="tableau">

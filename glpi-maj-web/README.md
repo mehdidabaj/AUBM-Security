@@ -16,6 +16,7 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - **Tableau de bord** : postes analysés, touchés, à vérifier, non touchés ; bulletins qui touchent le plus de postes ; lancement et suivi de la vérification.
 - **Bulletins** : bulletins CERT-FR (concernant le parc, tous, avis, alertes), recherche par référence, titre, produit ou CVE ; en dépliant un bulletin, les postes touchés et les cas à vérifier ; export Excel.
 - **Postes** : liste filtrable par service et par état ; fiche d'un poste avec ses logiciels et les bulletins qui le touchent.
+- **Rapports par service** (tableau de bord et écran Postes) : PDF et Excel avec un résumé par service, puis, service par service, les postes touchés et à vérifier et les bulletins concernés. Depuis l'écran Postes, le filtre de service est appliqué.
 - **Paramètres** (administrateur) : comptes (administrateur ou lecture) et test de connexion à GLPI et à CERT-FR.
 
 ## Règles de comparaison
@@ -62,6 +63,6 @@ Après modification, relancez une vérification.
 
 ## Technique
 
-Python 3.11, Uvicorn, Jinja2, openpyxl, SQLite (bibliothèque standard). Apache publie le port 8090 et relaie vers Uvicorn sur 127.0.0.1:8001. Sauvegarde quotidienne de la base dans `/var/backups/glpi-maj-web/` (30 jours).
+Python 3.11, Uvicorn, Jinja2, openpyxl, reportlab, SQLite (bibliothèque standard). Apache publie le port 8090 et relaie vers Uvicorn sur 127.0.0.1:8001. Sauvegarde quotidienne de la base dans `/var/backups/glpi-maj-web/` (30 jours).
 
 Tests : `python3 -m pytest` dans `glpi-maj-web/`.

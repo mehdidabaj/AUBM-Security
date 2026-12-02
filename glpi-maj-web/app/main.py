@@ -250,6 +250,41 @@ def create_app(settings: Settings | None = None) -> App:
 
         return with_user(handler)(request)
 
+    def _service_export(request: Request, kind: str) -> Response:
+        service = request.arg("service")
+        with database() as connection:
+            report = queries.service_report(connection, service)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+        from app.matching import strip_accents
+
+        ascii_name = strip_accents(service).encode("ascii", "ignore").decode()
+        suffix = "-" + "".join(char if char.isalnum() else "-" for char in ascii_name)[:40] if service else ""
+        if kind == "pdf":
+            from app.rapport_pdf import build
+
+            return Response(
+                build(report),
+                200,
+                "application/pdf",
+                headers=[("content-disposition", f'attachment; filename="rapport-par-service{suffix}-{stamp}-GMT.pdf"')],
+            )
+        from app.export import workbook_by_service
+
+        return Response(
+            workbook_by_service(report),
+            200,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers=[("content-disposition", f'attachment; filename="rapport-par-service{suffix}-{stamp}-GMT.xlsx"')],
+        )
+
+    @app.route("GET", "/export/services.pdf")
+    def export_services_pdf(request: Request) -> Response:
+        return with_user(lambda request: _service_export(request, "pdf"))(request)
+
+    @app.route("GET", "/export/services.xlsx")
+    def export_services_xlsx(request: Request) -> Response:
+        return with_user(lambda request: _service_export(request, "xlsx"))(request)
+
     @app.route("GET", "/bulletins/{reference}")
     def bulletin_detail(request: Request) -> Response:
         def handler(request: Request) -> Response:

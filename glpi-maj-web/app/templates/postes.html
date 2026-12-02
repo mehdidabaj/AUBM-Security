@@ -14,6 +14,10 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Nom du poste" aria-label="Nom du poste">
   <button type="submit" class="bouton">Filtrer</button>
   {% if service or etat or q %}<a href="/postes">Effacer</a>{% endif %}
+  <span class="droite exports">
+    <a class="bouton" href="/export/services.pdf{{ '?service=' ~ (service | urlencode) if service }}">PDF par service</a>
+    <a class="bouton" href="/export/services.xlsx{{ '?service=' ~ (service | urlencode) if service }}">Excel par service</a>
+  </span>
 </form>
 <p class="discret">{{ total }} poste{{ 's' if total > 1 }}</p>
 {% if items %}

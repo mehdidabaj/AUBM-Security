@@ -260,3 +260,72 @@ def export_rows(connection: sqlite3.Connection, filtre: str = "parc", query: str
                 ]
             )
     return lines
+
+
+SANS_SERVICE = "Sans service"
+
+
+def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
+    """Résultats regroupés par service : résumé de chaque service et lignes poste / bulletin."""
+    kev = exploited(connection)
+    statuses = poste_statuses(connection)
+    summary: dict[str, dict] = {}
+    for row in connection.execute("SELECT glpi_id, grp FROM postes"):
+        name = row["grp"] or SANS_SERVICE
+        if service and name != service:
+            continue
+        entry = summary.setdefault(name, {"service": name, "postes": 0, "touches": 0, "a_verifier": 0, "exploites": 0})
+        entry["postes"] += 1
+        status = statuses.get(row["glpi_id"], NON_TOUCHE)
+        if status == TOUCHE:
+            entry["touches"] += 1
+        elif status == A_VERIFIER:
+            entry["a_verifier"] += 1
+    exploited_postes: dict[str, set[int]] = {}
+    groups: dict[str, list[dict]] = {}
+    for row in connection.execute(
+        "SELECT results.*, postes.name, postes.grp, bulletins.title, bulletins.kind, bulletins.revised, bulletins.url "
+        "FROM results JOIN postes ON postes.glpi_id = results.glpi_id "
+        "JOIN bulletins ON bulletins.reference = results.reference"
+    ):
+        name = row["grp"] or SANS_SERVICE
+        if service and name != service:
+            continue
+        is_exploited = row["reference"] in kev
+        if is_exploited and row["status"] == TOUCHE:
+            exploited_postes.setdefault(name, set()).add(row["glpi_id"])
+        groups.setdefault(name, []).append(
+            {
+                "poste": row["name"],
+                "glpi_id": row["glpi_id"],
+                "status": row["status"],
+                "etat": STATUS_LABELS.get(row["status"], row["status"]),
+                "reference": row["reference"],
+                "title": row["title"],
+                "kind": "Alerte" if row["kind"] == "alerte" else "Avis",
+                "date": (row["revised"] or "")[:10],
+                "exploitee": is_exploited,
+                "software": row["software"],
+                "version": row["version"],
+                "ranges": row["ranges"],
+                "reason": row["reason"],
+                "url": row["url"],
+            }
+        )
+    for name, postes_set in exploited_postes.items():
+        if name in summary:
+            summary[name]["exploites"] = len(postes_set)
+    for rows in groups.values():
+        rows.sort(key=lambda item: (item["poste"].lower(), item["status"] != TOUCHE, not item["exploitee"], item["reference"]))
+    ordered = sorted(summary.values(), key=lambda item: (-item["exploites"], -item["touches"], item["service"].lower()))
+    totals = {
+        key: sum(item[key] for item in ordered) for key in ("postes", "touches", "a_verifier", "exploites")
+    }
+    return {
+        "services": ordered,
+        "groups": {item["service"]: groups.get(item["service"], []) for item in ordered},
+        "totals": totals,
+        "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),
+        "resultats_du": get_meta(connection, "resultats_du"),
+        "filtre_service": service,
+    }
