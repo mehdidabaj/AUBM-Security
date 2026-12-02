@@ -5,11 +5,18 @@ from app.models.audit import AlertDecision, AuditEvent
 from app.models.auth import AppSetting, SessionToken, User
 from app.models.history import DocumentGenere, SecurityWatch, SoftwareChange
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
+from app.models.risque import Assignation, Campagne, Echeance, Ouverture, Portee, ScorePoste
 from app.models.sources import BulletinForce, MsrcBuild, SourceCache, SourceRun
 from app.models.taches import Synthese, Tache
 
 __all__ = [
     "ActionFollowUp",
+    "Assignation",
+    "Campagne",
+    "Echeance",
+    "Ouverture",
+    "Portee",
+    "ScorePoste",
     "AlertDecision",
     "AlertDisposition",
     "AuditEvent",

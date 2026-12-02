@@ -82,6 +82,13 @@ def _motif(terme: str) -> str:
     return f"%{propre}%"
 
 
+def _notes_risque(db: Session, run: CheckRun) -> dict[int, int]:
+    from app.actions.risque import assurer_risque, scores_du_run
+
+    assurer_risque(db, run)
+    return scores_du_run(db, run.id)
+
+
 def _ligne_poste(settings: Settings, computer: ComputerRecord, actions: list[ComputedAction], count_low: bool, en_cours: bool) -> dict:
     if en_cours and not actions:
         priority = "lecture"
@@ -175,7 +182,12 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
             )
         )
         grouped = _actions_des(db, run, [item.glpi_id for item in computers])
-        rows = [_ligne_poste(settings, computer, grouped.get(computer.glpi_id, []), count_low, en_cours) for computer in computers]
+        notes = _notes_risque(db, run)
+        rows = []
+        for computer in computers:
+            ligne = _ligne_poste(settings, computer, grouped.get(computer.glpi_id, []), count_low, en_cours)
+            ligne["score"] = notes.get(computer.glpi_id, 0)
+            rows.append(ligne)
         return {
             "run": run,
             "en_cours": en_cours,
@@ -229,6 +241,7 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         )
     )
     grouped = actions_by_computer(db, run)
+    notes = _notes_risque(db, run)
     rows = []
     for computer in computers:
         if params.get("service") and computer.group_name != params["service"]:
@@ -238,6 +251,7 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         if ids_recherche is not None and computer.glpi_id not in ids_recherche:
             continue
         ligne = _ligne_poste(settings, computer, grouped.get(computer.glpi_id, []), count_low, en_cours)
+        ligne["score"] = notes.get(computer.glpi_id, 0)
         if params.get("priorite") and ligne["priorite"] != params["priorite"]:
             continue
         if params.get("a_jour") == "oui" and not ligne["a_jour"]:
@@ -247,8 +261,13 @@ def computer_views(db: Session, settings: Settings, params: dict) -> dict:
         rows.append(ligne)
     sort = tri
     reverse = params.get("sens") == "desc"
+    if (params.get("priorite") or "").strip() and sort == "nom" and params.get("sens") not in {"asc", "desc"}:
+        sort = "score"
+        reverse = True
 
     def key(row):
+        if sort == "score":
+            return row.get("score") or 0
         if sort == "priorite":
             order = {"critique": 0, "important": 1, "faible": 2, "a_verifier": 3, "non_evalue": 4, "lecture": 5, "a_jour": 6}
             return order.get(row["priorite"], 9)
@@ -396,8 +415,10 @@ def dashboard(db: Session, settings: Settings) -> dict:
     stockee = _lire_synthese(db, run)
     if stockee is None:
         stockee = memoriser_synthese(db, run)
+    from app.actions.risque import assurer_risque, compter_retards, lister_echeances, top_par_score
     from app.history import corrections_recentes
 
+    assurer_risque(db, run)
     precedent = db.scalar(
         select(CheckRun)
         .where(CheckRun.status == "success", CheckRun.id < run.id)
@@ -411,6 +432,9 @@ def dashboard(db: Session, settings: Settings) -> dict:
         "evolution": _evolution(db),
         **stockee,
         "corrections": corrections_recentes(db, precedent),
+        "top_postes": top_par_score(db, run.id),
+        "retards": compter_retards(db, run.id),
+        "echeances": [ligne for ligne in lister_echeances(db, run.id) if ligne["etat"] == "en_retard"][:5],
     }
 
 
@@ -580,10 +604,66 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
                 "kev": any(isinstance(cve, dict) and cve.get("kev") for cve in cves),
             }
         )
+    from app.actions.risque import (
+        LIBELLES_CRITICITE,
+        LIBELLES_EXPOSITION,
+        LIBELLES_ETAT,
+        assurer_risque,
+        etat_delai,
+        poids_de,
+        profil_de,
+        score_poste,
+    )
+    from app.models.risque import Assignation, Echeance, Ouverture, Portee, ScorePoste
+
+    assurer_risque(db, run)
+    score_ligne = db.scalar(select(ScorePoste).where(ScorePoste.glpi_id == glpi_id))
+    index_portee = {(ligne.genre, ligne.cle): ligne for ligne in db.scalars(select(Portee))}
+    criticite, exposition, responsable = profil_de(computer, index_portee)
+    cles = [item["action"].action_key for item in detailed]
+    ouvertures = {}
+    if cles:
+        ouvertures = {
+            cle: moment
+            for cle, moment in db.execute(select(Ouverture.action_key, Ouverture.opened_at).where(Ouverture.action_key.in_(cles)))
+        }
+    echeances = {
+        ligne.action_key: ligne
+        for ligne in db.scalars(select(Echeance).where(Echeance.check_run_id == run.id, Echeance.glpi_id == glpi_id))
+    }
+    assignees = {
+        (ligne.genre, ligne.cle): ligne.assignee
+        for ligne in db.scalars(
+            select(Assignation).where(
+                ((Assignation.genre == "poste") & (Assignation.cle == str(glpi_id)))
+                | ((Assignation.genre == "action") & (Assignation.cle.in_(cles or ["-"])))
+            )
+        )
+    }
+    poids = poids_de(db)
+    moment = utcnow()
+    ancien = inventory_is_old(computer, moment)
+    for item in detailed:
+        action = item["action"]
+        item["score_action"] = score_poste([action], criticite, exposition, poids, ouvertures, moment, ancien)[0]
+        item["assignee"] = assignees.get(("action", action.action_key), "")
+        echeance = echeances.get(action.action_key)
+        if echeance is None:
+            item["echeance"] = None
+            continue
+        code, age = etat_delai(echeance.opened_at, echeance.delai_jours, moment)
+        item["echeance"] = {
+            "limite": echeance.opened_at + timedelta(days=echeance.delai_jours),
+            "etat": code,
+            "libelle": LIBELLES_ETAT[code],
+            "age": age,
+            "jours": echeance.delai_jours,
+        }
     detailed.sort(
         key=lambda item: (
             0 if item["kev"] else 1,
             -SEVERITY_RANK.get(item["action"].severity, 0),
+            -item["score_action"],
             item["action"].title.lower(),
         )
     )
@@ -607,6 +687,16 @@ def computer_detail(db: Session, settings: Settings, glpi_id: int) -> dict | Non
         "inventaire_ancien": inventory_is_old(computer),
         "en_cours": run.status == "running",
         "lien": glpi_computer_url(settings, glpi_id),
+        "score": score_ligne.score if score_ligne is not None else 0,
+        "explication_score": score_ligne.explication if score_ligne is not None else "",
+        "profil": {
+            "criticite": criticite,
+            "criticite_libelle": LIBELLES_CRITICITE.get(criticite, criticite),
+            "exposition": exposition,
+            "exposition_libelle": LIBELLES_EXPOSITION.get(exposition, exposition),
+            "responsable": responsable,
+        },
+        "assignee_poste": assignees.get(("poste", str(glpi_id)), ""),
         "resume_plan": {
             "nombre": len(detailed),
             "kev": sum(1 for item in detailed if item["kev"]),

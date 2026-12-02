@@ -33,6 +33,27 @@
   <p class="notice">Inventaire ancien : le contact agent ou la mise à jour d'inventaire dépasse le délai configuré. {% if detail.a_jour %}Le poste est à jour seulement avec cette réserve.{% endif %}</p>
   {% endif %}
   <p><a href="{{ detail.lien }}" target="_blank" rel="noopener">Fiche GLPI</a></p>
+  {% if role_rank[user.role] >= role_rank["admin"] %}
+  <form method="post" action="/postes/{{ detail.computer.glpi_id }}/portee" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Criticité
+      <select name="criticite">
+        <option value="">Par défaut</option>
+        {% for cle, libelle in [("basse", "Basse"), ("normale", "Normale"), ("haute", "Haute"), ("vitale", "Vitale")] %}
+        <option value="{{ cle }}" {% if detail.profil.criticite == cle %}selected{% endif %}>{{ libelle }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Exposition
+      <select name="exposition">
+        {% for cle, libelle in [("interne", "Interne"), ("exterieur", "Accessible depuis l'extérieur"), ("nomade", "Nomade")] %}
+        <option value="{{ cle }}" {% if detail.profil.exposition == cle %}selected{% endif %}>{{ libelle }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Enregistrer le poste</button>
+  </form>
+  {% endif %}
   <nav class="tabs" aria-label="Fiche du poste">
     <a href="#plan">Plan d'action</a>
     <a href="#resume">Résumé</a>
@@ -118,7 +139,9 @@
     {% if detail.resume_plan.minutes %}Durée estimée {{ detail.resume_plan.minutes }} min{% if detail.resume_plan.a_planifier %}, et des actions à planifier{% endif %}.{% elif detail.resume_plan.a_planifier %}Durée à planifier.{% endif %}
     {% if detail.resume_plan.redemarrage %}Un redémarrage est à prévoir.{% endif %}
   </p>
-  <p class="muted">L'ordre suit la faille exploitée, puis la priorité. Le score 0-100 n'est pas encore calculé.</p>
+  <p>Score {{ detail.score }} / 100. {{ detail.explication_score }}</p>
+  <p class="muted">Criticité {{ detail.profil.criticite_libelle }}, exposition {{ detail.profil.exposition_libelle }}{% if detail.profil.responsable %}, responsable {{ detail.profil.responsable }}{% endif %}{% if detail.assignee_poste %}, poste assigné à {{ detail.assignee_poste }}{% endif %}.</p>
+  <p class="muted">L'ordre suit la faille exploitée, puis la priorité, puis le score.</p>
   {% endif %}
   {% if detail.documents_perimes %}
   <p class="notice">Le document déjà généré ne correspond plus au plan. Régénérer.</p>
@@ -157,6 +180,9 @@
     <p><a href="{{ item.guide.lien }}" target="_blank" rel="noopener">Lien officiel</a></p>
     {% endif %}
     <p>Vérifier : {{ item.guide.verification }}</p>
+    {% if item.echeance %}
+    <p>Date limite {{ item.echeance.limite|gmt }} (heure GMT). {{ item.echeance.libelle }}. Âge {{ item.echeance.age }} jour(s), délai {{ item.echeance.jours }} jour(s).</p>
+    {% endif %}
     {% if item.action.installed_version or item.action.target_version %}
     <div class="version-compare">
       <div><span>Installé</span><strong>{{ item.action.installed_version or "—" }}</strong></div>
@@ -236,6 +262,13 @@
         <textarea name="comment" rows="2">{{ item.suivi.comment if item.suivi else "" }}</textarea>
       </label>
       <button type="submit">Enregistrer le suivi</button>
+    </form>
+    <form method="post" action="/postes/{{ detail.computer.glpi_id }}/assignation" class="suivi">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="genre" value="action">
+      <input type="hidden" name="cle" value="{{ item.action.action_key }}">
+      <label>Assigner à <input name="assignee" value="{{ item.assignee }}" placeholder="Identifiant"></label>
+      <button type="submit">Assigner l'action</button>
     </form>
     {% elif item.suivi %}
     <p>Suivi : {{ statuts.get(item.suivi.status, item.suivi.status) }} — {{ item.suivi.technician }} — {{ item.suivi.comment }}</p>

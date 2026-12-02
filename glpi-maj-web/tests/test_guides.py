@@ -17,7 +17,8 @@ def test_plan_guides_script_et_csv(client, admin):
     assert "winget upgrade --id Google.Chrome -e" in chrome.text
     assert "Cette mise à jour corrige" in chrome.text or "Failles" in chrome.text
     assert "learn.microsoft.com" in chrome.text
-    assert "Le score 0-100 n'est pas encore calculé" in chrome.text
+    assert "Score " in chrome.text
+    assert "/ 100" in chrome.text
 
     windows = client.get("/postes/4")
     assert "learn.microsoft.com/windows/release-health" in windows.text

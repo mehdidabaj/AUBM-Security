@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Campagnes{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Campagnes</h1>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  <table>
+    <thead><tr><th>Titre</th><th>Origine</th><th>Responsable</th><th>Date cible</th><th>Restants</th><th>Postes</th><th></th></tr></thead>
+    <tbody>
+      {% for ligne in campagnes %}
+      <tr>
+        <td>{{ ligne.titre }}</td>
+        <td>{{ ligne.origine }}</td>
+        <td>{{ ligne.responsable or "—" }}</td>
+        <td>{{ ligne.date_cible|gmt }}</td>
+        <td>{{ ligne.restants }}</td>
+        <td>{{ ligne.postes }}</td>
+        <td>
+          {% if not ligne.cloturee and role_rank[user.role] >= role_rank["technicien"] %}
+          <form method="post" action="/campagnes/{{ ligne.id }}/cloture">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Clôturer</button>
+          </form>
+          {% elif ligne.cloturee %}Clôturée{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7">Aucune campagne.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if role_rank[user.role] >= role_rank["technicien"] %}
+<section class="card">
+  <h2>Nouvelle campagne</h2>
+  <form method="post" action="/campagnes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Titre <input name="titre" required></label>
+    <label>Responsable <input name="responsable" value="{{ user.username }}"></label>
+    <label>Date cible <input type="date" name="date_cible"></label>
+    <label>Service
+      <select name="service">
+        <option value="">Tous les postes avec une action</option>
+        {% for service in services %}
+        <option value="{{ service }}">{{ service }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Créer la campagne</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
