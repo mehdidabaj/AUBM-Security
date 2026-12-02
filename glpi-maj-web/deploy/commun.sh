@@ -115,7 +115,7 @@ controler_sante() {
     local port essai
     port="$(lire_reglage "$CONFIG" APP_PORT 8001)"
     for essai in $(seq 1 30); do
-        if curl -fsS -o /dev/null "http://127.0.0.1:${port}/connexion"; then
+        if curl -fs -o /dev/null "http://127.0.0.1:${port}/connexion"; then
             return 0
         fi
         sleep 1

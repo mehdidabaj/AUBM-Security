@@ -108,7 +108,7 @@ def run(settings: Settings, verification_id: int) -> None:
         counts = _step_compare(connection, progress)
         message = (
             f"{counts['postes']} postes analysés, {counts['touches']} touchés, {counts['a_verifier']} à vérifier, "
-            f"{counts['bulletins']} bulletins touchant le parc."
+            f"{counts['bulletins']} bulletins avec des postes touchés."
         )
         extra = " ".join(note for note in notes if note)
         if extra:
