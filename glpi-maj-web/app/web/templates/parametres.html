@@ -48,6 +48,22 @@
 </section>
 
 <section class="card">
+  <h2>Notifications</h2>
+  <form method="post" action="/parametres/notifications">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="check"><input type="checkbox" name="notifications" {% if notifications_actives %}checked{% endif %}> Centre de notifications</label>
+    <button type="submit">Enregistrer</button>
+  </form>
+  <h2>Courriel SMTP</h2>
+  <p>{% if smtp.actif %}SMTP activé{% else %}SMTP désactivé{% endif %}. Hôte {{ smtp.hote }}, port {{ smtp.port }}. Expéditeur {{ smtp.expediteur }}. Destinataire {{ smtp.destinataire }}. Synthèse à partir de {{ smtp.heure }} heure GMT. Mot de passe {{ smtp.mot_de_passe }}. TLS {% if smtp.tls %}oui{% else %}non{% endif %}.</p>
+  <p class="muted">Ces valeurs se règlent dans config.env. Une ligne déjà présente n'est pas réécrite.</p>
+  <form method="post" action="/parametres/courriel-test">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Envoyer un test</button>
+  </form>
+</section>
+
+<section class="card">
   <h2>Service web</h2>
   <p>Processus Uvicorn : {{ web_workers }}. Le réglage <code>WEB_WORKERS</code> (défaut 2) est lu au démarrage du service. Les tâches longues sont prises par <code>glpi-maj-web-taches</code> lorsque <code>TACHES_EXTERNE</code> vaut oui.</p>
 </section>

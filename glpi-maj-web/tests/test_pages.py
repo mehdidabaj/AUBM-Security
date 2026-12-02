@@ -145,7 +145,8 @@ def test_parametres_glpi_et_sources(client, admin, monkeypatch):
     assert "Règles fixes" not in page.text
     assert "Seuils de sévérité" not in page.text
     assert "Planification" not in page.text
-    assert "Courriel" not in page.text
+    assert "SMTP désactivé" in page.text
+    assert "Envoyer un test" in page.text
     assert "Vérifications conservées" in page.text
     token = csrf_from(page.text)
     report = client.post("/parametres/glpi-test", data={"csrf_token": token})

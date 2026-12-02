@@ -100,8 +100,99 @@ def recherche(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
 
 @router.get("/notifications", response_class=HTMLResponse)
 def notifications(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    user = require_user(request, db)
+    from app.notifications import lister, preference_de
+
+    return render(
+        request,
+        "notifications.html",
+        lignes=lister(db, user),
+        preference=preference_de(db, user.username),
+    )
+
+
+@router.get("/notifications/compteur", response_class=HTMLResponse)
+def compteur_notifications(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)
-    return render(request, "notifications.html")
+    return render(request, "cloche.html")
+
+
+@router.post("/notifications/{notification_id}/lu", response_class=HTMLResponse)
+async def lire_notification(notification_id: int, request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db)
+    from app.notifications import marquer_lu
+
+    marquer_lu(db, user, notification_id)
+    return HTMLResponse(f'<article id="notif-{notification_id}"><p>Lu.</p></article>')
+
+
+@router.post("/notifications/lu", response_class=HTMLResponse)
+async def lire_toutes(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db)
+    from app.notifications import lister, tout_lu
+
+    tout_lu(db, user)
+    if request.headers.get("hx-request"):
+        return render(request, "notifications_liste.html", lignes=lister(db, user))
+    return RedirectResponse("/notifications", status_code=303)
+
+
+@router.post("/notifications/preferences")
+async def sauver_preferences(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db)
+    form = await request.form()
+    from app.notifications import sauver_preference
+
+    sauver_preference(
+        db,
+        user.username,
+        str(form.get("email") or ""),
+        "immediat" in form,
+        "synthese" in form,
+        "rapport" in form,
+    )
+    return RedirectResponse("/notifications", status_code=303)
+
+
+@router.get("/crise", response_class=HTMLResponse)
+def crise(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.notifications import etat_crises
+
+    return render(request, "crise.html", crises=etat_crises(db), message=request.query_params.get("message", ""))
+
+
+@router.get("/crise/suivi", response_class=HTMLResponse)
+def crise_suivi(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.notifications import etat_crises
+
+    return render(request, "crise_corps.html", crises=etat_crises(db))
+
+
+@router.post("/crise")
+async def ouvrir_crise(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.notifications import ouvrir_crise_manuelle
+
+    ouvrir_crise_manuelle(db, str(form.get("titre") or ""), str(form.get("cve") or ""), user.username)
+    return RedirectResponse("/crise", status_code=303)
+
+
+@router.post("/crise/{crise_id}/cloture")
+async def fermer_crise(crise_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    from app.notifications import cloturer_crise
+
+    cloturer_crise(db, crise_id, user.username)
+    db.commit()
+    return RedirectResponse("/crise", status_code=303)
 
 
 @router.get("/postes", response_class=HTMLResponse)
@@ -318,6 +409,8 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         poids=poids_de(db),
         delais=delais_de(db),
         poids_libelles=[(cle, _LIBELLES_POINTS[cle]) for cle in POIDS],
+        notifications_actives=_notifications_actives(db),
+        smtp=_smtp_affiche(request),
     )
 
 
@@ -622,6 +715,9 @@ def export_excel(request: Request, db: Session = Depends(get_db)) -> Response:
     from app.exports.excel import build_workbook
 
     payload = build_workbook(db, request.app.state.settings)
+    from app.notifications import signaler_rapport
+
+    signaler_rapport(db, "excel")
     return Response(
         content=payload,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -635,6 +731,9 @@ def export_pdf(request: Request, db: Session = Depends(get_db)) -> Response:
     from app.exports.pdf import build_pdf
 
     payload = build_pdf(db, request.app.state.settings)
+    from app.notifications import signaler_rapport
+
+    signaler_rapport(db, "pdf")
     return Response(
         content=payload,
         media_type="application/pdf",
@@ -863,8 +962,12 @@ async def assigner(glpi_id: int, request: Request, db: Session = Depends(get_db)
 
     genre = str(form.get("genre") or "action")
     cle = str(form.get("cle") or glpi_id)
-    sauver_assignation(db, genre, cle, str(form.get("assignee") or ""))
+    assignee = str(form.get("assignee") or "")
+    sauver_assignation(db, genre, cle, assignee)
     record_audit(db, category="assignation", account=user.username, summary=f"Assignation {genre} {cle}")
+    from app.notifications import signaler_assignation
+
+    signaler_assignation(db, glpi_id, genre, cle, assignee)
     db.commit()
     return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
 
@@ -943,6 +1046,48 @@ def _contexte_organisation(db: Session, message: str) -> dict:
         "criticites": [(cle, LIBELLES_CRITICITE[cle]) for cle in CRITICITES],
         "expositions": [(cle, LIBELLES_EXPOSITION[cle]) for cle in EXPOSITIONS],
     }
+
+
+def _notifications_actives(db: Session) -> bool:
+    from app.notifications import centre_actif
+
+    return centre_actif(db)
+
+
+def _smtp_affiche(request: Request) -> dict:
+    settings = request.app.state.settings
+    return {
+        "actif": settings.smtp_enabled,
+        "hote": settings.smtp_host or "—",
+        "port": settings.smtp_port,
+        "expediteur": settings.smtp_from or "—",
+        "destinataire": settings.smtp_to or "—",
+        "heure": settings.smtp_digest_hour,
+        "mot_de_passe": "renseigné" if settings.smtp_password else "non renseigné",
+        "tls": settings.smtp_tls,
+    }
+
+
+@router.post("/parametres/notifications")
+async def sauver_notifications(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    set_setting(db, "notifications_actives", "notifications" in form)
+    from app.auditlog import record_audit
+
+    record_audit(db, category="parametre", account=user.username, summary="Centre de notifications enregistré")
+    db.commit()
+    return _retour("Centre de notifications enregistré.")
+
+
+@router.post("/parametres/courriel-test")
+async def tester_courriel(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    from app.notifications import file_test
+
+    return _retour(file_test(db, request.app.state.settings, user.username))
 
 
 def _retour(message: str) -> RedirectResponse:

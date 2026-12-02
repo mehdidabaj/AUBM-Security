@@ -82,6 +82,15 @@ class Settings:
     https_key: str
     web_workers: int
     taches_externe: bool
+    smtp_enabled: bool
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
+    smtp_to: str
+    smtp_tls: bool
+    smtp_digest_hour: int
 
     @property
     def demo_active(self) -> bool:
@@ -150,6 +159,15 @@ def load_settings(env_file: str | None = None) -> Settings:
         https_key=get("HTTPS_KEY", "").strip(),
         web_workers=_positive(get("WEB_WORKERS", "2"), 2),
         taches_externe=_bool(get("TACHES_EXTERNE", "non")),
+        smtp_enabled=_bool(get("SMTP_ENABLED", "non")),
+        smtp_host=get("SMTP_HOST", "").strip(),
+        smtp_port=_positive(get("SMTP_PORT", "25"), 25),
+        smtp_user=get("SMTP_USER", ""),
+        smtp_password=get("SMTP_PASSWORD", ""),
+        smtp_from=get("SMTP_FROM", "").strip(),
+        smtp_to=get("SMTP_TO", "").strip(),
+        smtp_tls=_bool(get("SMTP_TLS", "non")),
+        smtp_digest_hour=_heure(get("SMTP_DIGEST_HOUR", "7")),
     )
 
 
@@ -172,6 +190,17 @@ def _auto_check_hours(get, file_values: dict[str, str]) -> int:
     if ("AUTO_CHECK_TIME" in os.environ or "AUTO_CHECK_TIME" in file_values) and not get("AUTO_CHECK_TIME", "").strip():
         return 0
     return 1
+
+
+def _heure(value: str) -> int:
+    """Heure GMT de la synthèse, de 0 à 23. Une valeur illisible reste 7."""
+    try:
+        parsed = int(str(value).strip())
+    except ValueError:
+        return 7
+    if 0 <= parsed <= 23:
+        return parsed
+    return 7
 
 
 def _positive(value: str, default: int) -> int:

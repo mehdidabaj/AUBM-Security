@@ -160,6 +160,9 @@ def _expire_if_stale(db: Session, run: CheckRun) -> CheckRun:
         run.message = "La vérification a été interrompue."
         run.finished_at = utcnow()
         db.commit()
+        from app.notifications import signaler_echec
+
+        signaler_echec(db, run)
     return run
 
 
@@ -270,6 +273,10 @@ def save_check(
         )
     db.commit()
     db.refresh(run)
+    if error:
+        from app.notifications import signaler_echec
+
+        signaler_echec(db, run)
     if not error:
         from app.actions.engine import compute_check
 
@@ -751,6 +758,10 @@ def abandon_running(db: Session) -> int:
         run.finished_at = utcnow()
     if rows:
         db.commit()
+        from app.notifications import signaler_echec
+
+        for run in rows:
+            signaler_echec(db, run)
     return len(rows)
 
 
@@ -918,6 +929,9 @@ def _spawn_verification(app, run_id: int) -> None:
                 run.message = "La vérification a échoué."
                 run.finished_at = utcnow()
                 db.commit()
+                from app.notifications import signaler_echec
+
+                signaler_echec(db, run)
         finally:
             db.close()
 

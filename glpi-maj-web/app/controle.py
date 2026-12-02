@@ -126,7 +126,9 @@ def _sonde_glpi(settings: Settings) -> None:
 def _courriel(settings: Settings) -> list[tuple[str, str]]:
     if not bool(getattr(settings, "smtp_enabled", False)):
         return [("OK", "Envoi d'e-mails désactivé.")]
-    return [("ATTENTION", "Envoi d'e-mails activé, le serveur SMTP n'est pas encore contrôlé.")]
+    if not getattr(settings, "smtp_host", "") or not getattr(settings, "smtp_from", ""):
+        return [("ATTENTION", "Envoi d'e-mails activé, le serveur SMTP n'est pas encore contrôlé.")]
+    return [("OK", "Serveur SMTP renseigné, non contacté par le contrôle.")]
 
 
 def _audit() -> list[tuple[str, str]]:

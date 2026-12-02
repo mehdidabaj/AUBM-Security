@@ -368,6 +368,14 @@ table, input, select, textarea, .action { background: var(--card); color: inheri
   margin: 0.4rem 1.4rem 0;
 }
 .banner { margin: 0; border-radius: 0; }
+.crise-bandeau {
+  background: #9f1239;
+  color: #fff;
+  margin: 0;
+  padding: 0.65rem 1rem;
+  font-weight: 700;
+}
+.crise-bandeau a { color: #fff; }
 .badge.a_verifier { background: #92400e; }
 .badge.non_evalue { background: #475569; }
 :root[data-theme="sombre"] {

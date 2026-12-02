@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Centre de notifications (cloche, lectures, ciblage) et mode crise. Courriel SMTP interne désactivé par défaut.
 - Score de risque 0-100, délais, criticité et exposition par service ou par poste, assignation et campagnes.
 - Une version corrigée constatée dans GLPI sort du plan. L'historique distingue « Corrigé automatiquement » et « Corrigé et confirmé ». Un retour de version rouvre l'action.
 - Plan d'action par poste : commande à copier, durée, redémarrage, lien officiel. Guides surchargeables par l'administrateur. Script à relire, jamais exécuté. Fiches PDF. « Marquer comme fait » attend le prochain inventaire.
