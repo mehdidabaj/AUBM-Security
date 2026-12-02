@@ -114,6 +114,8 @@ def executer_suivante(db: Session, settings: Settings) -> bool:
     tache = db.scalar(select(Tache).where(Tache.etat == "en_attente").order_by(Tache.id).limit(1))
     if tache is None:
         return False
+    if tache.genre == "verification" and _attend_la_fin(db, tache):
+        return False
     if tache.genre == "verification" and _autre_verification(db, tache.id):
         return False
     moment = utcnow()
@@ -173,11 +175,29 @@ def _verification_active(db: Session) -> Tache | None:
     run = _run_de(db, tache)
     if run is not None and run.status == "running":
         return tache
+    if run is None and _charge(tache).get("apres_automatique"):
+        return tache
     tache.etat = "echec"
     tache.terminee_at = utcnow()
     tache.message = "Remplacée : la vérification n'était plus en cours."
     db.commit()
     return None
+
+
+def _attend_la_fin(db: Session, tache: Tache) -> bool:
+    """La vérification manuelle attend que le passage automatique se soit arrêté."""
+    charge = _charge(tache)
+    if not charge.get("apres_automatique") or isinstance(charge.get("run_id"), int):
+        return False
+    return db.scalar(select(CheckRun.id).where(CheckRun.status == "running").limit(1)) is not None
+
+
+def _charge(tache: Tache) -> dict:
+    try:
+        charge = json.loads(tache.charge or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return charge if isinstance(charge, dict) else {}
 
 
 def _autre_verification(db: Session, tache_id: int) -> bool:
@@ -194,24 +214,23 @@ def _autre_verification(db: Session, tache_id: int) -> bool:
 
 
 def _run_de(db: Session, tache: Tache) -> CheckRun | None:
-    try:
-        charge = json.loads(tache.charge or "{}")
-    except json.JSONDecodeError:
-        return None
-    run_id = charge.get("run_id")
+    run_id = _charge(tache).get("run_id")
     if not isinstance(run_id, int):
         return None
     return db.get(CheckRun, run_id)
 
 
 def _faire(db: Session, settings: Settings, tache: Tache) -> None:
-    try:
-        charge = json.loads(tache.charge or "{}")
-    except json.JSONDecodeError:
-        charge = {}
+    charge = _charge(tache)
     if tache.genre == "verification":
-        from app.glpi.service import run_verification
+        from app.glpi.service import _open_run, run_verification
 
+        if not isinstance(charge.get("run_id"), int):
+            origine = "demo" if settings.demo_active else "glpi"
+            nouveau = _open_run(db, origine)
+            charge["run_id"] = nouveau.id
+            tache.charge = json.dumps(charge, ensure_ascii=False)
+            db.commit()
         run = run_verification(
             db,
             settings,

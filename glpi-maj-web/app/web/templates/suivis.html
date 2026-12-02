@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Me concerne{% endblock %}
 {% block content %}
-<div id="suivis-live"{% if vue.en_cours %} hx-get="/suivis?live=1&amp;n={{ vue.lignes|length }}&amp;etat=cours" hx-trigger="every 2s" hx-select="#suivis-live" hx-swap="outerHTML"{% endif %}>
+<div id="suivis-live"{% if vue.en_cours %} hx-get="/suivis?live=1&amp;n={{ vue.lignes|length }}&amp;etat=cours" hx-trigger="every 2s" hx-sync="this:drop" hx-timeout="25000" hx-select="#suivis-live" hx-swap="outerHTML"{% endif %}>
 <section class="card">
   <h1>Alertes qui me concernent</h1>
   <p class="muted">Dernier bulletin de chaque sujet marqué « Me concerne », qu'il soit installé sur le parc ou non. À chaque mise à jour des sources, un bulletin plus récent remplace l'ancien. Un bulletin clôturé par le CERT-FR est signalé.</p>

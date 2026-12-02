@@ -122,6 +122,8 @@ def _postes(count: int) -> str:
 
 
 def _publish(db: Session, run: CheckRun, pourcent: int, message: str) -> None:
+    if _annulation_demandee(db, run.id):
+        raise VerificationCancelled()
     run.progress_current = pourcent
     run.progress_total = 100
     run.message = message
@@ -483,7 +485,9 @@ def _appliquer_installations(db: Session, run: CheckRun, live: _LiveCatalog, chu
 
 
 def _annulation_demandee(db: Session, run_id: int) -> bool:
-    value = db.scalar(select(CheckRun.cancel_requested).where(CheckRun.id == run_id))
+    """Lit l'arrêt hors de la transaction en cours, pour voir l'écriture de l'interface."""
+    with db.get_bind().connect() as conn:
+        value = conn.execute(select(CheckRun.cancel_requested).where(CheckRun.id == run_id)).scalar()
     return bool(value)
 
 
@@ -1009,13 +1013,27 @@ def _annoncer_verification(db: Session, run: CheckRun, *, bilan: dict | None = N
     set_setting(db, "verification_automatique", texte)
 
 
+def _demander_arret(db: Session, run: CheckRun) -> None:
+    """Demande au passage en cours de s'arrêter au prochain contrôle."""
+    run.cancel_requested = 1
+    run.message = "Arrêt demandé pour lancer une vérification manuelle."
+    db.commit()
+
+
 def start_verification(app, db: Session) -> CheckRun:
-    """Démarre une vérification si aucune n'est déjà en cours, et la renvoie."""
+    """Démarre une vérification. Une vérification automatique en cours est arrêtée."""
     with _VERIFICATION_LOCK:
-        current = db.scalar(select(CheckRun).order_by(CheckRun.id.desc()))
-        if current is not None and current.status == "running":
+        current = db.scalar(select(CheckRun).where(CheckRun.status == "running").order_by(CheckRun.id.desc()))
+        if current is not None:
             current = _expire_if_stale(db, current)
-        if current is not None and current.status == "running":
+        if current is not None and current.status == "running" and current.origin == "automatique":
+            _demander_arret(db, current)
+            if app.state.settings.taches_externe:
+                from app.taches import poser
+
+                poser(db, "verification", {"remplacer": True, "apres_automatique": True}, acteur="interface")
+                return current
+        elif current is not None and current.status == "running":
             return current
         origin = "demo" if app.state.settings.demo_active else "glpi"
         run = _open_run(db, origin)
