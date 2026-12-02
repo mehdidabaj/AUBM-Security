@@ -2,7 +2,7 @@
 <div class="fiche-bulletin">
   <p>
     <a href="{{ item.url }}" rel="noopener noreferrer" target="_blank">Lire le bulletin sur le site du CERT-FR</a>
-    {% if item.published %} · publié le {{ item.published | jour }}{% endif %}
+    {% if item.published %} · publié le {{ item.published | jour }} ({{ item.published | anciennete }}){% endif %}
     {% if item.revised %} · révisé le {{ item.revised | jour }}{% endif %}
     {% if item.closed %} · <span class="etiquette gris">alerte close le {{ item.closed | jour }}</span>{% endif %}
   </p>
@@ -29,7 +29,7 @@
   {% if touched %}
   <h4>Postes touchés ({{ touched | map(attribute='glpi_id') | unique | list | length }})</h4>
   <table class="tableau compact">
-    <thead><tr><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version installée</th><th>Versions vulnérables</th></tr></thead>
+    <thead><tr><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version installée</th><th>Version à installer</th><th>Versions vulnérables</th></tr></thead>
     <tbody>
     {% for row in touched %}
       <tr>
@@ -37,6 +37,7 @@
         <td>{{ row.grp }}</td>
         <td>{{ row.software }}</td>
         <td><span class="etiquette rouge">{{ row.version }}</span></td>
+        <td>{% if row.target %}<span class="etiquette vert">{{ row.target }} ou plus</span>{% else %}<span class="discret">voir le bulletin</span>{% endif %}</td>
         <td>{{ row.ranges }}</td>
       </tr>
     {% endfor %}

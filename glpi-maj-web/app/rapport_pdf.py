@@ -144,6 +144,8 @@ def build(report: dict) -> bytes:
                 reference += '<br/><font color="#5C0B0B"><b>EXPLOITÉE</b></font>'
             reference += f"<br/>{_text(row['kind'])} {_text(_jour(row['date']))}"
             remark = _text(row["ranges"])
+            if row.get("target"):
+                remark = f'<font color="#1A7F37"><b>À installer : {_text(row["target"])} ou plus</b></font><br/>{remark}'
             if row["reason"]:
                 remark = f"<i>{_text(row['reason'])}</i><br/>{remark}"
             data.append(

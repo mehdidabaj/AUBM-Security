@@ -34,7 +34,7 @@
     <span class="reference">{{ item.reference }}</span>
     {{ kind_badge(item.kind) }}
     {{ kev_badge(item) }}
-    <span class="date">{{ item.revised | jour }}</span>
+    <span class="date">{{ item.revised | jour }}{% if item.touches %} · publié {{ (item.published or item.revised) | anciennete }}{% endif %}</span>
     <span class="titre">{{ item.title }}</span>
     <span class="compteurs">
       {% if item.touches %}<span class="etiquette rouge">{{ item.touches }} touché{{ 's' if item.touches > 1 }}</span>{% endif %}

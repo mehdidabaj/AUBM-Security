@@ -37,6 +37,18 @@ def format_gmt(value: object, with_time: bool = True) -> str:
     return raw
 
 
+def age_in_days(value: object) -> str:
+    """« aujourd'hui », « il y a 1 jour », « il y a 12 jours »."""
+    try:
+        moment = datetime.strptime(str(value or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return ""
+    days = (datetime.now(timezone.utc).date() - moment).days
+    if days <= 0:
+        return "aujourd'hui"
+    return "il y a 1 jour" if days == 1 else f"il y a {days} jours"
+
+
 def create_app(settings: Settings | None = None) -> App:
     settings = settings or load_settings()
     app = App(PACKAGE / "static")
@@ -48,6 +60,7 @@ def create_app(settings: Settings | None = None) -> App:
     )
     templates.filters["gmt"] = format_gmt
     templates.filters["jour"] = lambda value: format_gmt(value, with_time=False)
+    templates.filters["anciennete"] = age_in_days
     templates.globals.update(
         VERSION=VERSION,
         STATUS_LABELS=queries.STATUS_LABELS,

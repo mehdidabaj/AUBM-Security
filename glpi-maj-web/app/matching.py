@@ -279,6 +279,25 @@ def version_vulnerable(installed: object, bounds: list[Bound]) -> bool | None:
     return False
 
 
+def fixed_version(installed: object, bounds: list[Bound]) -> str:
+    """Version à installer pour sortir de la plage vulnérable, quand le bulletin permet de la déduire."""
+    for bound in bounds:
+        if bound.branch and bound.kind == "lt" and starts_with(installed, bound.branch):
+            if (compare_versions(installed, bound.high) or 0) < 0:
+                return bound.high
+    highs = [bound.high for bound in bounds if bound.kind == "lt" and not bound.branch and version_key(bound.high) is not None]
+    if not highs:
+        return ""
+    installed_major = major(installed)
+    same_branch = [high for high in highs if major(high) == installed_major]
+    candidates = same_branch or highs
+    best = candidates[0]
+    for high in candidates[1:]:
+        if (compare_versions(high, best) or 0) > 0:
+            best = high
+    return best if (compare_versions(installed, best) or 0) < 0 else ""
+
+
 def _below_plain_bounds(installed: object, highs: list[str]) -> bool:
     """Plusieurs « antérieures à » pour un même produit désignent souvent des branches (ESR 115, 128, 140).
 
@@ -347,6 +366,7 @@ class Finding:
     product: str
     ranges: str
     reason: str = ""
+    target: str = ""
 
 
 class Matcher:
@@ -477,7 +497,9 @@ def _finding(name: str, version: str, systems: list[dict], bounds: list[Bound]) 
             else "Plage de versions non lue dans le bulletin"
         )
         return Finding(A_VERIFIER, name, version, product, ranges, reason)
-    return Finding(TOUCHE if verdict else NON_TOUCHE, name, version, product, ranges)
+    if verdict:
+        return Finding(TOUCHE, name, version, product, ranges, target=fixed_version(version, bounds))
+    return Finding(NON_TOUCHE, name, version, product, ranges)
 
 
 def evaluate_poste(catalog: Catalog, poste: dict, systems: list[dict]) -> list[Finding]:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from app.http import HttpError, request_json
@@ -143,6 +145,7 @@ def refresh(
     pause: float = 0.05,
     on_progress=None,
     should_stop=None,
+    workers: int = 4,
 ) -> tuple[list[dict], dict]:
     """Construit le nouveau catalogue de la période suivie.
 
@@ -155,21 +158,43 @@ def refresh(
     result: list[dict] = []
     stats = {"index": len(index), "lus": 0, "repris": 0, "echecs": 0}
     total = len(index)
-    for position, row in enumerate(index, start=1):
-        if should_stop and should_stop():
-            raise CertfrError("Vérification arrêtée.")
+    pending: list[dict] = []
+    for row in index:
         previous = known.get(row["reference"])
         if previous and previous.get("detail_ok") and previous.get("index_revised") == row["revised"]:
             result.append(previous)
             stats["repris"] += 1
         else:
-            try:
-                payload = get(detail_url(row))
-                parsed = parse_detail(payload, row)
-                parsed["index_revised"] = row["revised"]
+            pending.append(row)
+    cancel = threading.Event()
+
+    def read(row: dict) -> tuple[dict, dict | None, Exception | None]:
+        if cancel.is_set():
+            return row, None, CertfrError("Vérification arrêtée.")
+        try:
+            parsed = parse_detail(get(detail_url(row)), row)
+            parsed["index_revised"] = row["revised"]
+            return row, parsed, None
+        except (HttpError, CertfrError) as error:
+            return row, None, error
+        finally:
+            if pause:
+                time.sleep(pause)
+
+    done = stats["repris"]
+    if on_progress:
+        on_progress(done, total)
+    # Quelques lectures en parallèle : la première vérification est nettement plus rapide.
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        for row, parsed, error in pool.map(read, pending):
+            if should_stop and should_stop():
+                cancel.set()
+                raise CertfrError("Vérification arrêtée.")
+            previous = known.get(row["reference"])
+            if parsed is not None:
                 result.append(parsed)
                 stats["lus"] += 1
-            except (HttpError, CertfrError) as error:
+            else:
                 stats["echecs"] += 1
                 if previous:
                     result.append(previous)
@@ -191,10 +216,9 @@ def refresh(
                             "index_revised": row["revised"],
                         }
                     )
-            if pause:
-                time.sleep(pause)
-        if on_progress and (position == total or position % 10 == 0):
-            on_progress(position, total)
+            done += 1
+            if on_progress and (done == total or done % 10 == 0):
+                on_progress(done, total)
     read_attempts = stats["lus"] + stats["echecs"]
     if read_attempts >= 10 and stats["echecs"] > read_attempts // 2:
         raise CertfrError(

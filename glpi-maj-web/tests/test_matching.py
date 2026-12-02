@@ -167,3 +167,27 @@ def test_matcher_groups_by_bulletin_and_flags_windows():
     assert result["A"][0].status == TOUCHE
     assert result["B"][0].status == A_VERIFIER
     assert result["C"][0].status == NON_TOUCHE
+
+
+def test_fixed_version_follows_the_right_branch():
+    from app.matching import fixed_version
+
+    esr = bounds(
+        "Firefox ESR versions antérieures à 115.27",
+        "Firefox ESR versions antérieures à 128.14",
+        "Firefox ESR versions antérieures à 140.2",
+    )
+    assert fixed_version("128.13.0", esr) == "128.14"
+    assert fixed_version("102.0", esr) == "140.2"
+    assert fixed_version("140.2", esr) == ""
+    tomcat = bounds("Tomcat versions 9.0.x antérieures à 9.0.98")
+    assert fixed_version("9.0.97", tomcat) == "9.0.98"
+    assert fixed_version("1.0", bounds("Produit toutes versions")) == ""
+    assert fixed_version("1.2", bounds("Produit versions de 1.0 à 1.4.2")) == ""
+
+
+def test_touched_finding_carries_target():
+    catalog = load_catalog()
+    systems = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 142.0.7444.59"}]
+    finding = evaluate_poste(catalog, {"software": [{"name": "Google Chrome", "version": "141.0"}]}, systems)[0]
+    assert finding.status == TOUCHE and finding.target == "142.0.7444.59"

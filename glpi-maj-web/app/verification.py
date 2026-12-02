@@ -402,7 +402,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
             for finding in findings:
                 if finding.status in (TOUCHE, A_VERIFIER):
                     rows.append(
-                        (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason)
+                        (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason, finding.target)
                     )
         if position % 50 == 0 or position == total:
             progress.update("Comparaison des versions", position, total, 90, 99)
@@ -410,7 +410,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
     try:
         connection.execute("DELETE FROM results")
         connection.executemany(
-            "INSERT INTO results(reference, glpi_id, status, software, version, product, ranges, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO results(reference, glpi_id, status, software, version, product, ranges, reason, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
         set_meta(connection, "resultats_du", now_text())
