@@ -22,6 +22,85 @@ def test_code_totp_conforme_au_vecteur():
     assert code_actuel(secret, 59) == "287082"
 
 
+def test_totp_accepte_sha1_reserve_aux_signatures(client, app, monkeypatch):
+    import hashlib
+
+    original = hashlib.sha1
+
+    def sha1(data=b"", *, usedforsecurity=True):
+        if usedforsecurity:
+            raise ValueError("unsupported hash type sha1")
+        return original(data, usedforsecurity=False)
+
+    monkeypatch.setattr(hashlib, "sha1", sha1)
+    db = app.state.SessionLocal()
+    try:
+        create_user(db, "admin", "motdepasse-admin", "admin")
+    finally:
+        db.close()
+    assert login(client, "admin", "motdepasse-admin").status_code == 303
+
+
+def test_chiffres_non_ascii_ou_secret_illisible_reste_sur_la_page(client, app):
+    db = app.state.SessionLocal()
+    try:
+        create_user(db, "admin", "motdepasse-admin", "admin")
+    finally:
+        db.close()
+    page = client.get("/connexion")
+    token = csrf_from(page.text)
+    attente = client.post(
+        "/connexion",
+        data={"username": "admin", "password": "motdepasse-admin", "csrf_token": token},
+        follow_redirects=False,
+    )
+    refus = client.post(
+        "/connexion/totp",
+        data={"code": "١٢٣٤٥٦", "csrf_token": csrf_from(attente.text)},
+        follow_redirects=False,
+    )
+    assert refus.status_code == 401
+    assert "Code incorrect" in refus.text
+    assert "data-secret=" in refus.text
+    db = app.state.SessionLocal()
+    try:
+        from app.models import User
+
+        user = db.query(User).filter(User.username == "admin").one()
+        user.totp_secret = "11111111"
+        db.commit()
+    finally:
+        db.close()
+    encore = client.post(
+        "/connexion/totp",
+        data={"code": "000000", "csrf_token": csrf_from(refus.text)},
+        follow_redirects=False,
+    )
+    assert encore.status_code == 401
+    assert "Internal Server Error" not in encore.text
+
+
+def test_echec_d_enregistrement_affiche_la_page(client, app, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    db = app.state.SessionLocal()
+    try:
+        create_user(db, "admin", "motdepasse-admin", "admin")
+    finally:
+        db.close()
+
+    def bloque(db, user):
+        raise OperationalError("INSERT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr("app.auth.totp.confirmer", bloque)
+    response = login(client, "admin", "motdepasse-admin")
+    assert response.status_code == 500
+    assert "OperationalError" in response.text
+    assert "Réessayez" in response.text
+    assert "data-secret=" in response.text
+    assert "Internal Server Error" not in response.text
+
+
 def test_mot_de_passe_court_ou_courant_refuse_un_mot_long_reste(app):
     db = app.state.SessionLocal()
     try:
