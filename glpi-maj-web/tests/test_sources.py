@@ -192,6 +192,9 @@ def test_windows_build_uses_service_pack_revision():
     from app.glpi import windows_build
 
     assert windows_build("10.0.26300", "9711") == "26300.9711"
+    assert windows_build("10.0.26300", "26300.10075") == "26300.10075"
+    assert windows_build("10.0.26300", {"name": "10.0.26300.10075"}) == "26300.10075"
+    assert windows_build("10.0.26300", "19045.10075") == "26300"
     assert windows_build("10.0.26300", {"name": "UBR 9711"}) == "26300.9711"
     assert windows_build("10.0.19045", "") == "19045"
     assert windows_build("10.0.19045.7548", "") == "19045.7548"
