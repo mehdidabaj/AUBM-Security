@@ -373,17 +373,21 @@ def create_app(settings: Settings | None = None) -> App:
             if etat not in {"", TOUCHE, A_VERIFIER, NON_TOUCHE}:
                 etat = ""
             query = request.arg("q")
+            raison = request.arg("raison")
+            labels = {key: label for key, _, label, _ in queries.REASONS}
+            if raison not in labels and raison != "autre":
+                raison = ""
             try:
                 page_number = max(1, int(request.arg("p", "1")))
             except ValueError:
                 page_number = 1
             with database() as connection:
-                items = queries.postes(connection, service, etat, query)
+                items = queries.postes(connection, service, etat, query, raison)
                 groups = queries.services(connection)
             pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
             page_number = min(page_number, pages)
             shown = items[(page_number - 1) * PAGE_SIZE : page_number * PAGE_SIZE]
-            base = urllib.parse.urlencode({"service": service, "etat": etat, "q": query})
+            base = urllib.parse.urlencode({"service": service, "etat": etat, "q": query, "raison": raison})
             return render(
                 "postes.html",
                 request,
@@ -397,6 +401,8 @@ def create_app(settings: Settings | None = None) -> App:
                 numero=page_number,
                 pages=pages,
                 base=base,
+                raison=raison,
+                raison_label=labels.get(raison, "Autre raison" if raison == "autre" else ""),
             )
 
         return with_user(handler)(request)
@@ -544,6 +550,14 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"CISA KEV : joignable ({count} failles exploitées).")
                 except kev.KevError as error:
                     results.append(f"CISA KEV : injoignable. {error}")
+            if settings.msrc_enabled:
+                from app import msrc
+
+                try:
+                    available = msrc.months()
+                    results.append(f"Microsoft (MSRC) : joignable (dernier bulletin {available[0]['month'] if available else 'inconnu'}).")
+                except msrc.MsrcError as error:
+                    results.append(f"Microsoft (MSRC) : injoignable. {error}")
             failed = any("échec" in line or "injoignable" in line for line in results)
             return back("/parametres", **({"erreur": " ".join(results)} if failed else {"ok": " ".join(results)}))
 

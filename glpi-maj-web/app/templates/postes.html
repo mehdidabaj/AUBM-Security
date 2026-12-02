@@ -12,6 +12,7 @@
     {% for value in [TOUCHE, A_VERIFIER, NON_TOUCHE] %}<option value="{{ value }}" {{ 'selected' if value == etat }}>{{ STATUS_LABELS[value] }}</option>{% endfor %}
   </select>
   <input type="search" name="q" value="{{ q }}" placeholder="Nom du poste" aria-label="Nom du poste">
+  {% if raison %}<input type="hidden" name="raison" value="{{ raison }}">{% endif %}
   <button type="submit" class="bouton">Filtrer</button>
   {% if service or etat or q %}<a href="/postes">Effacer</a>{% endif %}
   <span class="droite exports">
@@ -19,6 +20,7 @@
     <a class="bouton" href="/export/services.xlsx{{ '?service=' ~ (service | urlencode) if service }}">Excel par service</a>
   </span>
 </form>
+{% if raison %}<p class="bandeau info">Postes à vérifier pour la raison : <strong>{{ raison_label }}</strong>. <a href="/postes?etat=a_verifier">Voir tous les postes à vérifier</a></p>{% endif %}
 <p class="discret">{{ total }} poste{{ 's' if total > 1 }}</p>
 {% if items %}
 <table class="tableau">

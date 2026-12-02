@@ -64,6 +64,12 @@
   <p class="discret">
     Failles exploitées (CISA KEV) : {% if data.kev_mis_a_jour %}{{ data.kev_total }} CVE, données du {{ data.kev_mis_a_jour | gmt }}{% else %}pas encore lues{% endif %}.
   </p>
+  <p class="discret">
+    Correctifs Windows (Microsoft) : {% if data.msrc_mois %}{{ data.msrc_mois | length }} mois ({{ data.msrc_mois | first }} le plus récent), données du {{ data.msrc_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}.
+  </p>
+  {% if data.msrc_erreur %}
+  <p class="bandeau erreur">Correctifs Microsoft non actualisés : {{ data.msrc_erreur }}</p>
+  {% endif %}
   {% if data.kev_erreur %}
   <p class="bandeau erreur">Catalogue des failles exploitées non actualisé : {{ data.kev_erreur }}</p>
   {% endif %}
@@ -71,6 +77,24 @@
   <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
   {% endif %}
 </section>
+
+{% if data.raisons %}
+<section class="carte">
+  <h2>Pourquoi des postes sont « à vérifier »</h2>
+  <table class="tableau compact">
+    <thead><tr><th>Raison</th><th class="nombre">Postes</th><th>Que faire</th></tr></thead>
+    <tbody>
+    {% for item in data.raisons %}
+      <tr>
+        <td><a href="/postes?etat=a_verifier&amp;raison={{ item.key }}">{{ item.label }}</a></td>
+        <td class="nombre">{{ item.postes }}</td>
+        <td class="discret">{{ item.advice }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="carte">
   <h2>Changements depuis la vérification précédente</h2>

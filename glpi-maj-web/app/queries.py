@@ -16,6 +16,49 @@ def _search_key(text: str) -> str:
     return strip_accents(text or "").lower().strip()
 
 
+# Raisons des « à vérifier », regroupées, avec ce qu'il faut faire.
+REASONS = [
+    ("windows-build", "Numéro de build Windows incomplet", "Build Windows incomplet dans GLPI",
+     "L'agent GLPI ne remonte pas la révision du build (ex. 26100 au lieu de 26100.4061). Mettez à jour l'agent GLPI du poste puis forcez l'inventaire."),
+    ("windows-ancien", "Aucun correctif Microsoft", "Windows sans correctif Microsoft ce mois-ci",
+     "Version de Windows probablement plus maintenue : à migrer vers une version supportée."),
+    ("windows", "Système cité par le bulletin", "Windows cité, correctif non comparé",
+     "Les correctifs Microsoft n'ont pas pu être lus (MSRC désactivé ou injoignable) : vérifiez Windows Update sur le poste."),
+    ("illisible", "Version installée illisible", "Version illisible dans GLPI",
+     "GLPI remonte un texte au lieu d'un numéro de version : vérifiez la version sur le poste."),
+    ("plage", "Plage de versions non lue", "Bulletin sans plage de versions lisible",
+     "Lisez le bulletin CERT-FR et comparez à la version installée."),
+    ("branche", "Version plus ancienne que les branches", "Version plus ancienne que celles du bulletin",
+     "Branche probablement plus maintenue par l'éditeur : mettez à jour vers une version récente."),
+    ("inventaire", "GLPI remonte aussi la version", "Ancienne version restée dans GLPI",
+     "Une version plus récente est installée : l'ancienne est sans doute un reste d'inventaire. Vérifiez sur le poste, ou indiquez le produit dans produits.json."),
+]
+
+
+def reason_key(reason: str) -> str:
+    for key, prefix, _, _ in REASONS:
+        if reason.startswith(prefix):
+            return key
+    return "autre"
+
+
+def reasons_summary(connection: sqlite3.Connection) -> list[dict]:
+    """Nombre de postes « à vérifier » par raison (un poste touché n'est pas compté)."""
+    statuses = poste_statuses(connection)
+    postes: dict[str, set[int]] = {}
+    for row in connection.execute("SELECT DISTINCT glpi_id, reason FROM results WHERE status = ?", (A_VERIFIER,)):
+        if statuses.get(row["glpi_id"]) == A_VERIFIER:
+            postes.setdefault(reason_key(row["reason"]), set()).add(row["glpi_id"])
+    found = [
+        {"key": key, "label": label, "advice": advice, "postes": len(postes[key])}
+        for key, _, label, advice in REASONS
+        if key in postes
+    ]
+    if "autre" in postes:
+        found.append({"key": "autre", "label": "Autre raison", "advice": "Voir le détail sur la fiche du poste.", "postes": len(postes["autre"])})
+    return sorted(found, key=lambda item: -item["postes"])
+
+
 def poste_statuses(connection: sqlite3.Connection) -> dict[int, str]:
     statuses: dict[int, str] = {}
     for row in connection.execute("SELECT glpi_id, status FROM results GROUP BY glpi_id, status"):
@@ -71,6 +114,10 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "kev_mis_a_jour": get_meta(connection, "kev_mis_a_jour"),
         "kev_erreur": get_meta(connection, "kev_erreur"),
         "kev_total": connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0],
+        "msrc_mis_a_jour": get_meta(connection, "msrc_mis_a_jour"),
+        "msrc_erreur": get_meta(connection, "msrc_erreur"),
+        "msrc_mois": [row[0] for row in connection.execute("SELECT month FROM msrc_months ORDER BY released DESC")],
+        "raisons": reasons_summary(connection),
         "bulletins_total": connection.execute("SELECT COUNT(*) FROM bulletins").fetchone()[0],
         "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),
         "certfr_erreur": get_meta(connection, "certfr_erreur"),
@@ -173,8 +220,15 @@ def services(connection: sqlite3.Connection) -> list[str]:
     return [row[0] for row in connection.execute("SELECT DISTINCT grp FROM postes WHERE grp != '' ORDER BY grp")]
 
 
-def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", query: str = "") -> list[dict]:
+def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", query: str = "", raison: str = "") -> list[dict]:
     statuses = poste_statuses(connection)
+    with_reason: set[int] | None = None
+    if raison:
+        with_reason = {
+            row["glpi_id"]
+            for row in connection.execute("SELECT DISTINCT glpi_id, reason FROM results WHERE status = ?", (A_VERIFIER,))
+            if reason_key(row["reason"]) == raison
+        }
     counts: dict[int, int] = {}
     for row in connection.execute(
         "SELECT glpi_id, COUNT(DISTINCT reference) AS n FROM results WHERE status = ? GROUP BY glpi_id", (TOUCHE,)
@@ -187,6 +241,8 @@ def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", qu
         if service and row["grp"] != service:
             continue
         if etat and status != etat:
+            continue
+        if with_reason is not None and row["glpi_id"] not in with_reason:
             continue
         if needle and needle not in _search_key(row["name"]):
             continue

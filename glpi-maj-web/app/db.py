@@ -105,6 +105,18 @@ CREATE TABLE IF NOT EXISTS changes (
 );
 CREATE INDEX IF NOT EXISTS changes_at ON changes(at);
 CREATE INDEX IF NOT EXISTS changes_poste ON changes(glpi_id);
+CREATE TABLE IF NOT EXISTS msrc_months (
+    month TEXT PRIMARY KEY,
+    released TEXT NOT NULL,
+    revised TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS msrc (
+    month TEXT NOT NULL,
+    build INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    kb TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (month, build)
+);
 CREATE INDEX IF NOT EXISTS results_reference ON results(reference);
 CREATE INDEX IF NOT EXISTS results_poste ON results(glpi_id);
 CREATE INDEX IF NOT EXISTS results_status ON results(status);

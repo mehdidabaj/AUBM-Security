@@ -458,8 +458,11 @@ class Finding:
 class Matcher:
     """Index des produits cités par les bulletins, pour évaluer chaque poste rapidement."""
 
-    def __init__(self, catalog: Catalog, bulletins: list[dict]):
+    def __init__(self, catalog: Catalog, bulletins: list[dict], windows_fixes: dict[str, dict] | None = None):
+        """windows_fixes : pour chaque bulletin qui cite Windows, le correctif Microsoft du mois
+        ({"month": "2026-Nov", "fixes": {build: (révision, KB)}}). None : pas de données Microsoft."""
         self.catalog = catalog
+        self.windows_fixes = windows_fixes
         self.systems: dict[str, list[dict]] = {}
         self.bounds: dict[tuple[str, int], list[Bound]] = {}
         self.by_key: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -569,17 +572,37 @@ class Matcher:
                     grouped_systems[reference].append(self.systems[reference][position])
             system_label = " ".join(part for part in (os_name, clean(poste.get("os_version"))) if part)
             for reference, systems in grouped_systems.items():
-                results[reference].append(
-                    Finding(
-                        A_VERIFIER,
-                        system_label,
-                        clean(poste.get("os_build")) or clean(poste.get("os_version")),
-                        clean(systems[0].get("product")) or "Windows",
-                        _ranges_text(systems),
-                        "Système cité par le bulletin : vérifier que le correctif est installé",
-                    )
-                )
+                finding = self._windows_finding(reference, system_label, poste, systems)
+                if finding is not None:
+                    results[reference].append(finding)
         return dict(results)
+
+    def _windows_finding(self, reference: str, system_label: str, poste: dict, systems: list[dict]) -> Finding | None:
+        from app.msrc import installed_build
+
+        version = clean(poste.get("os_build")) or clean(poste.get("os_version"))
+        product = clean(systems[0].get("product")) or "Windows"
+        ranges = _ranges_text(systems)
+        month = (self.windows_fixes or {}).get(reference)
+        if month is None:
+            return Finding(A_VERIFIER, system_label, version, product, ranges, "Système cité par le bulletin : vérifier que le correctif est installé")
+        build = installed_build(poste.get("os_build"))
+        if build is None or build[1] is None:
+            return Finding(
+                A_VERIFIER, system_label, version, product, ranges,
+                "Numéro de build Windows incomplet dans GLPI : le correctif ne peut pas être comparé",
+            )
+        fix = month["fixes"].get(build[0])
+        if fix is None:
+            return Finding(
+                A_VERIFIER, system_label, version, product, ranges,
+                f"Aucun correctif Microsoft {month['month']} pour le build {build[0]} : version de Windows peut-être plus maintenue",
+            )
+        revision, kb = fix
+        details = f"{ranges} · correctif Microsoft {month['month']} : build {build[0]}.{revision}{f' ({kb})' if kb else ''}"
+        if build[1] < revision:
+            return Finding(TOUCHE, system_label, f"{build[0]}.{build[1]}", product, details, target=f"{build[0]}.{revision}{f' ({kb})' if kb else ''}")
+        return Finding(NON_TOUCHE, system_label, f"{build[0]}.{build[1]}", product, details)
 
 
 def _ranges_text(systems: list[dict]) -> str:

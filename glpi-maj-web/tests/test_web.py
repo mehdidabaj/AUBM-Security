@@ -272,3 +272,16 @@ def test_history_screens(client, settings):
     sheet = load_workbook(io.BytesIO(client.get("/historique/export.xlsx").body)).active
     rows = list(sheet.iter_rows(values_only=True))
     assert rows[0][1] == "Changement" and rows[1][1] == "Corrigé" and rows[1][6] == "158.0.1"
+
+
+def test_windows_and_reasons_on_dashboard(client, settings):
+    client.login("admin", "MotDePasseAdmin-2026")
+    run_check(client, settings)
+    dashboard = client.get("/").text
+    assert "Pourquoi des postes sont « à vérifier »" in dashboard
+    assert "Build Windows incomplet dans GLPI" in dashboard
+    assert "Correctifs Windows (Microsoft) : 1 mois" in dashboard
+    filtered = client.get("/postes?etat=a_verifier&raison=windows-build").text
+    assert "PC-JUR-02" in filtered and "PC-ACCUEIL-01" not in filtered
+    windows = client.get("/bulletins/CERTFR-DEMO-AVI-0004").text
+    assert "26300.9974 (KB5099001) ou plus" in windows and "PC-COMPTA-02" in windows
