@@ -80,6 +80,9 @@ class Product:
     glpi: tuple[str, ...]
     certfr: tuple[str, ...]
     multiple: bool = False
+    glpi_prefixes: tuple[str, ...] = ()
+    certfr_prefixes: tuple[str, ...] = ()
+    excluded_words: tuple[str, ...] = ()
 
 
 @dataclass
@@ -96,6 +99,23 @@ class Catalog:
                 self._glpi.setdefault(normalize_name(name), product.key)
             for name in product.certfr:
                 self._certfr.setdefault(normalize_name(name), product.key)
+        # Préfixes : « adobe acrobat » couvre « adobe acrobat reader dc », « adobe acrobat 2024 »…
+        self._glpi_prefixes = sorted(
+            ((normalize_name(prefix), product.key) for product in self.products for prefix in product.glpi_prefixes),
+            key=lambda item: -len(item[0]),
+        )
+        self._excluded = {product.key: tuple(normalize_name(word) for word in product.excluded_words) for product in self.products}
+        self._certfr_prefixes = sorted(
+            ((normalize_name(prefix), product.key) for product in self.products for prefix in product.certfr_prefixes),
+            key=lambda item: -len(item[0]),
+        )
+
+    @staticmethod
+    def _by_prefix(value: str, prefixes: list[tuple[str, str]]) -> str | None:
+        for prefix, key in prefixes:
+            if prefix and (value == prefix or value.startswith(prefix + " ")):
+                return key
+        return None
 
     def allows_multiple(self, key: str) -> bool:
         product = self._by_key.get(key)
@@ -118,6 +138,9 @@ class Catalog:
             return ("nom", target_norm)
         if normalized in self._glpi:
             return ("cle", self._glpi[normalized])
+        key = self._by_prefix(normalized, self._glpi_prefixes)
+        if key and not any(f" {word} " in f" {normalized} " for word in self._excluded.get(key, ())):
+            return ("cle", key)
         return ("mots", tokens(normalized))
 
     def system_identity(self, vendor: str, product: str) -> tuple[str, str]:
@@ -127,6 +150,10 @@ class Catalog:
         for candidate in (both, product_norm):
             if candidate in self._certfr:
                 return ("cle", self._certfr[candidate])
+        for candidate in (both, product_norm):
+            key = self._by_prefix(candidate, self._certfr_prefixes)
+            if key and not any(f" {word} " in f" {candidate} " for word in self._excluded.get(key, ())):
+                return ("cle", key)
         return ("nom", product_norm)
 
 
@@ -144,6 +171,9 @@ def load_catalog(data_dir: Path | None = None) -> Catalog:
                 glpi=tuple(str(name) for name in item.get("glpi") or []),
                 certfr=tuple(str(name) for name in item.get("certfr") or []),
                 multiple=bool(item.get("plusieurs", False)),
+                glpi_prefixes=tuple(str(name) for name in item.get("glpi_prefixes") or []),
+                certfr_prefixes=tuple(str(name) for name in item.get("certfr_prefixes") or []),
+                excluded_words=tuple(str(name) for name in item.get("mots_exclus") or []),
             )
         )
     aliases: dict[str, str] = {}
