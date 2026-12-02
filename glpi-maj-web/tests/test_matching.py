@@ -237,3 +237,34 @@ def test_products_marked_multiple_are_all_compared(tmp_path):
     poste = {"software": [{"name": "Java", "version": "17.0.2"}, {"name": "Java", "version": "21.0.1"}]}
     statuses = {finding.version: finding.status for finding in evaluate_poste(catalog, poste, systems)}
     assert statuses["17.0.2"] == A_VERIFIER and statuses["21.0.1"] == NON_TOUCHE
+
+
+def test_acrobat_and_reader_are_one_product_with_tracks():
+    from app.matching import select_versions
+
+    catalog = load_catalog()
+    for name in ("Adobe Acrobat (64-bit)", "Adobe Acrobat Reader", "Adobe Acrobat Reader DC - Français", "Adobe Acrobat 2024", "Adobe Reader XI"):
+        assert catalog.installed_identity(name) == ("cle", "acrobat"), name
+    assert catalog.installed_identity("Adobe Acrobat Sign")[0] == "mots"
+    systems = [
+        {"vendor": "Adobe", "product": "Acrobat DC", "description": "Acrobat DC Continuous versions antérieures à 25.001.20531 pour Windows"},
+        {"vendor": "Adobe", "product": "Acrobat Reader DC", "description": "Acrobat Reader DC Continuous versions antérieures à 25.001.20531 pour Windows"},
+        {"vendor": "Adobe", "product": "Acrobat Reader DC", "description": "Acrobat Reader DC Continuous versions antérieures à 25.001.20529 pour macOS"},
+        {"vendor": "Adobe", "product": "Acrobat 2024", "description": "Acrobat 2024 Classic versions antérieures à 24.001.30264 pour Windows"},
+        {"vendor": "Adobe", "product": "Acrobat 2020", "description": "Acrobat 2020 Classic versions antérieures à 20.005.30774 pour Windows"},
+    ]
+    # Cas réel : « Adobe Acrobat (64-bit) » à jour et ancienne entrée « Adobe Acrobat Reader » restée dans GLPI.
+    poste = {"software": [
+        {"name": "Adobe Acrobat (64-bit)", "version": "25.001.20531"},
+        {"name": "Adobe Acrobat Reader", "version": "23.008.20470"},
+    ]}
+    findings = evaluate_poste(catalog, poste, systems)
+    assert [(finding.software, finding.status) for finding in findings] == [("Adobe Acrobat (64-bit)", NON_TOUCHE)]
+    assert ("Adobe Acrobat Reader", "23.008.20470") in select_versions(catalog, poste["software"]).ignored
+    # Piste Continuous en retard : touché, version à installer 25.001.20531.
+    late = evaluate_poste(catalog, {"software": [{"name": "Adobe Acrobat (64-bit)", "version": "25.001.20400"}]}, systems)
+    assert late[0].status == TOUCHE and late[0].target == "25.001.20531"
+    # Pistes Classic : comparées à leur propre borne.
+    assert evaluate_poste(catalog, {"software": [{"name": "Adobe Acrobat 2024", "version": "24.001.30264"}]}, systems)[0].status == NON_TOUCHE
+    classic = evaluate_poste(catalog, {"software": [{"name": "Adobe Acrobat Reader 2020", "version": "20.005.30700"}]}, systems)
+    assert classic[0].status == TOUCHE and classic[0].target == "20.005.30774"

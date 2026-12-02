@@ -29,6 +29,17 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - Les entrées pour iOS ou Android sont ignorées.
 - Plusieurs versions d'un même logiciel sur un poste (GLPI garde souvent l'ancienne après une mise à jour) : pour un produit de `produits.json`, seule la version la plus récente est comparée, les autres sont barrées sur la fiche du poste (« Ancienne version ignorée »). Pour un produit qui peut réellement être installé en plusieurs versions, ajoutez `"plusieurs": true` à son entrée dans `produits.json`. Pour un produit inconnu, toutes les versions sont comparées, mais une ancienne version vulnérable à côté d'une version plus récente non vulnérable donne « à vérifier » (reste d'inventaire probable).
 
+## Produits regroupés
+
+Dans `app/data/produits.json`, une entrée peut regrouper plusieurs noms sous un même produit :
+`glpi` et `certfr` (noms exacts), `glpi_prefixes` et `certfr_prefixes` (tout nom qui commence par ces mots),
+`mots_exclus` (noms à ne pas regrouper malgré le préfixe), `plusieurs` (produit réellement installable en plusieurs versions).
+
+Exemple : Adobe Acrobat et Acrobat Reader forment un seul produit. Depuis 2021, Reader 64 bits s'installe sous le nom
+« Adobe Acrobat (64-bit) », avec les mêmes numéros de version qu'Acrobat ; une ancienne entrée « Adobe Acrobat Reader »
+restée dans GLPI est donc ignorée au profit de la version la plus récente. Les pistes Continuous (25.x) et Classic
+(20.x, 24.x) sont comparées chacune à leur propre version corrigée.
+
 ## Alias
 
 `app/data/alias.json` associe un nom GLPI (en minuscules, sans version ni architecture) à une clé de `produits.json` ou au nom du produit dans les bulletins :
