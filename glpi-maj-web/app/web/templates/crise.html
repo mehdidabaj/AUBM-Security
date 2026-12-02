@@ -4,7 +4,7 @@
 <section class="card">
   <h1>Mode crise</h1>
   {% if message %}<p class="ok">{{ message }}</p>{% endif %}
-  <div id="crise-live" hx-get="/crise/suivi" hx-trigger="every 15s" hx-swap="innerHTML">
+  <div id="crise-live" hx-get="/crise/suivi" hx-trigger="every 15s" hx-sync="this:drop" hx-timeout="25000" hx-swap="innerHTML">
     {% include "crise_corps.html" %}
   </div>
 </section>

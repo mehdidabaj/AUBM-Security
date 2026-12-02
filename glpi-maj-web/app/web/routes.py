@@ -39,6 +39,7 @@ def _no_store(response: HTMLResponse) -> HTMLResponse:
 def render(request: Request, name: str, status_code: int = 200, **context) -> HTMLResponse:
     db = request.app.state.SessionLocal()
     verif_en_cours = False
+    verif_origine = ""
     non_lues = 0
     crise = None
     try:
@@ -58,6 +59,8 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
 
             courant = visible_run(db)
             verif_en_cours = courant is not None and courant.status == "running"
+            if verif_en_cours:
+                verif_origine = courant.origin
             try:
                 from app.notifications import compteur, crise_bandeau
 
@@ -83,6 +86,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "version": VERSION,
         "heure_gmt": format_gmt(utcnow()),
         "verif_en_cours": verif_en_cours,
+        "verif_origine": verif_origine,
         "donnees_exemple": _donnees_exemple(request),
         "verification_automatique": verification_automatique,
         "https_actif": bool(request.app.state.settings.https_enabled),
@@ -358,4 +362,10 @@ def verification_progression(request: Request, db: Session = Depends(get_db)) ->
         or demande_etat != leger["etat"]
     )
     progression = verification_view(db, suivre=True, settings=settings) if change else leger
-    return render(request, "verification_poll.html", progression=progression, rafraichir=change)
+    # Fragment seul : le rendu complet relit les notifications et double la file d'attente SQLite.
+    response = _templates(request).TemplateResponse(
+        request,
+        "verification_poll.html",
+        {"request": request, "progression": progression, "rafraichir": change},
+    )
+    return _no_store(response)

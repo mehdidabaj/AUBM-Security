@@ -1,4 +1,4 @@
-<div id="verif-compteur"{% if progression.en_cours %} hx-get="/verification/progression?lus={{ progression.lus }}&amp;logiciels={{ progression.logiciels }}&amp;etat={{ progression.etat }}" hx-trigger="every 1s" hx-swap="outerHTML" role="progressbar" aria-valuenow="{{ progression.pourcent }}" aria-valuemin="0" aria-valuemax="100" aria-live="polite"{% elif progression.recharger %} hx-get="/" hx-trigger="load delay:1s" hx-target=".content" hx-select=".content" hx-swap="outerHTML"{% endif %}>
+<div id="verif-compteur"{% if progression.en_cours %} hx-get="/verification/progression?lus={{ progression.lus }}&amp;logiciels={{ progression.logiciels }}&amp;etat={{ progression.etat }}" hx-trigger="every 1s" hx-sync="this:drop" hx-timeout="25000" hx-swap="outerHTML" role="progressbar" aria-valuenow="{{ progression.pourcent }}" aria-valuemin="0" aria-valuemax="100" aria-live="polite"{% elif progression.recharger %} hx-get="/" hx-trigger="load delay:1s" hx-target=".content" hx-select=".content" hx-swap="outerHTML"{% endif %}>
   {% if progression.erreur %}
   <p class="alert">{{ progression.texte }}</p>
   {% elif progression.en_cours or progression.recharger %}

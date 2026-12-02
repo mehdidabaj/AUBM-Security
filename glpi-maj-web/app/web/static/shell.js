@@ -48,22 +48,45 @@
       bouton.disabled = true;
     }
   });
-  document.body.addEventListener("htmx:sendError", function () {
+  document.body.addEventListener("htmx:sendError", function (event) {
+    if (sondage(event)) {
+      return;
+    }
     montrer("La requête n'a pas abouti. Réessayer.");
   });
-  document.body.addEventListener("htmx:timeout", function () {
+  document.body.addEventListener("htmx:timeout", function (event) {
+    if (sondage(event)) {
+      return;
+    }
     montrer("Délai dépassé. Réessayer.");
   });
+
+  function sondage(event) {
+    var elt = event.target;
+    if (event.detail && event.detail.elt) {
+      elt = event.detail.elt;
+    }
+    if (!elt || !elt.getAttribute) {
+      return false;
+    }
+    return (elt.getAttribute("hx-trigger") || "").indexOf("every") !== -1;
+  }
 
   function montrer(texte) {
     var zone = document.getElementById("toasts");
     if (!zone) {
       return;
     }
+    zone.textContent = "";
     var item = document.createElement("p");
     item.className = "toast";
     item.setAttribute("role", "status");
     item.textContent = texte;
     zone.appendChild(item);
+    window.setTimeout(function () {
+      if (item.parentNode) {
+        item.parentNode.removeChild(item);
+      }
+    }, 6000);
   }
 })();

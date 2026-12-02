@@ -48,6 +48,58 @@ def test_verification_en_file_puis_executee(client, app, admin):
         db.close()
 
 
+def test_lancement_manuel_arrete_l_automatique(client, app, admin):
+    _externe(app)
+    login(client, "admin", "motdepasse-admin")
+    db = app.state.SessionLocal()
+    try:
+        automatique = CheckRun(
+            started_at=utcnow(),
+            status="running",
+            origin="automatique",
+            computer_count=0,
+            summary_json="{}",
+            message="Lecture du parc",
+            heartbeat_at=utcnow(),
+            cancel_requested=0,
+        )
+        db.add(automatique)
+        db.commit()
+        identifiant = automatique.id
+    finally:
+        db.close()
+    page = client.get("/")
+    assert 'hx-confirm="La vérification automatique en cours sera arrêtée."' in page.text
+    assert "disabled>Lancer une vérification" not in page.text
+    jeton = csrf_from(page.text)
+    lance = client.post("/verification", data={"csrf_token": jeton}, headers={"HX-Request": "true"})
+    assert lance.status_code == 200
+    assert "Arrêt demandé" in lance.text
+    encore = client.post("/verification", data={"csrf_token": jeton}, headers={"HX-Request": "true"})
+    assert encore.status_code == 200
+    db = app.state.SessionLocal()
+    try:
+        cours = db.get(CheckRun, identifiant)
+        assert cours is not None
+        assert cours.cancel_requested == 1
+        assert cours.status == "running"
+        taches = list(db.scalars(select(Tache).where(Tache.genre == "verification")))
+        assert len(taches) == 1
+        assert "apres_automatique" in taches[0].charge
+        assert executer_suivante(db, app.state.settings) is False
+        db.refresh(taches[0])
+        assert taches[0].etat == "en_attente"
+        cours.status = "annulee"
+        cours.finished_at = utcnow()
+        db.commit()
+        assert executer_suivante(db, app.state.settings) is True
+        manuel = db.scalar(select(CheckRun).where(CheckRun.origin == "demo", CheckRun.status == "success"))
+        assert manuel is not None
+        assert manuel.id != identifiant
+    finally:
+        db.close()
+
+
 def test_arret_annule_la_tache(client, app, admin):
     _externe(app)
     login(client, "admin", "motdepasse-admin")
