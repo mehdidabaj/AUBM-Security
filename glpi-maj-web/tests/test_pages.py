@@ -239,6 +239,7 @@ def test_progression_de_la_verification(client, app, admin):
     assert "PC VISIBLE" in page.text
     assert "Lecture des ordinateurs : 20 / 50" in page.text
     assert 'role="progressbar"' in page.text
+    assert 'id="verif-commande"' in page.text
     fragment = client.get("/verification/progression")
     assert "40 %" in fragment.text
     assert "PC VISIBLE" in fragment.text
@@ -253,6 +254,26 @@ def test_progression_de_la_verification(client, app, admin):
     try:
         current = db.scalar(select(CheckRun).order_by(CheckRun.id.desc()))
         current.status = "success"
+        current.finished_at = utcnow()
+        current.progress_current = 100
+        current.message = "Collecte terminée : 1 poste."
+        db.commit()
+    finally:
+        db.close()
+
+    fin = client.get("/verification/progression?lus=1&logiciels=0&etat=cours")
+    assert fin.status_code == 200
+    assert fin.headers.get("HX-Retarget") == "#verif-lancement"
+    assert fin.headers.get("HX-Reswap") == "outerHTML"
+    assert "Arrêter la vérification" not in fin.text
+    assert "Vérification au repos" in fin.text
+    assert 'hx-swap-oob="outerHTML"' in fin.text
+    assert "Collecte terminée" in fin.text
+    assert 'hx-timeout="60000"' in fin.text
+
+    db = app.state.SessionLocal()
+    try:
+        current = db.scalar(select(CheckRun).order_by(CheckRun.id.desc()))
         current.finished_at = utcnow().replace(year=utcnow().year - 1)
         db.commit()
     finally:
@@ -264,6 +285,8 @@ def test_progression_de_la_verification(client, app, admin):
     )
     assert launched.status_code == 200
     assert "Taux de collecte" in launched.text
+    assert "Vérification en cours" in launched.text
+    assert 'hx-swap-oob="outerHTML"' in launched.text
     assert "<html" not in launched.text.lower()
 
     deadline = time.monotonic() + 5
@@ -282,6 +305,38 @@ def test_progression_de_la_verification(client, app, admin):
         time.sleep(0.05)
     assert status == "success"
     assert running == 0
+
+
+def test_fin_de_verification_retire_le_bouton_arreter(client, app, admin):
+    from app.models.inventory import CheckRun
+    from app.timeutils import utcnow
+    from tests.conftest import login
+
+    login(client, "admin", "motdepasse-admin")
+    db = app.state.SessionLocal()
+    try:
+        db.add(
+            CheckRun(
+                started_at=utcnow(),
+                finished_at=utcnow(),
+                status="success",
+                origin="glpi",
+                computer_count=2,
+                summary_json="{}",
+                progress_current=100,
+                progress_total=100,
+                message="Collecte terminée : 2 postes.",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    page = client.get("/verification/progression?lus=2&logiciels=0&etat=cours")
+    assert page.headers.get("HX-Retarget") == "#verif-lancement"
+    assert "Arrêter la vérification" not in page.text
+    assert "Vérification au repos" in page.text
+    assert "Vérification en cours" not in page.text.split("verif-commande", 1)[-1]
 
 
 def test_postes_et_logiciels_suivent_la_collecte(client, app, admin):

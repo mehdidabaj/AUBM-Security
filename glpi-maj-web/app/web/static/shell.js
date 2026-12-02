@@ -69,7 +69,12 @@
     if (!elt || !elt.getAttribute) {
       return false;
     }
-    return (elt.getAttribute("hx-trigger") || "").indexOf("every") !== -1;
+    var trigger = elt.getAttribute("hx-trigger") || "";
+    if (trigger.indexOf("every") !== -1) {
+      return true;
+    }
+    // Rechargement du tableau de bord après une vérification : pas un clic utilisateur.
+    return (elt.getAttribute("hx-target") || "") === ".content";
   }
 
   function montrer(texte) {
