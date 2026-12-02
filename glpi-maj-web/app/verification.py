@@ -11,10 +11,11 @@ import json
 import logging
 import sqlite3
 import threading
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import certfr, kev
+from app import certfr, kev, msrc
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
@@ -105,6 +106,8 @@ def run(settings: Settings, verification_id: int) -> None:
         notes.append(_step_certfr(settings, connection, progress))
         progress.check()
         notes.append(_step_kev(settings, connection, progress))
+        progress.check()
+        notes.append(_step_msrc(settings, connection, progress))
         progress.check()
         _step_glpi(settings, connection, progress)
         progress.check()
@@ -297,6 +300,112 @@ def _step_kev(settings: Settings, connection: sqlite3.Connection, progress: _Pro
     return ""
 
 
+# --- Étape 1 ter : correctifs Windows (Microsoft MSRC) ------------------------------------
+
+
+def _store_month(connection: sqlite3.Connection, item: dict, fixes: dict[int, tuple[int, str]]) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM msrc WHERE month = ?", (item["month"],))
+        connection.executemany(
+            "INSERT INTO msrc(month, build, revision, kb) VALUES (?, ?, ?, ?)",
+            [(item["month"], build, revision, kb) for build, (revision, kb) in fixes.items()],
+        )
+        connection.execute(
+            "INSERT INTO msrc_months(month, released, revised) VALUES (?, ?, ?) "
+            "ON CONFLICT(month) DO UPDATE SET released = excluded.released, revised = excluded.revised",
+            (item["month"], item["released"].strftime("%Y-%m-%d %H:%M:%S"), item.get("revised", "")),
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def demo_msrc(now: datetime) -> list[tuple[dict, dict[int, tuple[int, str]]]]:
+    released = (now - timedelta(days=11)).replace(microsecond=0)
+    return [
+        (
+            {"month": "DEMO-Mois", "released": released, "revised": "démonstration"},
+            {26300: (9974, "KB5099001"), 26200: (7840, "KB5099002"), 22631: (4602, "KB5099003"), 20348: (2700, "KB5099004")},
+        )
+    ]
+
+
+def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
+    if not settings.msrc_enabled:
+        connection.execute("DELETE FROM msrc")
+        connection.execute("DELETE FROM msrc_months")
+        connection.commit()
+        return ""
+    progress.update("Lecture des correctifs Windows (Microsoft)", 0, 0, 45, 46)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if settings.demo:
+        for item, fixes in demo_msrc(now):
+            _store_month(connection, item, fixes)
+        set_meta(connection, "msrc_mis_a_jour", now_text())
+        set_meta(connection, "msrc_erreur", "")
+        connection.commit()
+        return ""
+    try:
+        available = msrc.months()
+    except msrc.MsrcError as error:
+        set_meta(connection, "msrc_erreur", str(error))
+        connection.commit()
+        return f"Correctifs Microsoft non actualisés ({error})."
+    oldest = now - timedelta(days=31 * settings.certfr_months + 31)
+    wanted = [item for item in available if item["released"] >= oldest]
+    known = {row["month"]: row["revised"] for row in connection.execute("SELECT month, revised FROM msrc_months")}
+    todo = [item for item in wanted if known.get(item["month"]) != item["revised"]]
+    errors = []
+    for position, item in enumerate(todo, start=1):
+        progress.check()
+        progress.update(f"Lecture du bulletin Microsoft {item['month']}", position - 1, len(todo), 46, 50)
+        try:
+            _store_month(connection, item, msrc.document(item["month"]))
+        except msrc.MsrcError as error:
+            errors.append(str(error))
+    keep = {item["month"] for item in wanted}
+    if keep:
+        connection.execute(
+            f"DELETE FROM msrc WHERE month NOT IN ({','.join('?' * len(keep))})", tuple(keep)
+        )
+        connection.execute(
+            f"DELETE FROM msrc_months WHERE month NOT IN ({','.join('?' * len(keep))})", tuple(keep)
+        )
+    set_meta(connection, "msrc_mis_a_jour", now_text())
+    set_meta(connection, "msrc_erreur", " ".join(errors))
+    connection.commit()
+    if errors:
+        return f"Correctifs Microsoft partiellement lus ({len(errors)} mois en échec, relus à la prochaine vérification)."
+    return ""
+
+
+def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
+    """Correctif Microsoft du mois de chaque bulletin CERT-FR qui cite Windows. None : aucune donnée Microsoft."""
+    from app.matching import _WINDOWS, normalize_name
+
+    available = [
+        {"month": row["month"], "released": certfr.parse_date(row["released"])}
+        for row in connection.execute("SELECT month, released FROM msrc_months ORDER BY released DESC")
+    ]
+    if not available:
+        return None
+    fixes_by_month: dict[str, dict[int, tuple[int, str]]] = defaultdict(dict)
+    for row in connection.execute("SELECT month, build, revision, kb FROM msrc"):
+        fixes_by_month[row["month"]][row["build"]] = (row["revision"], row["kb"])
+    found: dict[str, dict] = {}
+    for row in connection.execute("SELECT reference, published, systems_json FROM bulletins WHERE detail_ok = 1"):
+        systems = loads(row["systems_json"], [])
+        text = normalize_name(" ".join(f"{s.get('vendor', '')} {s.get('product', '')} {s.get('description', '')}" for s in systems))
+        if not _WINDOWS.search(text):
+            continue
+        month = msrc.month_for(certfr.parse_date(row["published"]), available)
+        if month is not None:
+            found[row["reference"]] = {"month": month["month"], "fixes": fixes_by_month.get(month["month"], {})}
+    return found
+
+
 # --- Étape 2 : GLPI ----------------------------------------------------------------------
 
 
@@ -357,13 +466,13 @@ def _save_postes(connection: sqlite3.Connection, all_ids: list[int], changed: li
 
 
 def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> None:
-    progress.update("Lecture du parc GLPI", 0, 0, 45, 46)
+    progress.update("Lecture du parc GLPI", 0, 0, 50, 51)
     if settings.demo:
         postes = demo_postes()
         _save_postes(connection, [poste["glpi_id"] for poste in postes], postes)
         set_meta(connection, "mode", "demonstration")
         connection.commit()
-        progress.update("Parc de démonstration chargé", 1, 1, 45, 90)
+        progress.update("Parc de démonstration chargé", 1, 1, 50, 90)
         return
     known = {row["glpi_id"]: row["date_mod"] for row in connection.execute("SELECT glpi_id, date_mod FROM postes")}
     if get_meta(connection, "mode") == "demonstration":
@@ -371,7 +480,7 @@ def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Pr
     with GlpiClient(settings.glpi_url, settings.glpi_app_token, settings.glpi_user_token) as client:
         all_ids, changed = client.collect(
             known,
-            on_progress=lambda step, done, total: progress.update(step, done, total, 46, 90),
+            on_progress=lambda step, done, total: progress.update(step, done, total, 51, 90),
             should_stop=progress.stop_requested,
         )
     if get_meta(connection, "mode") == "demonstration":
@@ -461,7 +570,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         {"reference": row["reference"], "systems": loads(row["systems_json"], [])}
         for row in connection.execute("SELECT reference, systems_json FROM bulletins WHERE detail_ok = 1")
     ]
-    matcher = Matcher(load_catalog(), bulletins)
+    matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection))
     postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
     rows: list[tuple] = []
     total = len(postes)

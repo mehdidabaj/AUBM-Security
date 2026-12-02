@@ -55,13 +55,14 @@
   <h2>Connexions</h2>
   <form method="post" action="/parametres/test">
     <input type="hidden" name="csrf" value="{{ user.csrf }}">
-    <button type="submit" class="bouton">Tester la connexion à GLPI, CERT-FR et CISA KEV</button>
+    <button type="submit" class="bouton">Tester la connexion à GLPI, CERT-FR, CISA KEV et Microsoft</button>
   </form>
   <dl class="reglages">
     <dt>Adresse de l'API GLPI</dt><dd>{{ settings.glpi_url }}</dd>
     <dt>Mode</dt><dd>{{ 'Démonstration (jetons GLPI vides)' if settings.demo else 'Parc GLPI réel' }}</dd>
     <dt>Bulletins CERT-FR suivis</dt><dd>révisés dans les {{ settings.certfr_months }} derniers mois (réglage CERTFR_MOIS)</dd>
     <dt>Failles exploitées (CISA KEV)</dt><dd>{{ 'lues à chaque vérification (réglage KEV=oui)' if settings.kev_enabled else 'désactivées (réglage KEV=non)' }}</dd>
+    <dt>Correctifs Windows (Microsoft)</dt><dd>{{ 'comparés au build Windows de chaque poste (réglage MSRC=oui)' if settings.msrc_enabled else 'désactivés (réglage MSRC=non)' }}</dd>
     <dt>Base de données</dt><dd>{{ settings.database_path }}</dd>
   </dl>
   <p class="discret">Ces réglages se modifient dans /etc/glpi-maj-web/config.env, puis : sudo systemctl restart glpi-maj-web</p>

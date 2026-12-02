@@ -258,3 +258,31 @@ def test_old_version_left_in_glpi_is_recorded_as_corrected(tmp_path):
     assert change["old_version"] == "157.0.8103.50" and change["new_version"] == "158.0.1"
     assert "Ancienne version restée" in change["detail"]
     connection.close()
+
+
+def test_msrc_failure_keeps_previous_months(tmp_path, monkeypatch):
+    import app.msrc as msrc_module
+    from app.verification import _step_msrc
+
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    start(settings, "test", background=False)
+    connection = connect(settings.database_path)
+    assert connection.execute("SELECT COUNT(*) FROM msrc_months").fetchone()[0] == 1
+
+    class Progress:
+        def update(self, *args):
+            pass
+
+        def check(self):
+            pass
+
+    def offline(get=None):
+        raise msrc_module.MsrcError("hors ligne")
+
+    monkeypatch.setattr(msrc_module, "months", offline)
+    real = make_settings(tmp_path, glpi_app_token="a", glpi_user_token="b")
+    note = _step_msrc(real, connection, Progress())
+    assert "hors ligne" in note
+    assert connection.execute("SELECT COUNT(*) FROM msrc_months").fetchone()[0] == 1
+    connection.close()

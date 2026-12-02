@@ -9,7 +9,7 @@ Application interne, en français, installée sur le serveur Debian qui héberge
 3. Elle compare les versions installées aux versions vulnérables citées par chaque bulletin.
 4. Elle affiche la liste des bulletins avec, pour chacun, les postes touchés.
 
-Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la source des bulletins. Le catalogue **CISA KEV** (failles activement exploitées) sert seulement à signaler, parmi ces bulletins, ceux à corriger en priorité (étiquette « Exploitée », onglet « Exploitées »). Si ce catalogue est injoignable, la vérification continue avec la version précédente.
+Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la source des bulletins. Les correctifs mensuels **Microsoft (MSRC)** servent à vérifier le niveau de correctif Windows des postes cités par ces bulletins. Le catalogue **CISA KEV** (failles activement exploitées) sert seulement à signaler, parmi ces bulletins, ceux à corriger en priorité (étiquette « Exploitée », onglet « Exploitées »). Si ce catalogue est injoignable, la vérification continue avec la version précédente.
 
 ## Écrans
 
@@ -25,7 +25,8 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - Il est rapproché du produit cité par le bulletin grâce à `app/data/produits.json` (produits courants), à `app/data/alias.json` (vos alias), ou à défaut si les mots du nom sont ceux du produit (l'éditeur pouvant s'y ajouter).
 - Plages lues : « antérieures à X », « X.x antérieures à Y », « antérieures ou égales à X », « X et antérieures », « de X à Y », « jusqu'à X », « toutes versions ». Plusieurs « antérieures à » d'un même produit sont traitées comme des branches (exemple : Firefox ESR 115, 128, 140).
 - Jamais « non touché » par défaut : une version illisible, une plage non lue ou une branche plus ancienne que celles citées donnent **À vérifier**.
-- Windows : un poste est « à vérifier » quand le bulletin cite sa version de Windows (« Windows » seul ne suffit pas).
+- Windows : quand un bulletin cite la version de Windows d'un poste (« Windows » seul ne suffit pas), le build remonté par GLPI (ex. 26100.4061) est comparé au build corrigé du bulletin mensuel Microsoft (MSRC) du même mois : **touché** si le correctif manque (avec le build et le KB à installer), **non touché** sinon. « À vérifier » seulement si GLPI ne remonte pas la révision du build, si Microsoft ne publie pas de correctif pour ce build (version plus maintenue), ou si les correctifs Microsoft n'ont pas pu être lus.
+- Le tableau de bord résume **pourquoi** des postes sont « à vérifier », avec ce qu'il faut faire ; un clic affiche les postes concernés.
 - Les entrées pour iOS ou Android sont ignorées.
 - Plusieurs versions d'un même logiciel sur un poste (GLPI garde souvent l'ancienne après une mise à jour) : pour un produit de `produits.json`, seule la version la plus récente est comparée, les autres sont barrées sur la fiche du poste (« Ancienne version ignorée »). Pour un produit qui peut réellement être installé en plusieurs versions, ajoutez `"plusieurs": true` à son entrée dans `produits.json`. Pour un produit inconnu, toutes les versions sont comparées, mais une ancienne version vulnérable à côté d'une version plus récente non vulnérable donne « à vérifier » (reste d'inventaire probable).
 
@@ -69,6 +70,7 @@ Après modification, relancez une vérification.
 | `GLPI_BASE_URL` | vide | Adresse de GLPI pour le lien vers la fiche d'un poste |
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
 | `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
+| `MSRC` | `oui` | Compare le build Windows de chaque poste au correctif mensuel Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |
 | `HTTPS_PROXY` | vide | Proxy sortant pour joindre CERT-FR |

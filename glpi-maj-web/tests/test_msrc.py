@@ -1,0 +1,78 @@
+from datetime import datetime
+
+import pytest
+
+from app import msrc
+from app.http import HttpError
+from app.matching import A_VERIFIER, NON_TOUCHE, TOUCHE, Matcher, load_catalog
+
+DOCUMENT = {
+    "ProductTree": {"FullProductName": [{"ProductID": "1", "Value": "Windows 11 Version 24H2 for x64-based Systems"}]},
+    "Vulnerability": [
+        {
+            "CVE": "CVE-2026-1",
+            "Remediations": [
+                {"Type": 2, "Description": {"Value": "5046617"}, "FixedBuild": "10.0.26100.2314", "ProductID": ["1"],
+                 "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5046617"},
+                {"Type": 2, "Description": {"Value": "5046612"}, "FixedBuild": "10.0.20348.2849", "ProductID": ["2"]},
+                {"Type": 2, "Description": {"Value": "Preview 10.0.26100.2400"}, "ProductID": ["1"]},
+            ],
+        },
+        {
+            "CVE": "CVE-2026-2",
+            "Remediations": [
+                {"Type": 2, "Description": {"Value": "5046613"}, "FixedBuild": "10.0.26100.2300", "ProductID": ["1"]},
+                {"Type": 2, "Description": {"Value": "5046630"}, "FixedBuild": "6.3.9600.22270", "ProductID": ["3"]},
+            ],
+        },
+    ],
+}
+
+
+def test_parse_document_keeps_highest_revision_and_kb():
+    fixes = msrc.parse_document(DOCUMENT)
+    assert fixes[26100] == (2314, "KB5046617")
+    assert fixes[20348] == (2849, "KB5046612")
+    assert fixes[9600] == (22270, "KB5046630")
+
+
+def test_months_and_month_for():
+    payload = {"value": [
+        {"ID": "2026-Oct", "InitialReleaseDate": "2026-10-13T07:00:00Z", "CurrentReleaseDate": "2026-10-20T07:00:00Z"},
+        {"ID": "2026-Nov", "InitialReleaseDate": "2026-11-10T08:00:00Z", "CurrentReleaseDate": "2026-11-10T08:00:00Z"},
+        {"ID": "2026-Nov-OOB", "InitialReleaseDate": "2026-11-20T08:00:00Z"},
+    ]}
+    available = msrc.months(lambda url: payload)
+    assert [item["month"] for item in available] == ["2026-Nov", "2026-Oct"]
+    assert msrc.month_for(datetime(2026, 11, 11), available)["month"] == "2026-Nov"
+    assert msrc.month_for(datetime(2026, 10, 30), available)["month"] == "2026-Oct"
+    assert msrc.month_for(datetime(2026, 9, 1), available) is None
+    with pytest.raises(msrc.MsrcError):
+        msrc.months(lambda url: (_ for _ in ()).throw(HttpError("HTTP 503", status=503)))
+
+
+def test_installed_build_forms():
+    assert msrc.installed_build("26100.4061") == (26100, 4061)
+    assert msrc.installed_build("10.0.26100.4061") == (26100, 4061)
+    assert msrc.installed_build("6.3.9600.21620") == (9600, 21620)
+    assert msrc.installed_build("26100") == (26100, None)
+    assert msrc.installed_build("") is None
+
+
+def windows_poste(build):
+    return {"os_name": "Microsoft Windows 11 Professionnel", "os_version": "24H2", "os_build": build, "software": []}
+
+
+def test_windows_compared_to_microsoft_fix():
+    bulletins = [{"reference": "W", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 24H2 pour systèmes x64"}]}]
+    fixes = {"W": {"month": "2026-Nov", "fixes": {26100: (2314, "KB5046617")}}}
+    matcher = Matcher(load_catalog(), bulletins, fixes)
+    late = matcher.evaluate(windows_poste("26100.2033"))["W"][0]
+    assert late.status == TOUCHE and late.target == "26100.2314 (KB5046617)" and "2026-Nov" in late.ranges
+    assert matcher.evaluate(windows_poste("26100.2314"))["W"][0].status == NON_TOUCHE
+    incomplete = matcher.evaluate(windows_poste("26100"))["W"][0]
+    assert incomplete.status == A_VERIFIER and "incomplet" in incomplete.reason
+    old = Matcher(load_catalog(), bulletins, {"W": {"month": "2026-Nov", "fixes": {}}}).evaluate(windows_poste("26100.1"))["W"][0]
+    assert old.status == A_VERIFIER and "plus maintenue" in old.reason
+    # Sans données Microsoft : comportement précédent (à vérifier).
+    assert Matcher(load_catalog(), bulletins, None).evaluate(windows_poste("26100.2033"))["W"][0].status == A_VERIFIER
