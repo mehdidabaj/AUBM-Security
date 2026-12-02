@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Mon compte · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<h1>Mon compte</h1>
+<section class="carte">
+  <p>Identifiant : <strong>{{ user.username }}</strong> · {{ 'Administrateur' if user.role == 'admin' else 'Lecture' }}</p>
+  <h2>Changer mon mot de passe</h2>
+  <form method="post" action="/mon-compte" class="formulaire">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}">
+    <label for="actuel">Mot de passe actuel</label>
+    <input id="actuel" name="actuel" type="password" autocomplete="current-password" required>
+    <label for="nouveau">Nouveau mot de passe (12 caractères minimum)</label>
+    <input id="nouveau" name="nouveau" type="password" autocomplete="new-password" minlength="12" required>
+    <label for="confirmation">Confirmation</label>
+    <input id="confirmation" name="confirmation" type="password" autocomplete="new-password" minlength="12" required>
+    <button type="submit" class="bouton principal">Enregistrer</button>
+  </form>
+</section>
+{% endblock %}

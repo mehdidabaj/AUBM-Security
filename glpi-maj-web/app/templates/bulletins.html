@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_bulletin.html" import details, kind_badge with context %}
+{% block title %}Bulletins · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<h1>Bulletins de sécurité CERT-FR</h1>
+
+<nav class="onglets">
+  <a href="/bulletins?filtre=parc&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'parc' }}">Concernant le parc</a>
+  <a href="/bulletins?filtre=tous&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'tous' }}">Tous</a>
+  <a href="/bulletins?filtre=avis&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'avis' }}">Avis</a>
+  <a href="/bulletins?filtre=alertes&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'alertes' }}">Alertes</a>
+</nav>
+
+<form method="get" action="/bulletins" class="filtres">
+  <input type="hidden" name="filtre" value="{{ filtre }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Référence, titre, produit ou CVE" aria-label="Rechercher">
+  <button type="submit" class="bouton">Rechercher</button>
+  {% if q %}<a href="/bulletins?filtre={{ filtre }}">Effacer</a>{% endif %}
+  <a class="bouton droite" href="/bulletins/export.xlsx?{{ export }}">Exporter en Excel</a>
+</form>
+
+<p class="discret">{{ items | length }} bulletin{{ 's' if items | length > 1 }}{% if data.certfr_mis_a_jour %} · données CERT-FR du {{ data.certfr_mis_a_jour | gmt }}{% endif %}</p>
+{% if data.certfr_erreur %}
+<p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
+{% endif %}
+
+{% for item in items %}
+<details class="bulletin {{ 'touche' if item.touches else ('verifier' if item.a_verifier else '') }}">
+  <summary>
+    <span class="reference">{{ item.reference }}</span>
+    {{ kind_badge(item.kind) }}
+    <span class="date">{{ item.revised | jour }}</span>
+    <span class="titre">{{ item.title }}</span>
+    <span class="compteurs">
+      {% if item.touches %}<span class="etiquette rouge">{{ item.touches }} touché{{ 's' if item.touches > 1 }}</span>{% endif %}
+      {% if item.a_verifier %}<span class="etiquette orange">{{ item.a_verifier }} à vérifier</span>{% endif %}
+    </span>
+  </summary>
+  {{ details(item, grouped.get(item.reference, [])) }}
+</details>
+{% else %}
+<p class="carte">
+  {% if filtre == 'parc' %}Aucun bulletin ne concerne le parc{% if not data.resultats_du %} : lancez une vérification depuis le tableau de bord{% endif %}.
+  {% else %}Aucun bulletin ne correspond.{% endif %}
+</p>
+{% endfor %}
+{% endblock %}

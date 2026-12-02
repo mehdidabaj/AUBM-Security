@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Connexion · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<section class="carte connexion">
+  <h1>Suivi des mises à jour du parc</h1>
+  <p class="discret">Connectez-vous avec votre compte.</p>
+  <form method="post" action="/connexion" class="formulaire">
+    <input type="hidden" name="jeton" value="{{ jeton }}">
+    <label for="identifiant">Identifiant</label>
+    <input id="identifiant" name="identifiant" value="{{ identifiant }}" autocomplete="username" required autofocus>
+    <label for="mot_de_passe">Mot de passe</label>
+    <input id="mot_de_passe" name="mot_de_passe" type="password" autocomplete="current-password" required>
+    <button type="submit" class="bouton principal">Se connecter</button>
+  </form>
+</section>
+{% endblock %}

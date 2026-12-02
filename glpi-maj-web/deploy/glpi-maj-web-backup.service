@@ -5,7 +5,6 @@ Description=Sauvegarde quotidienne de la base glpi-maj-web
 Type=oneshot
 User=glpimaj
 Group=glpimaj
-Environment=PYTHONDONTWRITEBYTECODE=1
-WorkingDirectory=/opt/glpi-maj-web
-ExecStart=/opt/glpi-maj-web/deploy/backup.sh
+Environment=GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env
+ExecStart=/bin/bash /opt/glpi-maj-web/deploy/backup.sh
 SyslogIdentifier=glpi-maj-web-backup

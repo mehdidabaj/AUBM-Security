@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Tableau de bord</h1>
+
+<section class="indicateurs">
+  <a class="indicateur" href="/postes">
+    <span class="valeur">{{ data.postes }}</span><span class="libelle">postes analysés</span>
+  </a>
+  <a class="indicateur rouge" href="/postes?etat={{ TOUCHE }}">
+    <span class="valeur">{{ data.touches }}</span><span class="libelle">postes touchés</span>
+  </a>
+  <a class="indicateur orange" href="/postes?etat={{ A_VERIFIER }}">
+    <span class="valeur">{{ data.a_verifier }}</span><span class="libelle">postes à vérifier</span>
+  </a>
+  <a class="indicateur vert" href="/postes?etat={{ NON_TOUCHE }}">
+    <span class="valeur">{{ data.non_touches }}</span><span class="libelle">postes non touchés</span>
+  </a>
+  <a class="indicateur" href="/bulletins">
+    <span class="valeur">{{ data.bulletins_parc }}</span><span class="libelle">bulletins avec des postes touchés<br><small>{{ data.avis_parc }} avis · {{ data.alertes_parc }} alerte{{ 's' if data.alertes_parc > 1 }}</small></span>
+  </a>
+</section>
+
+<section class="carte">
+  <h2>Vérification</h2>
+  {% if verif and verif.status == 'en_cours' %}
+    <div id="verification" data-etat="en_cours">
+      <p><strong id="verif-etape">{{ verif.step }}</strong> <span id="verif-detail">{% if verif.total %}({{ verif.done }} / {{ verif.total }}){% endif %}</span></p>
+      <progress id="verif-barre" max="100" value="{{ verif.percent }}">{{ verif.percent }} %</progress>
+      <p class="discret">Lancée le {{ verif.started_at | gmt }} par {{ verif.started_by }}. Vous pouvez continuer à utiliser l'application.</p>
+      {% if user.role == 'admin' %}
+      <form method="post" action="/verification/arreter" data-confirmer="Arrêter la vérification en cours ?">
+        <input type="hidden" name="csrf" value="{{ user.csrf }}">
+        <button type="submit" class="bouton">Arrêter la vérification</button>
+      </form>
+      {% endif %}
+    </div>
+  {% else %}
+    {% if verif %}
+      <p>
+        Dernière vérification : {{ verif.finished_at | gmt if verif.finished_at else verif.started_at | gmt }}
+        <span class="etiquette {{ 'vert' if verif.status == 'terminee' else 'rouge' }}">
+          {{ {'terminee': 'terminée', 'echec': 'en échec', 'arretee': 'arrêtée', 'interrompue': 'interrompue'}.get(verif.status, verif.status) }}
+        </span>
+      </p>
+      {% if verif.message %}<p class="discret">{{ verif.message }}</p>{% endif %}
+    {% else %}
+      <p>Aucune vérification n'a encore été lancée.</p>
+    {% endif %}
+    {% if user.role == 'admin' %}
+    <form method="post" action="/verification/lancer">
+      <input type="hidden" name="csrf" value="{{ user.csrf }}">
+      <button type="submit" class="bouton principal">Lancer une vérification</button>
+    </form>
+    {% else %}
+    <p class="discret">Seul un administrateur peut lancer une vérification.</p>
+    {% endif %}
+  {% endif %}
+  <p class="discret">
+    Bulletins CERT-FR : {{ data.bulletins_total }} en base{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %}.
+  </p>
+  {% if data.certfr_erreur %}
+  <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
+  {% endif %}
+</section>
+
+<section class="carte">
+  <h2>Bulletins qui touchent le plus de postes</h2>
+  {% if data.top %}
+  <table class="tableau">
+    <thead><tr><th>Bulletin</th><th>Type</th><th>Date</th><th>Titre</th><th class="nombre">Postes touchés</th></tr></thead>
+    <tbody>
+    {% for row in data.top %}
+      <tr>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
+        <td><span class="etiquette {{ 'rouge' if row.kind == 'alerte' else 'gris' }}">{{ 'Alerte' if row.kind == 'alerte' else 'Avis' }}</span></td>
+        <td>{{ row.revised | jour }}</td>
+        <td>{{ row.title }}</td>
+        <td class="nombre">{{ row.postes }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Aucun poste n'est touché par un bulletin CERT-FR{% if not verif %} : lancez une première vérification{% endif %}.</p>
+  {% endif %}
+</section>
+{% endblock %}

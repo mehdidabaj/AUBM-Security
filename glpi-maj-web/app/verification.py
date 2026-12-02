@@ -1,0 +1,384 @@
+"""Vérification lancée à la main : CERT-FR, puis GLPI, puis comparaison des versions.
+
+Elle tourne dans un fil d'exécution du service web : l'interface reste utilisable pendant ce temps.
+Une seule vérification à la fois. Chaque étape écrit en une transaction : une erreur ne laisse
+jamais la base à moitié écrite.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from app import certfr
+from app.config import Settings
+from app.db import connect, dumps, get_meta, loads, now_text, set_meta
+from app.glpi import GlpiClient, GlpiError
+from app.matching import A_VERIFIER, TOUCHE, Matcher, load_catalog
+
+logger = logging.getLogger(__name__)
+DATA_DIR = Path(__file__).resolve().parent / "data"
+_lock = threading.Lock()
+
+
+class Stopped(Exception):
+    pass
+
+
+def current(connection: sqlite3.Connection) -> sqlite3.Row | None:
+    return connection.execute("SELECT * FROM verifications ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def running(connection: sqlite3.Connection) -> sqlite3.Row | None:
+    return connection.execute("SELECT * FROM verifications WHERE status = 'en_cours' ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def start(settings: Settings, username: str, *, background: bool = True) -> tuple[bool, int]:
+    """Lance une vérification. Renvoie (lancée, identifiant). Si une vérification tourne déjà, (False, son id)."""
+    with _lock:
+        connection = connect(settings.database_path)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            active = running(connection)
+            if active is not None:
+                connection.rollback()
+                return False, active["id"]
+            cursor = connection.execute(
+                "INSERT INTO verifications(started_at, status, step, started_by) VALUES (?, 'en_cours', ?, ?)",
+                (now_text(), "Démarrage", username),
+            )
+            verification_id = int(cursor.lastrowid)
+            connection.commit()
+        finally:
+            connection.close()
+    if background:
+        thread = threading.Thread(target=run, args=(settings, verification_id), name="verification", daemon=True)
+        thread.start()
+    else:
+        run(settings, verification_id)
+    return True, verification_id
+
+
+def request_stop(connection: sqlite3.Connection) -> bool:
+    active = running(connection)
+    if active is None:
+        return False
+    connection.execute("UPDATE verifications SET stop_requested = 1 WHERE id = ?", (active["id"],))
+    connection.commit()
+    return True
+
+
+class _Progress:
+    def __init__(self, connection: sqlite3.Connection, verification_id: int):
+        self.connection = connection
+        self.id = verification_id
+
+    def update(self, step: str, done: int, total: int, low: int, high: int) -> None:
+        share = (done / total) if total else 1.0
+        percent = int(low + (high - low) * min(1.0, max(0.0, share)))
+        self.connection.execute(
+            "UPDATE verifications SET step = ?, done = ?, total = ?, percent = ? WHERE id = ?",
+            (step, done, total, percent, self.id),
+        )
+        self.connection.commit()
+
+    def stop_requested(self) -> bool:
+        row = self.connection.execute("SELECT stop_requested FROM verifications WHERE id = ?", (self.id,)).fetchone()
+        return bool(row and row["stop_requested"])
+
+    def check(self) -> None:
+        if self.stop_requested():
+            raise Stopped()
+
+
+def run(settings: Settings, verification_id: int) -> None:
+    connection = connect(settings.database_path)
+    progress = _Progress(connection, verification_id)
+    status, message = "terminee", ""
+    try:
+        notes = []
+        notes.append(_step_certfr(settings, connection, progress))
+        progress.check()
+        _step_glpi(settings, connection, progress)
+        progress.check()
+        counts = _step_compare(connection, progress)
+        message = (
+            f"{counts['postes']} postes analysés, {counts['touches']} touchés, {counts['a_verifier']} à vérifier, "
+            f"{counts['bulletins']} bulletins touchant le parc."
+        )
+        extra = " ".join(note for note in notes if note)
+        if extra:
+            message = f"{message} {extra}"
+    except Stopped:
+        status, message = "arretee", "Vérification arrêtée à la demande. Les résultats précédents sont conservés."
+    except GlpiError as error:
+        if progress.stop_requested():
+            status, message = "arretee", "Vérification arrêtée à la demande. Les résultats précédents sont conservés."
+        else:
+            status, message = "echec", f"GLPI : {error} Les résultats précédents sont conservés."
+    except Exception as error:  # noqa: BLE001 - toute erreur doit être affichée, jamais bloquer le service
+        logger.exception("Vérification en échec")
+        status, message = "echec", f"Erreur inattendue : {error}. Les résultats précédents sont conservés."
+    finally:
+        try:
+            connection.rollback()
+            connection.execute(
+                "UPDATE verifications SET status = ?, finished_at = ?, message = ?, percent = CASE WHEN ? = 'terminee' THEN 100 ELSE percent END WHERE id = ?",
+                (status, now_text(), message, status, verification_id),
+            )
+            connection.execute(
+                "DELETE FROM verifications WHERE id NOT IN (SELECT id FROM verifications ORDER BY id DESC LIMIT 30)"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+
+# --- Étape 1 : CERT-FR -------------------------------------------------------------------
+
+
+def _bulletin_from_row(row: sqlite3.Row) -> dict:
+    def date(value: str | None) -> datetime | None:
+        return certfr.parse_date(value) if value else None
+
+    return {
+        "reference": row["reference"],
+        "kind": row["kind"],
+        "title": row["title"],
+        "summary": row["summary"],
+        "url": row["url"],
+        "published": date(row["published"]),
+        "revised": date(row["revised"]),
+        "index_revised": date(row["index_revised"]),
+        "closed": date(row["closed"]),
+        "cves": loads(row["cves_json"], []),
+        "systems": loads(row["systems_json"], []),
+        "detail_ok": bool(row["detail_ok"]),
+        "error": row["error"],
+    }
+
+
+def _date_text(value: datetime | None) -> str | None:
+    return value.strftime("%Y-%m-%d %H:%M:%S") if value else None
+
+
+def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict]) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM bulletins")
+        connection.executemany(
+            "INSERT OR REPLACE INTO bulletins(reference, kind, title, summary, url, published, revised, index_revised, closed, "
+            "cves_json, systems_json, detail_ok, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    item["reference"],
+                    item["kind"],
+                    item["title"],
+                    item.get("summary", ""),
+                    item["url"],
+                    _date_text(item.get("published")),
+                    _date_text(item.get("revised")),
+                    _date_text(item.get("index_revised")),
+                    _date_text(item.get("closed")),
+                    dumps(item.get("cves") or []),
+                    dumps(item.get("systems") or []),
+                    1 if item.get("detail_ok", True) else 0,
+                    item.get("error", ""),
+                )
+                for item in bulletins
+            ],
+        )
+        set_meta(connection, "certfr_mis_a_jour", now_text())
+        set_meta(connection, "certfr_erreur", "")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def demo_bulletins(now: datetime) -> list[dict]:
+    raw = json.loads((DATA_DIR / "demo_bulletins.json").read_text(encoding="utf-8"))
+    bulletins = []
+    for item in raw:
+        moment = (now - timedelta(days=int(item.get("jours", 1)))).replace(microsecond=0)
+        bulletins.append(
+            {
+                "reference": item["reference"],
+                "kind": certfr.kind_of(item["reference"]),
+                "title": item["title"],
+                "summary": item.get("summary", ""),
+                "url": certfr.SITE + "/",
+                "published": moment,
+                "revised": moment,
+                "closed": None,
+                "cves": item.get("cves", []),
+                "systems": item.get("systems", []),
+                "detail_ok": True,
+            }
+        )
+    return bulletins
+
+
+def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
+    progress.update("Actualisation des bulletins CERT-FR", 0, 0, 0, 2)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if settings.demo:
+        _replace_bulletins(connection, demo_bulletins(now))
+        progress.update("Bulletins CERT-FR (démonstration)", 1, 1, 0, 45)
+        return ""
+    known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins")}
+    try:
+        bulletins, stats = certfr.refresh(
+            known,
+            months=settings.certfr_months,
+            now=now,
+            on_progress=lambda done, total: progress.update("Lecture des bulletins CERT-FR", done, total, 2, 45),
+            should_stop=progress.stop_requested,
+        )
+    except certfr.CertfrError as error:
+        progress.check()
+        set_meta(connection, "certfr_erreur", str(error))
+        connection.commit()
+        return f"CERT-FR non actualisé ({error}) : les bulletins précédents sont utilisés."
+    _replace_bulletins(connection, bulletins)
+    if stats["echecs"]:
+        return f"{stats['echecs']} bulletins CERT-FR n'ont pas pu être lus et seront relus à la prochaine vérification."
+    return ""
+
+
+# --- Étape 2 : GLPI ----------------------------------------------------------------------
+
+
+def demo_postes() -> list[dict]:
+    raw = json.loads((DATA_DIR / "demo_parc.json").read_text(encoding="utf-8"))
+    postes = []
+    for item in raw.get("computers", []):
+        postes.append(
+            {
+                "glpi_id": int(item["glpi_id"]),
+                "name": " ".join(str(item.get("name", "")).split()),
+                "group": " ".join(str(item.get("group", "")).split()),
+                "os_name": item.get("os_name", ""),
+                "os_version": item.get("os_version", ""),
+                "os_build": item.get("os_build", ""),
+                "date_mod": "démonstration",
+                "software": [
+                    {"name": " ".join(str(soft.get("name", "")).split()), "version": soft.get("version", ""), "publisher": soft.get("publisher", "")}
+                    for soft in item.get("software", [])
+                ],
+            }
+        )
+    return postes
+
+
+def _save_postes(connection: sqlite3.Connection, all_ids: list[int], changed: list[dict]) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.executemany(
+            "INSERT INTO postes(glpi_id, name, grp, os_name, os_version, os_build, date_mod, software_json, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(glpi_id) DO UPDATE SET name = excluded.name, grp = excluded.grp, "
+            "os_name = excluded.os_name, os_version = excluded.os_version, os_build = excluded.os_build, "
+            "date_mod = excluded.date_mod, software_json = excluded.software_json, updated_at = excluded.updated_at",
+            [
+                (
+                    poste["glpi_id"],
+                    poste["name"],
+                    poste.get("group", ""),
+                    poste.get("os_name", ""),
+                    poste.get("os_version", ""),
+                    poste.get("os_build", ""),
+                    poste.get("date_mod", ""),
+                    dumps(poste.get("software") or []),
+                    now_text(),
+                )
+                for poste in changed
+            ],
+        )
+        connection.execute("CREATE TEMP TABLE IF NOT EXISTS garder(glpi_id INTEGER PRIMARY KEY)")
+        connection.execute("DELETE FROM garder")
+        connection.executemany("INSERT OR IGNORE INTO garder(glpi_id) VALUES (?)", [(number,) for number in all_ids])
+        connection.execute("DELETE FROM postes WHERE glpi_id NOT IN (SELECT glpi_id FROM garder)")
+        set_meta(connection, "glpi_mis_a_jour", now_text())
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> None:
+    progress.update("Lecture du parc GLPI", 0, 0, 45, 46)
+    if settings.demo:
+        postes = demo_postes()
+        _save_postes(connection, [poste["glpi_id"] for poste in postes], postes)
+        set_meta(connection, "mode", "demonstration")
+        connection.commit()
+        progress.update("Parc de démonstration chargé", 1, 1, 45, 90)
+        return
+    known = {row["glpi_id"]: row["date_mod"] for row in connection.execute("SELECT glpi_id, date_mod FROM postes")}
+    if get_meta(connection, "mode") == "demonstration":
+        known = {}
+    with GlpiClient(settings.glpi_url, settings.glpi_app_token, settings.glpi_user_token) as client:
+        all_ids, changed = client.collect(
+            known,
+            on_progress=lambda step, done, total: progress.update(step, done, total, 46, 90),
+            should_stop=progress.stop_requested,
+        )
+    if get_meta(connection, "mode") == "demonstration":
+        connection.execute("DELETE FROM postes")
+    _save_postes(connection, all_ids, changed)
+    set_meta(connection, "mode", "glpi")
+    connection.commit()
+
+
+# --- Étape 3 : comparaison ---------------------------------------------------------------
+
+
+def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
+    progress.update("Comparaison des versions", 0, 0, 90, 91)
+    bulletins = [
+        {"reference": row["reference"], "systems": loads(row["systems_json"], [])}
+        for row in connection.execute("SELECT reference, systems_json FROM bulletins WHERE detail_ok = 1")
+    ]
+    matcher = Matcher(load_catalog(), bulletins)
+    postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
+    rows: list[tuple] = []
+    total = len(postes)
+    for position, poste in enumerate(postes, start=1):
+        data = {
+            "os_name": poste["os_name"],
+            "os_version": poste["os_version"],
+            "os_build": poste["os_build"],
+            "software": loads(poste["software_json"], []),
+        }
+        for reference, findings in matcher.evaluate(data).items():
+            for finding in findings:
+                if finding.status in (TOUCHE, A_VERIFIER):
+                    rows.append(
+                        (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason)
+                    )
+        if position % 50 == 0 or position == total:
+            progress.update("Comparaison des versions", position, total, 90, 99)
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM results")
+        connection.executemany(
+            "INSERT INTO results(reference, glpi_id, status, software, version, product, ranges, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        set_meta(connection, "resultats_du", now_text())
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    touches = {row[1] for row in rows if row[2] == TOUCHE}
+    verifier = {row[1] for row in rows if row[2] == A_VERIFIER} - touches
+    return {
+        "postes": total,
+        "touches": len(touches),
+        "a_verifier": len(verifier),
+        "bulletins": len({row[0] for row in rows if row[2] == TOUCHE}),
+    }

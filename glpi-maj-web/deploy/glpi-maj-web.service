@@ -1,5 +1,5 @@
 [Unit]
-Description=Suivi des mises à jour GLPI
+Description=Suivi des mises à jour du parc GLPI (version simple)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,12 +8,12 @@ User=glpimaj
 Group=glpimaj
 WorkingDirectory=/opt/glpi-maj-web
 Environment=APP_PORT=8001
-Environment=WEB_WORKERS=2
-Environment=TACHES_EXTERNE=oui
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=TZ=UTC
+Environment=GLPI_MAJ_CONFIG=/etc/glpi-maj-web/config.env
 EnvironmentFile=/etc/glpi-maj-web/config.env
-ExecStart=/opt/glpi-maj-web/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT} --workers ${WEB_WORKERS}
+# Un seul processus : la vérification tourne en arrière-plan dans ce processus.
+ExecStart=/opt/glpi-maj-web/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT} --workers 1 --proxy-headers
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

@@ -1,164 +1,107 @@
+"""Commandes d'administration : python -m app.cli <commande>."""
+
 from __future__ import annotations
 
 import argparse
 import secrets
 import sys
 
-from alembic import command
-from alembic.config import Config
-
-from app.auth.service import AuthError, create_user
+from app import auth, verification
 from app.config import load_settings
-from app.database import ensure_database_parent, make_engine, make_session_factory
-from app.models import User
-from pathlib import Path
+from app.db import connect, upgrade
 
 
-def _alembic_config(database_url: str) -> Config:
-    root = Path(__file__).resolve().parents[1]
-    cfg = Config(str(root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(root / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
-    return cfg
+def _generated_password() -> str:
+    return secrets.token_urlsafe(12)
 
 
-def upgrade_database() -> None:
+def cmd_upgrade() -> int:
     settings = load_settings()
-    ensure_database_parent(settings)
-    command.upgrade(_alembic_config(settings.database_url), "head")
+    messages = upgrade(settings.database_path)
+    for message in messages:
+        print(message)
+    print(f"Base prête : {settings.database_path}")
+    return 0
 
 
-def create_admin(username: str, password: str, force: bool) -> str:
+def cmd_create_admin() -> int:
     settings = load_settings()
-    ensure_database_parent(settings)
-    command.upgrade(_alembic_config(settings.database_url), "head")
-    from app.auth.service import verifier_mot_de_passe
-
-    generated = False
-    if not password:
-        password = secrets.token_urlsafe(18)
-        generated = True
+    upgrade(settings.database_path)
+    connection = connect(settings.database_path)
     try:
-        verifier_mot_de_passe(password, username)
-    except AuthError as exc:
-        print(exc.message, file=sys.stderr)
-        return exc.message
-    factory = make_session_factory(make_engine(settings.database_url))
-    db = factory()
-    try:
-        existing = db.query(User).filter(User.username == username).one_or_none()
-        if existing is not None and not force:
-            return f"L'administrateur « {username} » existe déjà."
-        if existing is not None and force:
-            from app.auth.security import hash_password
-
-            existing.password_hash = hash_password(password)
-            existing.role = "admin"
-            existing.failed_attempts = 0
-            existing.locked_until = None
-            db.commit()
-        else:
-            create_user(db, username, password, "admin")
-    except AuthError as exc:
-        print(exc.message, file=sys.stderr)
-        return exc.message
+        exists = connection.execute("SELECT username FROM users WHERE role = 'admin' AND active = 1 LIMIT 1").fetchone()
+        if exists:
+            print(f"Un administrateur existe déjà ({exists['username']}). Rien à faire.")
+            return 0
+        password = settings.admin_password or _generated_password()
+        try:
+            auth.create_user(connection, settings.admin_user, password, "admin")
+        except auth.AuthError as error:
+            if settings.admin_password:
+                print(f"ADMIN_PASSWORD refusé ({error}). Un mot de passe est généré à la place.")
+                password = _generated_password()
+                auth.create_user(connection, settings.admin_user, password, "admin")
+            else:
+                raise
+        print(f"Administrateur créé : {settings.admin_user}")
+        if not settings.admin_password or password != settings.admin_password:
+            print(f"Mot de passe provisoire (à changer après la connexion) : {password}")
+        return 0
     finally:
-        db.close()
-    if generated:
-        return f"Administrateur « {username} » créé. Mot de passe (affiché une seule fois) : {password}"
-    return f"Administrateur « {username} » enregistré."
+        connection.close()
 
 
-def _sauvegarde_echec(message: str) -> None:
-    from app.auditlog import record_audit
-    from app.notifications import poser
-    from app.timeutils import utcnow
-
+def cmd_reset_password(username: str) -> int:
     settings = load_settings()
-    ensure_database_parent(settings)
-    factory = make_session_factory(make_engine(settings.database_url))
-    db = factory()
+    upgrade(settings.database_path)
+    connection = connect(settings.database_path)
     try:
-        moment = utcnow().strftime("%Y-%m-%dT%H%M")
-        poser(
-            db,
-            empreinte=f"sauvegarde:{moment}",
-            kind="sauvegarde",
-            titre="Sauvegarde en échec",
-            message=(message or "La sauvegarde n'a pas abouti.")[:500],
-            lien="/",
-            cible_role="admin",
-        )
-        record_audit(db, category="sauvegarde", account="système", summary="Sauvegarde en échec", detail=(message or "")[:500])
-        db.commit()
+        row = connection.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+        if row is None:
+            print(f"Compte introuvable : {username}", file=sys.stderr)
+            return 1
+        password = _generated_password()
+        auth.set_password(connection, row["id"], password)
+        connection.execute("UPDATE users SET active = 1 WHERE id = ?", (row["id"],))
+        connection.commit()
+        print(f"Nouveau mot de passe de {username} (à changer après la connexion) : {password}")
+        return 0
     finally:
-        db.close()
+        connection.close()
+
+
+def cmd_verifier() -> int:
+    settings = load_settings()
+    upgrade(settings.database_path)
+    started, verification_id = verification.start(settings, "ligne de commande", background=False)
+    if not started:
+        print("Une vérification est déjà en cours.")
+        return 1
+    connection = connect(settings.database_path)
+    try:
+        row = connection.execute("SELECT status, message FROM verifications WHERE id = ?", (verification_id,)).fetchone()
+    finally:
+        connection.close()
+    print(f"{row['status']} : {row['message']}")
+    return 0 if row["status"] == "terminee" else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Administration de glpi-maj-web")
+    parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    sub.add_parser("upgrade", help="Applique les migrations Alembic")
-
-    admin = sub.add_parser("create-admin", help="Crée le premier administrateur")
-    admin.add_argument("--username", default="")
-    admin.add_argument("--password", default="")
-    admin.add_argument("--force", action="store_true", help="Remplace le mot de passe s'il existe déjà")
-    sub.add_parser("taches", help="Exécute la file des tâches longues jusqu'à l'arrêt du service")
-    verifier = sub.add_parser("verifier", help="Lance la vérification planifiée si aucune n'est en cours")
-    echec = sub.add_parser("sauvegarde-echec", help="Signale une sauvegarde en échec")
-    echec.add_argument("message")
-
-    verifier.add_argument(
-        "--demarrage",
-        action="store_true",
-        help="Au démarrage : ne part que si la dernière vérification réussie est trop ancienne",
-    )
-
+    sub.add_parser("upgrade", help="Crée ou met à jour la base (reprend les comptes d'une ancienne base)")
+    sub.add_parser("create-admin", help="Crée l'administrateur s'il n'en existe aucun")
+    reset = sub.add_parser("reset-password", help="Donne un nouveau mot de passe à un compte")
+    reset.add_argument("username")
+    sub.add_parser("verifier", help="Lance une vérification et attend la fin")
     args = parser.parse_args(argv)
-    settings = load_settings()
     if args.command == "upgrade":
-        upgrade_database()
-        print("Base à jour.")
-        return 0
-    if args.command == "taches":
-        from app.taches import boucle
-
-        boucle(settings)
-        return 0
-    if args.command == "verifier":
-        from app.glpi.service import run_scheduled_verification
-
-        factory = make_session_factory(make_engine(settings.database_url))
-        db = factory()
-        try:
-            result = run_scheduled_verification(db, settings, demarrage=args.demarrage)
-            if result == "terminee":
-                from app.settings_store import get_setting
-
-                print(get_setting(db, "verification_automatique", result))
-            elif result == "deja":
-                print("Vérification automatique non lancée : une vérification est déjà en cours.")
-            elif result == "desactivee":
-                print("Vérification automatique désactivée.")
-            elif result == "recente":
-                print("Vérification automatique non lancée : la précédente est encore dans le délai.")
-            else:
-                print(result)
-        finally:
-            db.close()
-        return 0
-    if args.command == "sauvegarde-echec":
-        _sauvegarde_echec(args.message)
-        print("Échec de sauvegarde signalé.")
-        return 0
+        return cmd_upgrade()
     if args.command == "create-admin":
-        username = args.username or settings.admin_user or "admin"
-        message = create_admin(username, args.password or settings.admin_password, args.force)
-        print(message)
-        return 0 if "existe déjà" not in message and "doit contenir" not in message else 0
-    return 1
+        return cmd_create_admin()
+    if args.command == "reset-password":
+        return cmd_reset_password(args.username)
+    return cmd_verifier()
 
 
 if __name__ == "__main__":

@@ -1,3 +1,0 @@
-<div id="progression" class="progress" {% if progression.en_cours %}hx-get="/sources/progression" hx-trigger="every 2s" hx-sync="this:drop" hx-timeout="25000" hx-swap="outerHTML"{% endif %}>
-  <p>{{ progression.texte }}</p>
-</div>

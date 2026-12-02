@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Erreur · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<section class="carte">
+  <h1>Impossible d'afficher la page</h1>
+  <p>{{ message or "Une erreur inattendue s'est produite. Elle a été enregistrée dans le journal du service." }}</p>
+  <p><a href="/">Retour au tableau de bord</a></p>
+</section>
+{% endblock %}
