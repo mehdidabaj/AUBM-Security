@@ -334,23 +334,38 @@ def create_app(settings: Settings | None = None) -> App:
 
         return with_user(handler)(request)
 
+    def _history_export(request: Request, kind_of_file: str) -> Response:
+        kind, service, query, days = _history_filters(request)
+        with database() as connection:
+            rows = queries.history(connection, kind, service, query, days)
+        report = queries.history_report(rows)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+        if kind_of_file == "pdf":
+            from app.historique_pdf import build
+
+            filters = {"type": queries.CHANGE_LABELS.get(kind, ""), "service": service, "q": query, "jours": days}
+            return Response(
+                build(report, filters),
+                200,
+                "application/pdf",
+                headers=[("content-disposition", f'attachment; filename="historique-par-service-{stamp}-GMT.pdf"')],
+            )
+        from app.export import workbook_history
+
+        return Response(
+            workbook_history(rows, queries.CHANGE_LABELS, report),
+            200,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers=[("content-disposition", f'attachment; filename="historique-par-service-{stamp}-GMT.xlsx"')],
+        )
+
     @app.route("GET", "/historique/export.xlsx")
     def history_export(request: Request) -> Response:
-        def handler(request: Request) -> Response:
-            kind, service, query, days = _history_filters(request)
-            with database() as connection:
-                rows = queries.history(connection, kind, service, query, days)
-            from app.export import workbook_history
+        return with_user(lambda request: _history_export(request, "xlsx"))(request)
 
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
-            return Response(
-                workbook_history(rows, queries.CHANGE_LABELS),
-                200,
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                headers=[("content-disposition", f'attachment; filename="historique-{stamp}-GMT.xlsx"')],
-            )
-
-        return with_user(handler)(request)
+    @app.route("GET", "/historique/export.pdf")
+    def history_export_pdf(request: Request) -> Response:
+        return with_user(lambda request: _history_export(request, "pdf"))(request)
 
     @app.route("GET", "/bulletins/{reference}")
     def bulletin_detail(request: Request) -> Response:

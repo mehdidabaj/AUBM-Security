@@ -169,13 +169,76 @@ def workbook_by_service(report: dict) -> bytes:
 HISTORY_HEADERS = ["Date (GMT)", "Changement", "Poste", "Service", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletin", "Titre", "Exploitée (KEV)", "Détail"]
 
 
-def workbook_history(rows, labels: dict[str, str]) -> bytes:
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Historique"
-    _header(sheet, HISTORY_HEADERS)
+def workbook_history(rows, labels: dict[str, str], report: dict | None = None) -> bytes:
+    """Historique : résumé par service, changements groupés par service puis par poste, et détail filtrable."""
+    from openpyxl.styles import Border, Side
+
+    from app.queries import history_report
+
+    report = report or history_report(rows)
     colors_by_kind = {"corrige": "E3F4E8", "nouveau": "F8D7DA", "insuffisant": "FFF3CD"}
-    for row in rows:
+    font_by_kind = {"corrige": "1A7F37", "nouveau": "B42318", "insuffisant": "A15C00"}
+    book = Workbook()
+
+    summary = book.active
+    summary.title = "Résumé par service"
+    _header(summary, ["Service", "Postes concernés", "Corrigés", "Nouveaux", "Mises à jour insuffisantes", "Postes avec faille exploitée"])
+    for item in report["services"]:
+        summary.append([_safe(item["service"]), item["postes"], item["corrige"], item["nouveau"], item["insuffisant"], item["exploitees"]])
+    totals = report["totals"]
+    summary.append(["Total", totals["postes"], totals["corrige"], totals["nouveau"], totals["insuffisant"], sum(item["exploitees"] for item in report["services"])])
+    for cell in summary[summary.max_row]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="EEF0F3")
+    for index, width in enumerate([34, 18, 12, 12, 26, 28], start=1):
+        summary.column_dimensions[get_column_letter(index)].width = width
+    summary.freeze_panes = "A2"
+
+    grouped = book.create_sheet("Changements par service")
+    headers = ["Poste", "Date (GMT)", "Changement", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletins CERT-FR", "Exploités (KEV)", "Détail"]
+    _header(grouped, headers)
+    thin = Side(style="thin", color="C9D3DF")
+    for item in report["services"]:
+        grouped.append([_safe(f"{item['service']}  ·  {item['postes']} poste(s) - {item['corrige']} corrigé(s), {item['nouveau']} nouveau(x), {item['insuffisant']} insuffisant(s)")])
+        band = grouped.max_row
+        grouped.merge_cells(start_row=band, start_column=1, end_row=band, end_column=len(headers))
+        grouped.cell(row=band, column=1).font = Font(bold=True, size=12, color="FFFFFF")
+        grouped.cell(row=band, column=1).fill = PatternFill("solid", fgColor="2F5D8A")
+        grouped.row_dimensions[band].height = 20
+        for block in item["blocks"]:
+            for position, line in enumerate(block["lines"]):
+                grouped.append([
+                    _safe(block["poste"]) if position == 0 else "",
+                    _safe(line["at"][:16]),
+                    _safe(line["label"]),
+                    _safe(line["software"]),
+                    _safe(line["old_version"]),
+                    _safe(line["new_version"]),
+                    _safe(", ".join(line["references"])),
+                    line["exploitees"] or "",
+                    _safe(" ; ".join(line["details"])),
+                ])
+                current = grouped.max_row
+                if position == 0:
+                    grouped.cell(row=current, column=1).font = Font(bold=True)
+                    for column_index in range(1, len(headers) + 1):
+                        grouped.cell(row=current, column=column_index).border = Border(top=thin)
+                kind_cell = grouped.cell(row=current, column=3)
+                kind_cell.fill = PatternFill("solid", fgColor=colors_by_kind.get(line["kind"], "FFFFFF"))
+                kind_cell.font = Font(bold=True, color=font_by_kind.get(line["kind"], "000000"))
+                if line["exploitees"]:
+                    grouped.cell(row=current, column=8).font = Font(bold=True, color="5C0B0B")
+                for column_index in (7, 9):
+                    grouped.cell(row=current, column=column_index).alignment = Alignment(wrap_text=True, vertical="top")
+        grouped.append([])
+    for index, width in enumerate([24, 17, 24, 32, 18, 18, 34, 14, 50], start=1):
+        grouped.column_dimensions[get_column_letter(index)].width = width
+    grouped.freeze_panes = "B2"
+
+    sheet = book.create_sheet("Détail (filtrable)")
+    _header(sheet, HISTORY_HEADERS)
+    ordered = sorted(rows, key=lambda row: ((row["grp"] or "Sans service").lower(), row["poste"].lower(), row["at"]), reverse=False)
+    for row in ordered:
         sheet.append(
             [
                 _safe(value)
@@ -183,7 +246,7 @@ def workbook_history(rows, labels: dict[str, str]) -> bytes:
                     row["at"],
                     labels.get(row["kind"], row["kind"]),
                     row["poste"],
-                    row["grp"],
+                    row["grp"] or "Sans service",
                     row["software"],
                     row["old_version"],
                     row["new_version"],

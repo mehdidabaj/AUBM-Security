@@ -273,9 +273,18 @@ def test_history_screens(client, settings):
     assert history.status == 200 and "PC-COMPTA-01" in history.text and "157.0.8103.50 → 158.0.1" in history.text
     assert "PC-COMPTA-01" not in client.get("/historique?type=nouveau").text
     assert "Nouvelle version remontée" in client.get("/postes/1").text
-    sheet = load_workbook(io.BytesIO(client.get("/historique/export.xlsx").body)).active
-    rows = list(sheet.iter_rows(values_only=True))
+    book = load_workbook(io.BytesIO(client.get("/historique/export.xlsx").body))
+    assert book.sheetnames == ["Résumé par service", "Changements par service", "Détail (filtrable)"]
+    rows = list(book["Détail (filtrable)"].iter_rows(values_only=True))
     assert rows[0][1] == "Changement" and rows[1][1] == "Corrigé" and rows[1][6] == "158.0.1"
+    grouped = list(book["Changements par service"].iter_rows(values_only=True))
+    assert grouped[1][0].startswith("Comptabilité") and grouped[2][0] == "PC-COMPTA-01" and grouped[2][2] == "Corrigé"
+    pdf = client.get("/historique/export.pdf?jours=30")
+    assert pdf.status == 200 and pdf.body.startswith(b"%PDF") and "historique-par-service" in pdf.header("content-disposition")
+    from pypdf import PdfReader
+
+    text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.body)).pages)
+    assert "Résumé par service" in text and "Comptabilité" in text and "PC-COMPTA-01" in text and "158.0.1" in text
 
 
 def test_windows_and_reasons_on_dashboard(client, settings):

@@ -17,7 +17,8 @@
   </select>
   <input type="search" name="q" value="{{ q }}" placeholder="Poste, logiciel ou bulletin" aria-label="Rechercher">
   <button type="submit" class="bouton">Filtrer</button>
-  <a class="bouton droite" href="/historique/export.xlsx?{{ export }}">Exporter en Excel</a>
+  <a class="bouton droite" href="/historique/export.pdf?{{ export }}">Exporter en PDF (par service)</a>
+  <a class="bouton" href="/historique/export.xlsx?{{ export }}">Exporter en Excel (par service)</a>
 </form>
 <p class="discret">{{ rows | length }} changement{{ 's' if rows | length > 1 }}</p>
 {% if rows %}

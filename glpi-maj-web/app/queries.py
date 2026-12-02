@@ -512,3 +512,64 @@ def poste_history(connection: sqlite3.Connection, glpi_id: int, limit: int = 30)
     return connection.execute(
         "SELECT * FROM changes WHERE glpi_id = ? ORDER BY at DESC, id DESC LIMIT ?", (glpi_id, limit)
     ).fetchall()
+
+
+CHANGE_ORDER = {"nouveau": 0, "insuffisant": 1, "corrige": 2}
+
+
+def history_report(rows) -> dict:
+    """Historique regroupé par service puis par poste ; une ligne par logiciel et par changement
+    (les bulletins d'un même changement sont regroupés)."""
+    services: dict[str, dict] = {}
+    for row in rows:
+        service_name = row["grp"] or "Sans service"
+        service = services.setdefault(
+            service_name, {"service": service_name, "postes": {}, "corrige": 0, "nouveau": 0, "insuffisant": 0, "exploitees": 0}
+        )
+        block = service["postes"].setdefault(
+            row["glpi_id"], {"poste": row["poste"], "glpi_id": row["glpi_id"], "lines": {}, "corrige": 0, "nouveau": 0, "insuffisant": 0}
+        )
+        key = (row["kind"], row["software"], row["old_version"], row["new_version"], row["at"][:10])
+        line = block["lines"].get(key)
+        if line is None:
+            line = block["lines"][key] = {
+                "at": row["at"],
+                "kind": row["kind"],
+                "label": CHANGE_LABELS.get(row["kind"], row["kind"]),
+                "software": row["software"],
+                "old_version": row["old_version"],
+                "new_version": row["new_version"],
+                "references": [],
+                "exploitees": 0,
+                "details": [],
+            }
+            block[row["kind"]] = block.get(row["kind"], 0) + 1
+            service[row["kind"]] = service.get(row["kind"], 0) + 1
+        line["at"] = max(line["at"], row["at"])
+        if row["reference"] not in line["references"]:
+            line["references"].append(row["reference"])
+            if row["exploitee"]:
+                line["exploitees"] += 1
+        if row["detail"] and row["detail"] not in line["details"]:
+            line["details"].append(row["detail"])
+    result = []
+    totals = {"services": 0, "postes": 0, "corrige": 0, "nouveau": 0, "insuffisant": 0}
+    for service in sorted(services.values(), key=lambda item: item["service"].lower()):
+        blocks = []
+        for block in service["postes"].values():
+            lines = sorted(block["lines"].values(), key=lambda line: (line["at"][:10], -CHANGE_ORDER.get(line["kind"], 9)), reverse=True)
+            for line in lines:
+                line["references"].sort(reverse=True)
+            block["lines"] = lines
+            block["exploitees"] = sum(1 for line in lines if line["exploitees"] and line["kind"] != "corrige")
+            blocks.append(block)
+        blocks.sort(key=lambda block: (-block["exploitees"], -(block["nouveau"] + block["insuffisant"]), block["poste"].lower()))
+        service["postes"] = len(blocks)
+        service["exploitees"] = sum(1 for block in blocks if block["exploitees"])
+        service["blocks"] = blocks
+        result.append(service)
+        totals["services"] += 1
+        totals["postes"] += len(blocks)
+        for kind in CHANGE_LABELS:
+            totals[kind] += service[kind]
+    return {"services": result, "totals": totals}
