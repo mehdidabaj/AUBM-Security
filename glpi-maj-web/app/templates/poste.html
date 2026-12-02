@@ -18,7 +18,7 @@
   <h2>Bulletins qui touchent ce poste ({{ touched | map(attribute='reference') | unique | list | length }})</h2>
   {% if touched %}
   <table class="tableau">
-    <thead><tr><th>Bulletin</th><th>Date</th><th>Titre</th><th>Logiciel</th><th>Version installée</th><th>Versions vulnérables</th></tr></thead>
+    <thead><tr><th>Bulletin</th><th>Date</th><th>Titre</th><th>Logiciel</th><th>Version installée</th><th>Version à installer</th><th>Versions vulnérables</th></tr></thead>
     <tbody>
     {% for row in touched %}
       <tr>
@@ -27,6 +27,7 @@
         <td>{{ row.title }}</td>
         <td>{{ row.software }}</td>
         <td><span class="etiquette rouge">{{ row.version }}</span></td>
+        <td>{% if row.target %}<span class="etiquette vert">{{ row.target }} ou plus</span>{% else %}<span class="discret">voir le bulletin</span>{% endif %}</td>
         <td>{{ row.ranges }}</td>
       </tr>
     {% endfor %}

@@ -153,3 +153,46 @@ def test_kev_failure_keeps_previous_catalogue(tmp_path, monkeypatch):
     assert connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0] == before
     assert connection.execute("SELECT value FROM meta WHERE key = 'kev_erreur'").fetchone()[0] == "hors ligne"
     connection.close()
+
+
+def test_results_table_from_first_simple_version_gets_target_column(tmp_path):
+    path = tmp_path / "glpi-maj.db"
+    upgrade(path)
+    connection = sqlite3.connect(str(path))
+    connection.executescript(
+        "DROP TABLE results; CREATE TABLE results (reference TEXT NOT NULL, glpi_id INTEGER NOT NULL, status TEXT NOT NULL, "
+        "software TEXT NOT NULL, version TEXT NOT NULL, product TEXT NOT NULL, ranges TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '');"
+        "INSERT INTO results VALUES ('R', 1, 'touche', 'x', '1', 'x', 'r', '');"
+    )
+    connection.commit()
+    connection.close()
+    assert upgrade(path) == []
+    connection = connect(path)
+    assert connection.execute("SELECT target FROM results").fetchone()[0] == ""
+    connection.close()
+
+
+def test_parallel_certfr_reading_can_be_stopped(tmp_path):
+    from datetime import datetime
+
+    import app.certfr as certfr
+
+    rows = [{"reference": f"CERTFR-2026-AVI-{n:04d}", "title": "t", "last_revision_date": "2026-11-01T00:00:00"} for n in range(40)]
+
+    def get(url):
+        if url == certfr.INDEX_URLS["avis"]:
+            return rows
+        if url == certfr.INDEX_URLS["alerte"]:
+            return []
+        return {"reference": url.rstrip("/").split("/")[-2], "affected_systems": []}
+
+    bulletins, stats = certfr.refresh({}, months=6, now=datetime(2026, 12, 1), get=get, pause=0, workers=4)
+    assert len(bulletins) == 40 and stats["lus"] == 40
+    calls = {"n": 0}
+
+    def stop():
+        calls["n"] += 1
+        return calls["n"] > 3
+
+    with pytest.raises(certfr.CertfrError):
+        certfr.refresh({}, months=6, now=datetime(2026, 12, 1), get=get, pause=0, workers=4, should_stop=stop)

@@ -20,11 +20,12 @@ HEADERS = [
     "Service",
     "Logiciel",
     "Version installée",
+    "Version à installer",
     "Versions vulnérables",
     "Remarque",
     "Lien CERT-FR",
 ]
-WIDTHS = [24, 50, 12, 8, 14, 30, 12, 22, 22, 32, 18, 50, 40, 45]
+WIDTHS = [24, 50, 12, 8, 14, 30, 12, 22, 22, 32, 18, 18, 50, 40, 45]
 FILLS = {"Touché": "F8D7DA", "À vérifier": "FFF3CD"}
 
 
@@ -71,11 +72,12 @@ SERVICE_HEADERS = [
     "Titre",
     "Logiciel",
     "Version installée",
+    "Version à installer",
     "Versions vulnérables",
     "Remarque",
     "Lien CERT-FR",
 ]
-SERVICE_WIDTHS = [22, 22, 12, 14, 24, 8, 12, 50, 32, 18, 50, 40, 45]
+SERVICE_WIDTHS = [22, 22, 12, 14, 24, 8, 12, 50, 32, 18, 18, 50, 40, 45]
 
 
 def _header(sheet, labels: list[str]) -> None:
@@ -120,6 +122,7 @@ def workbook_by_service(report: dict) -> bytes:
                         row["title"],
                         row["software"],
                         row["version"],
+                        row["target"],
                         row["ranges"],
                         row["reason"],
                         row["url"],

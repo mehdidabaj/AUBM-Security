@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS results (
     version TEXT NOT NULL,
     product TEXT NOT NULL,
     ranges TEXT NOT NULL,
-    reason TEXT NOT NULL DEFAULT ''
+    reason TEXT NOT NULL DEFAULT '',
+    target TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS kev (
     cve TEXT PRIMARY KEY,
@@ -174,6 +175,10 @@ def upgrade(path: Path) -> list[str]:
     connection = connect(path)
     try:
         connection.executescript(SCHEMA)
+        # Colonnes ajoutées après la première version simple.
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(results)")}
+        if "target" not in columns:
+            connection.execute("ALTER TABLE results ADD COLUMN target TEXT NOT NULL DEFAULT ''")
         set_meta(connection, "schema_version", SCHEMA_VERSION)
         for username, password_hash, role in users:
             connection.execute(
