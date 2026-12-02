@@ -26,6 +26,8 @@ REASONS = [
      "Les correctifs Microsoft n'ont pas pu être lus (MSRC désactivé ou injoignable) : vérifiez Windows Update sur le poste."),
     ("paquet", "Paquet Linux", "Paquet Linux d'une distribution",
      "Debian et les autres distributions corrigent souvent sans changer de version : sur le serveur, vérifiez avec « apt list --upgradable » et appliquez les mises à jour."),
+    ("autre-produit", "Numéros de version très éloignés", "Bulletin d'un produit au nom proche ?",
+     "Le bulletin parle peut-être d'un autre produit au nom proche (ex. Visual Studio et Visual Studio Code) : vérifiez sur le site du CERT-FR."),
     ("illisible", "Version installée illisible", "Version illisible dans GLPI",
      "GLPI remonte un texte au lieu d'un numéro de version : vérifiez la version sur le poste."),
     ("plage", "Plage de versions non lue", "Bulletin sans plage de versions lisible",

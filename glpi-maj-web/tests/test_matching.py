@@ -312,3 +312,20 @@ def test_windows_uses_build_from_certfr_bulletin():
     assert late.status == TOUCHE and late.target == "26300.9711"
     assert matcher.evaluate(dict(poste, os_build="26300.9711"))["W"][0].status == NON_TOUCHE
     assert matcher.evaluate(dict(poste, os_build="26300"))["W"][0].status == A_VERIFIER
+
+
+def test_similar_name_with_very_different_versions_is_to_check():
+    catalog = load_catalog()
+    # Cas réel : Visual Studio 2026 (18.x) rapproché de Visual Studio Code (1.x).
+    vs = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio 2026 versions 18.x antérieures à 18.11.3"}]
+    found = evaluate_poste(catalog, {"software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, vs)
+    assert all(finding.status != TOUCHE for finding in found)
+    plain = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio 2026 versions antérieures à 18.11.3"}]
+    finding = evaluate_poste(catalog, {"software": [{"name": "Visual Studio Code", "version": "1.148.0"}]}, plain)[0]
+    assert finding.status == A_VERIFIER and "même produit" in finding.reason
+    # Un vrai bulletin VS Code reste comparé normalement.
+    code = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio Code versions antérieures à 1.119.1"}]
+    assert evaluate_poste(catalog, {"software": [{"name": "Visual Studio Code", "version": "1.100.0"}]}, code)[0].status == TOUCHE
+    # Écart normal (Chrome 120 contre 158) : toujours touché.
+    chrome = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 158.0.1"}]
+    assert evaluate_poste(catalog, {"software": [{"name": "Google Chrome", "version": "120.0"}]}, chrome)[0].status == TOUCHE
