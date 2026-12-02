@@ -57,6 +57,7 @@
   <h2>Courriel SMTP</h2>
   <p>{% if smtp.actif %}SMTP activé{% else %}SMTP désactivé{% endif %}. Hôte {{ smtp.hote }}, port {{ smtp.port }}. Expéditeur {{ smtp.expediteur }}. Destinataire {{ smtp.destinataire }}. Synthèse à partir de {{ smtp.heure }} heure GMT. Mot de passe {{ smtp.mot_de_passe }}. TLS {% if smtp.tls %}oui{% else %}non{% endif %}.</p>
   <p class="muted">Ces valeurs se règlent dans config.env. Une ligne déjà présente n'est pas réécrite.</p>
+  <p>Risque accepté : {{ risque_max_jours }} jours au plus. Faux positif : revue à {{ faux_positif_revue_jours }} jours.</p>
   <form method="post" action="/parametres/courriel-test">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit">Envoyer un test</button>

@@ -86,6 +86,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "https_actif": bool(request.app.state.settings.https_enabled),
         "non_lues": non_lues,
         "crise": crise,
+        "risque_max_jours": request.app.state.settings.risque_max_jours,
     }
     payload.update(context)
     response = _templates(request).TemplateResponse(request, name, payload, status_code=status_code)

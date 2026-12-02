@@ -53,6 +53,7 @@ def build_workbook(db: Session, settings: Settings) -> bytes:
     _extra(sheet, "Non évalué", model.get("non_evalue") or [], model)
     _plan(book, model, pc_rows)
     _resume(book, model)
+    _indicateurs(book, db)
     _lists(book)
     buffer = BytesIO()
     book.save(buffer)
@@ -88,6 +89,40 @@ def _resume(book: Workbook, model: dict) -> None:
         ("Actions", "actions"),
     ):
         sheet.append([label, chiffres.get(key, 0)])
+
+
+def _indicateurs(book: Workbook, db: Session) -> None:
+    from sqlalchemy import select
+
+    from app.glpi.service import latest_successful
+    from app.indicateurs import enregistrer_jour
+    from app.models.indicateurs import IndicateurJour
+    from app.timeutils import utcnow
+
+    sheet = book.create_sheet("Indicateurs")
+    sheet.append(["Indicateur", "Valeur"])
+    run = latest_successful(db)
+    if run is None:
+        sheet.append(["Aucune vérification", ""])
+        return
+    jour = (run.finished_at or utcnow()).strftime("%Y-%m-%d")
+    ligne = db.scalar(select(IndicateurJour).where(IndicateurJour.jour == jour))
+    if ligne is None:
+        ligne = enregistrer_jour(db, run)
+        db.commit()
+    for libelle, valeur in (
+        ("Jour GMT", ligne.jour),
+        ("Postes analysés", ligne.analyses),
+        ("Conformité (%)", ligne.conformite),
+        ("Couverture (%)", ligne.couverture),
+        ("Âge moyen des failles (jours)", ligne.age_moyen),
+        ("Retards", ligne.retards),
+        ("Corrections automatiques du jour", ligne.corrections),
+        ("MTTR critique (jours)", ligne.mttr_critique if ligne.mttr_critique is not None else "—"),
+        ("MTTR important (jours)", ligne.mttr_important if ligne.mttr_important is not None else "—"),
+        ("MTTR faible (jours)", ligne.mttr_faible if ligne.mttr_faible is not None else "—"),
+    ):
+        sheet.append([libelle, valeur])
 
 
 def _write_group(sheet, postes: list[dict], model: dict) -> None:

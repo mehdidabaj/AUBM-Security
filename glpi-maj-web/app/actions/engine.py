@@ -51,6 +51,9 @@ BUILD_FEATURES = {
 
 
 def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) -> list[ComputedAction]:
+    from app.exceptions import reactiver_exceptions
+
+    reactiver_exceptions(db)
     seed_mappings(db)
     rules = fixed_rules(db)
     critical = threshold(db, "severity_critical", 9)
@@ -80,6 +83,12 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     from app.actions.risque import enregistrer_risque
 
     enregistrer_risque(db, run, computers, created)
+    try:
+        from app.indicateurs import enregistrer_jour
+
+        enregistrer_jour(db, run)
+    except Exception:
+        logger.exception("Les indicateurs n'ont pas été enregistrés")
     try:
         from app.notifications import publier_evenements
 
@@ -938,6 +947,8 @@ def set_alert_disposition(
     status: str,
     comment: str = "",
     technician: str = "",
+    responsable: str = "",
+    jours: int | None = None,
 ) -> AlertDisposition:
     """Mémorise une décision. Un faux positif exige un commentaire et ne revient pas pour ce trio."""
     if status not in _DISPOSITIONS:
@@ -972,6 +983,9 @@ def set_alert_disposition(
     row.comment = comment
     row.technician = technician
     row.updated_at = utcnow()
+    from app.exceptions import appliquer_echeance
+
+    appliquer_echeance(row, status, responsable, jours, row.updated_at)
     db.commit()
     return row
 

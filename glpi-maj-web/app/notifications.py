@@ -14,7 +14,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth.security import ROLE_RANK
-from app.models.actions import AlertDisposition, ComputedAction
+from app.models.actions import ComputedAction
 from app.models.auth import User
 from app.models.inventory import CheckRun, ComputerRecord
 from app.models.notifications import CourrielEnvoi, Crise, Lecture, Notification, PreferenceCourriel
@@ -27,8 +27,6 @@ logger = logging.getLogger(__name__)
 _ROLES = {"lecture", "technicien", "admin"}
 _CONSERVATION = timedelta(days=90)
 _SOURCE_ECHEC = timedelta(hours=24)
-_RISQUE_JOURS = 90
-_RISQUE_PREVENANCE = 14
 
 
 def centre_actif(db: Session) -> bool:
@@ -221,7 +219,9 @@ def publier_evenements(
     _failles_nouvelles(db, actions, previous, par_poste)
     _postes_critiques(db, actions, par_poste)
     _echeances(db, par_cle, par_poste, moment)
-    _risques_acceptes(db, moment)
+    from app.exceptions import rappel_exceptions
+
+    rappel_exceptions(db, moment)
     _sources_en_echec(db, moment)
     _crises(db, run, actions, par_poste, moment)
     _synthese(db, settings, moment)
@@ -401,22 +401,6 @@ def _echeances(db: Session, par_cle: dict, par_poste: dict, moment: datetime) ->
             lien=_lien(f"/postes/{echeance.glpi_id}"),
             cible_role="technicien",
             cible_service=service,
-        )
-
-
-def _risques_acceptes(db: Session, moment: datetime) -> None:
-    seuil = moment - timedelta(days=_RISQUE_JOURS - _RISQUE_PREVENANCE)
-    for ligne in db.scalars(select(AlertDisposition).where(AlertDisposition.status == "risque_accepte")):
-        if ligne.updated_at is None or ligne.updated_at > seuil:
-            continue
-        poser(
-            db,
-            empreinte=f"expire:{ligne.fingerprint}"[:300],
-            kind="risque",
-            titre="Risque accepté bientôt expiré",
-            message=_message(logiciel=ligne.product_slug, cve=ligne.cve_id),
-            lien="/securite",
-            cible_role="technicien",
         )
 
 

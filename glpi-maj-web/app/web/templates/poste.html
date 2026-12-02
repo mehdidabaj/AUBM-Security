@@ -227,7 +227,9 @@
           <option value="corrige">Corrigé</option>
         </select>
       </label>
-      <label class="wide">Commentaire <input name="comment" placeholder="Obligatoire pour écarter ou accepter"></label>
+      <label class="wide">Motif <input name="comment" placeholder="Obligatoire pour écarter ou accepter"></label>
+      <label>Responsable <input name="responsable" value="{{ user.username }}"></label>
+      <label>Durée en jours <input type="number" min="1" max="{{ risque_max_jours }}" name="jours" placeholder="{{ risque_max_jours }} au plus"></label>
       <button type="submit">Enregistrer la décision</button>
     </form>
     {% endfor %}

@@ -37,6 +37,13 @@ def _nom_export() -> str:
     return utcnow().strftime("%Y%m%d-%H%M") + "-GMT"
 
 
+def _jours(valeur) -> int | None:
+    texte = str(valeur or "").strip()
+    if not texte.isdigit():
+        return None
+    return int(texte)
+
+
 def _params(request: Request) -> dict[str, str]:
     return {key: request.query_params.get(key, "") for key in ("service", "priorite", "a_jour", "logiciel", "q", "tri", "sens", "page")}
 
@@ -471,6 +478,8 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         poids_libelles=[(cle, _LIBELLES_POINTS[cle]) for cle in POIDS],
         notifications_actives=_notifications_actives(db),
         smtp=_smtp_affiche(request),
+        risque_max_jours=request.app.state.settings.risque_max_jours,
+        faux_positif_revue_jours=request.app.state.settings.faux_positif_revue_jours,
     )
 
 
@@ -763,10 +772,44 @@ async def decider_alerte(glpi_id: int, request: Request, db: Session = Depends(g
             status=str(form.get("status") or "nouveau"),
             comment=str(form.get("comment") or ""),
             technician=user.username,
+            responsable=str(form.get("responsable") or ""),
+            jours=_jours(form.get("jours")),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
+
+
+@router.get("/exceptions", response_class=HTMLResponse)
+def exceptions(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.exceptions import lister_exceptions
+
+    return render(request, "exceptions.html", exceptions=lister_exceptions(db))
+
+
+@router.get("/indicateurs", response_class=HTMLResponse)
+def indicateurs(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.glpi.service import latest_successful
+    from app.indicateurs import vue
+
+    return render(request, "indicateurs.html", vue=vue(db, latest_successful(db)))
+
+
+@router.get("/exports/direction.pdf")
+def export_direction(request: Request, db: Session = Depends(get_db)) -> Response:
+    require_user(request, db)
+    from app.exports.direction import build_direction
+    from app.notifications import signaler_rapport
+
+    payload = build_direction(db, request.app.state.settings)
+    signaler_rapport(db, "direction")
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="rapport-direction-{_nom_export()}.pdf"'},
+    )
 
 
 @router.get("/exports/excel")

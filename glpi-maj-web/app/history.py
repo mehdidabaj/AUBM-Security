@@ -313,6 +313,7 @@ def _ecrire_correction(db: Session, run: CheckRun, poste: ComputerRecord, ancien
             origin="automatique",
             actor="système",
             note=f"{libelle}. Inventaire du {format_gmt(moment)} (heure GMT).",
+            severity=ancien.severity or "",
             detected_at=utcnow(),
         )
     )
@@ -370,6 +371,7 @@ def _fermer_cves_partielles(db: Session, ancien: ComputedAction, nouveau: Comput
             origin="automatique",
             actor="système",
             note="Correction partielle : " + ", ".join(fermees),
+            severity=ancien.severity or "",
             detected_at=utcnow(),
         )
     )
