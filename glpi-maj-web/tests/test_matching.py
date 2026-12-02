@@ -320,9 +320,24 @@ def test_similar_name_with_very_different_versions_is_to_check():
     vs = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio 2026 versions 18.x antérieures à 18.11.3"}]
     found = evaluate_poste(catalog, {"software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, vs)
     assert all(finding.status != TOUCHE for finding in found)
-    plain = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio 2026 versions antérieures à 18.11.3"}]
-    finding = evaluate_poste(catalog, {"software": [{"name": "Visual Studio Code", "version": "1.148.0"}]}, plain)[0]
+    # Les lignes « Microsoft Visual Studio 20xx » rangées par CERT-FR sous « Visual Studio Code »
+    # ne concernent pas VS Code : ni touché, ni à vérifier.
+    plain = [
+        {"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Microsoft Visual Studio 2017 version 15.9 antérieures à 15.9.84"},
+        {"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Microsoft Visual Studio 2026 version 18.11 antérieures à 18.11.3"},
+    ]
+    assert evaluate_poste(catalog, {"software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, plain) == []
+    # Même produit voisin sans version proche : l'heuristique « numéros très éloignés » reste en filet de sécurité.
+    other = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Versions antérieures à 18.11.3"}]
+    finding = evaluate_poste(catalog, {"software": [{"name": "Visual Studio Code", "version": "1.148.0"}]}, other)[0]
     assert finding.status == A_VERIFIER and "même produit" in finding.reason
+    # Un bulletin qui cite VS Code et Visual Studio : seule la ligne VS Code compte.
+    mixed = plain + [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio Code versions antérieures à 1.150.0"}]
+    finding = evaluate_poste(catalog, {"software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, mixed)[0]
+    assert finding.status == TOUCHE and finding.target == "1.150.0"
+    # Foxit PDF Editor n'est pas Foxit PDF Reader.
+    editor = [{"vendor": "Foxit", "product": "Foxit PDF Reader", "description": "Foxit PDF Editor versions antérieures à 2025.2"}]
+    assert evaluate_poste(catalog, {"software": [{"name": "Foxit PDF Reader", "version": "2024.1"}]}, editor) == []
     # Un vrai bulletin VS Code reste comparé normalement.
     code = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio Code versions antérieures à 1.119.1"}]
     assert evaluate_poste(catalog, {"software": [{"name": "Visual Studio Code", "version": "1.100.0"}]}, code)[0].status == TOUCHE

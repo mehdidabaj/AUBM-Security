@@ -143,6 +143,25 @@ class Catalog:
             return ("cle", key)
         return ("mots", tokens(normalized))
 
+    def names_other_product(self, key: str, description: str) -> bool:
+        """CERT-FR range parfois des lignes sous un produit voisin : « Microsoft Visual Studio 2026 version 18.11
+        antérieures à 18.11.3 » classé sous « Visual Studio Code ». Si la ligne cite le début du nom du produit
+        (« visual studio ») suivi d'autre chose que la suite du nom (« code »), elle parle d'un autre produit."""
+        text = f" {normalize_name(description)} "
+        product = self._by_key.get(key)
+        if not product or not text.strip():
+            return False
+        names = [normalize_name(name) for name in product.certfr + product.glpi]
+        if any(f" {name} " in text for name in names if name):
+            return False
+        for name in names:
+            words = name.split()
+            for size in range(len(words) - 1, 1, -1):
+                start = " ".join(words[:size])
+                if f" {start} " in text:
+                    return True
+        return False
+
     def system_identity(self, vendor: str, product: str) -> tuple[str, str]:
         """Identité d'un produit cité par CERT-FR."""
         product_norm = normalize_name(product)
@@ -543,7 +562,8 @@ class Matcher:
                     self.windows[label].append((reference, position, features))
                 kind, value = catalog.system_identity(vendor, product)
                 if kind == "cle":
-                    self.by_key[value].append((reference, position))
+                    if not catalog.names_other_product(value, description):
+                        self.by_key[value].append((reference, position))
                     continue
                 if not value:
                     continue
