@@ -191,3 +191,49 @@ def test_touched_finding_carries_target():
     systems = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 142.0.7444.59"}]
     finding = evaluate_poste(catalog, {"software": [{"name": "Google Chrome", "version": "141.0"}]}, systems)[0]
     assert finding.status == TOUCHE and finding.target == "142.0.7444.59"
+
+
+def test_old_version_kept_by_glpi_is_ignored_for_single_install_products():
+    from app.matching import select_versions
+
+    catalog = load_catalog()
+    systems = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 142.0.7444.59"}]
+    poste = {"software": [
+        {"name": "Google Chrome", "version": "120.0.6099.71"},
+        {"name": "Google Chrome", "version": "143.0.1"},
+    ]}
+    findings = evaluate_poste(catalog, poste, systems)
+    assert [(finding.version, finding.status) for finding in findings] == [("143.0.1", NON_TOUCHE)]
+    choice = select_versions(catalog, poste["software"])
+    assert ("Google Chrome", "120.0.6099.71") in choice.ignored
+    # Si la version la plus récente est elle-même vulnérable, le poste reste touché.
+    poste["software"][1]["version"] = "141.0"
+    findings = evaluate_poste(catalog, poste, systems)
+    assert [(finding.version, finding.status) for finding in findings] == [("141.0", TOUCHE)]
+    # Une version illisible à côté d'une version lisible ne crée plus de « à vérifier ».
+    poste = {"software": [{"name": "Google Chrome", "version": "voir site"}, {"name": "Google Chrome", "version": "143.0"}]}
+    assert [finding.status for finding in evaluate_poste(catalog, poste, systems)] == [NON_TOUCHE]
+
+
+def test_old_version_of_unknown_product_becomes_to_check():
+    catalog = load_catalog()
+    systems = [{"vendor": "OpenSSL", "product": "OpenSSL", "description": "OpenSSL versions 3.0.x antérieures à 3.0.15"}]
+    poste = {"software": [{"name": "OpenSSL", "version": "3.0.11"}, {"name": "OpenSSL", "version": "3.0.16"}]}
+    findings = {finding.version: finding for finding in evaluate_poste(catalog, poste, systems)}
+    assert findings["3.0.16"].status == NON_TOUCHE
+    assert findings["3.0.11"].status == A_VERIFIER and "reste d'inventaire" in findings["3.0.11"].reason
+    # Deux versions vulnérables : le poste reste touché.
+    poste["software"][1]["version"] = "3.0.12"
+    statuses = {finding.version: finding.status for finding in evaluate_poste(catalog, poste, systems)}
+    assert statuses == {"3.0.11": TOUCHE, "3.0.12": TOUCHE}
+
+
+def test_products_marked_multiple_are_all_compared(tmp_path):
+    (tmp_path / "produits.json").write_text(
+        '[{"cle": "java", "glpi": ["java"], "certfr": ["java se"], "plusieurs": true}]', encoding="utf-8"
+    )
+    catalog = load_catalog(tmp_path)
+    systems = [{"vendor": "Oracle", "product": "Java SE", "description": "Java SE versions antérieures à 17.0.10"}]
+    poste = {"software": [{"name": "Java", "version": "17.0.2"}, {"name": "Java", "version": "21.0.1"}]}
+    statuses = {finding.version: finding.status for finding in evaluate_poste(catalog, poste, systems)}
+    assert statuses["17.0.2"] == A_VERIFIER and statuses["21.0.1"] == NON_TOUCHE

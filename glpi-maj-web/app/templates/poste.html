@@ -83,10 +83,10 @@
   <h2>Logiciels installés ({{ item.software | length }})</h2>
   {% if item.software %}
   <table class="tableau compact">
-    <thead><tr><th>Logiciel</th><th>Version</th><th>Éditeur</th></tr></thead>
+    <thead><tr><th>Logiciel</th><th>Version</th><th>Éditeur</th><th>Remarque</th></tr></thead>
     <tbody>
     {% for soft in item.software %}
-      <tr><td>{{ soft.name }}</td><td>{{ soft.version or '—' }}</td><td>{{ soft.publisher }}</td></tr>
+      <tr class="{{ 'ignore' if soft.remarque }}"><td>{{ soft.name }}</td><td>{{ soft.version or '—' }}</td><td>{{ soft.publisher }}</td><td class="discret">{{ soft.remarque or '' }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
