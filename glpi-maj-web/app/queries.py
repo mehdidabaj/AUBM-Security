@@ -218,6 +218,15 @@ def poste(connection: sqlite3.Connection, glpi_id: int) -> dict | None:
     findings = [dict(finding, exploitee=finding["reference"] in kev) for finding in findings]
     findings.sort(key=lambda finding: (finding["status"] != TOUCHE, not finding["exploitee"]))
     software = sorted(loads(row["software_json"], []), key=lambda item: str(item.get("name", "")).lower())
+    from app.matching import load_catalog, select_versions
+
+    choice = select_versions(load_catalog(), software)
+    for item in software:
+        label = (str(item.get("name", "")).strip(), str(item.get("version", "")).strip())
+        if label in choice.ignored:
+            item["remarque"] = choice.ignored[label]
+        elif label in choice.doubtful:
+            item["remarque"] = f"Plusieurs versions remontées par GLPI (la plus récente : {choice.doubtful[label]})"
     statuses = {finding["status"] for finding in findings}
     status = TOUCHE if TOUCHE in statuses else (A_VERIFIER if A_VERIFIER in statuses else NON_TOUCHE)
     return {

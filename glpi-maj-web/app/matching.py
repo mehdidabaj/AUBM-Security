@@ -10,7 +10,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from app.versions import clean, compare_versions, major, starts_with, version_key
@@ -79,6 +79,7 @@ class Product:
     label: str
     glpi: tuple[str, ...]
     certfr: tuple[str, ...]
+    multiple: bool = False
 
 
 @dataclass
@@ -95,6 +96,10 @@ class Catalog:
                 self._glpi.setdefault(normalize_name(name), product.key)
             for name in product.certfr:
                 self._certfr.setdefault(normalize_name(name), product.key)
+
+    def allows_multiple(self, key: str) -> bool:
+        product = self._by_key.get(key)
+        return bool(product and product.multiple)
 
     def label(self, key: str) -> str:
         product = self._by_key.get(key)
@@ -138,6 +143,7 @@ def load_catalog(data_dir: Path | None = None) -> Catalog:
                 label=str(item.get("libelle") or item["cle"]),
                 glpi=tuple(str(name) for name in item.get("glpi") or []),
                 certfr=tuple(str(name) for name in item.get("certfr") or []),
+                multiple=bool(item.get("plusieurs", False)),
             )
         )
     aliases: dict[str, str] = {}
@@ -355,6 +361,56 @@ def windows_concerned(os_name: object, os_version: object, vendor: str, product:
     return not feature or feature in features
 
 
+# --- Plusieurs versions d'un même logiciel ----------------------------------------------
+
+
+@dataclass
+class VersionChoice:
+    kept: list[dict]
+    ignored: dict[tuple[str, str], str]  # (nom, version) -> explication
+    doubtful: dict[tuple[str, str], str]  # (nom, version) -> version plus récente remontée
+
+
+def select_versions(catalog: Catalog, software: list[dict], identity=None) -> VersionChoice:
+    """GLPI garde parfois l'ancienne version d'un logiciel après sa mise à jour.
+
+    Pour un produit connu qui ne s'installe qu'une fois (navigateur, lecteur PDF…), seule la version
+    la plus récente est comparée ; les autres sont ignorées. Pour un produit inconnu ou marqué
+    « plusieurs » dans produits.json, toutes sont comparées, mais une ancienne version vulnérable
+    alors qu'une version plus récente non vulnérable est remontée devient « à vérifier ».
+    """
+    identity = identity or catalog.installed_identity
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for item in software:
+        name = clean(item.get("name"))
+        if name:
+            groups[identity(name)].append(item)
+    kept: list[dict] = []
+    ignored: dict[tuple[str, str], str] = {}
+    doubtful: dict[tuple[str, str], str] = {}
+    for key, items in groups.items():
+        readable = [item for item in items if version_key(item.get("version")) is not None]
+        versions = {version_key(item.get("version")) for item in readable}
+        if len(items) < 2 or not readable or (len(versions) < 2 and len(readable) == len(items)):
+            kept.extend(items)
+            continue
+        newest = max(readable, key=lambda item: version_key(item.get("version")))
+        newest_label = f"{clean(newest.get('name'))} {clean(newest.get('version'))}"
+        unique = key[0] == "cle" and not catalog.allows_multiple(str(key[1]))
+        for item in items:
+            label = (clean(item.get("name")), clean(item.get("version")))
+            if item is newest:
+                kept.append(item)
+            elif unique:
+                what = "Version illisible ignorée" if version_key(item.get("version")) is None else "Ancienne version ignorée"
+                ignored[label] = f"{what} : {newest_label} est aussi remontée par GLPI"
+            else:
+                kept.append(item)
+                if version_key(item.get("version")) is not None:
+                    doubtful[label] = clean(newest.get("version"))
+    return VersionChoice(kept, ignored, doubtful)
+
+
 # --- Évaluation ------------------------------------------------------------------------
 
 
@@ -446,7 +502,8 @@ class Matcher:
     def evaluate(self, poste: dict) -> dict[str, list[Finding]]:
         """Résultats d'un poste, par référence de bulletin. Les logiciels non cités n'apparaissent pas."""
         results: dict[str, list[Finding]] = defaultdict(list)
-        for software in poste.get("software") or []:
+        choice = select_versions(self.catalog, poste.get("software") or [], self._identity)
+        for software in choice.kept:
             name = clean(software.get("name"))
             if not name:
                 continue
@@ -457,6 +514,21 @@ class Matcher:
             version = clean(software.get("version"))
             for reference, positions in grouped.items():
                 results[reference].append(self._finding(name, version, reference, tuple(positions)))
+        if choice.doubtful:
+            for reference, findings in results.items():
+                safe_versions = {(finding.software, finding.version) for finding in findings if finding.status == NON_TOUCHE}
+                safe_names = {name for name, _ in safe_versions}
+                for index, finding in enumerate(findings):
+                    newest = choice.doubtful.get((finding.software, finding.version))
+                    if finding.status == TOUCHE and newest and any((name, newest) in safe_versions for name in safe_names):
+                        findings[index] = replace(
+                            finding,
+                            status=A_VERIFIER,
+                            reason=(
+                                f"GLPI remonte aussi la version {newest}, non vulnérable : "
+                                "cette ancienne version est peut-être un reste d'inventaire"
+                            ),
+                        )
         os_name = clean(poste.get("os_name"))
         label = windows_label(os_name)
         if label:

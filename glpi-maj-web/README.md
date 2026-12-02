@@ -27,6 +27,7 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - Jamais « non touché » par défaut : une version illisible, une plage non lue ou une branche plus ancienne que celles citées donnent **À vérifier**.
 - Windows : un poste est « à vérifier » quand le bulletin cite sa version de Windows (« Windows » seul ne suffit pas).
 - Les entrées pour iOS ou Android sont ignorées.
+- Plusieurs versions d'un même logiciel sur un poste (GLPI garde souvent l'ancienne après une mise à jour) : pour un produit de `produits.json`, seule la version la plus récente est comparée, les autres sont barrées sur la fiche du poste (« Ancienne version ignorée »). Pour un produit qui peut réellement être installé en plusieurs versions, ajoutez `"plusieurs": true` à son entrée dans `produits.json`. Pour un produit inconnu, toutes les versions sont comparées, mais une ancienne version vulnérable à côté d'une version plus récente non vulnérable donne « à vérifier » (reste d'inventaire probable).
 
 ## Alias
 

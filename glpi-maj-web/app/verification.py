@@ -18,7 +18,8 @@ from app import certfr, kev
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
-from app.matching import A_VERIFIER, TOUCHE, Matcher, load_catalog
+from app.matching import A_VERIFIER, TOUCHE, Matcher, load_catalog, select_versions
+from app.versions import version_key
 
 logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -413,6 +414,7 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
         for row in connection.execute("SELECT glpi_id, name, grp, software_json FROM postes")
     }
     kev = exploited(connection)
+    catalog = load_catalog()
     moment = now_text()
     found: list[tuple] = []
 
@@ -430,10 +432,19 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
         installed = [item for item in postes[glpi_id][2] if str(item.get("name", "")).strip() == software]
         if not installed:
             add(CORRIGE, key, old, "", "Logiciel désinstallé")
+            continue
+        versions = [str(item.get("version", "")).strip() for item in installed]
+        if old in versions:
+            choice = select_versions(catalog, postes[glpi_id][2])
+            note = choice.ignored.get((software, old)) or choice.doubtful.get((software, old))
+            if note:
+                newest = max(versions, key=lambda value: version_key(value) or ((), 0, 0))
+                add(CORRIGE, key, old, newest, "Ancienne version restée dans l'inventaire GLPI : une version plus récente est installée")
+            else:
+                add(CORRIGE, key, old, old, "Ne correspond plus au bulletin")
         else:
-            new = str(installed[0].get("version", ""))
-            detail = "Nouvelle version remontée par GLPI" if new != old else "Ne correspond plus au bulletin"
-            add(CORRIGE, key, old, new, detail)
+            newest = max(versions, key=lambda value: version_key(value) or ((), 0, 0))
+            add(CORRIGE, key, old, newest, "Nouvelle version remontée par GLPI")
     for key, (version, target) in current.items():
         if key not in previous:
             detail = "Nouveau bulletin" if key[0] not in known_before else "Version vulnérable installée"

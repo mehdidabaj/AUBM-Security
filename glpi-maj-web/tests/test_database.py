@@ -236,3 +236,25 @@ def test_changes_between_two_verifications(tmp_path):
     assert (NOUVEAU, "PC-ACCUEIL-01", "Mozilla Firefox") in rows
     assert counts["corriges"] == 1 and counts["insuffisants"] == 1 and counts["nouveaux"] == 1
     connection.close()
+
+
+def test_old_version_left_in_glpi_is_recorded_as_corrected(tmp_path):
+    import json
+
+    from app.verification import CORRIGE, _Progress, _step_compare
+
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    start(settings, "test", background=False)
+    connection = connect(settings.database_path)
+    row = connection.execute("SELECT glpi_id, software_json FROM postes WHERE name = 'PC-COMPTA-01'").fetchone()
+    items = json.loads(row["software_json"]) + [{"name": "Google Chrome", "version": "158.0.1", "publisher": "Google"}]
+    connection.execute("UPDATE postes SET software_json = ? WHERE glpi_id = ?", (json.dumps(items), row["glpi_id"]))
+    connection.execute("INSERT INTO verifications(started_at, status) VALUES ('2026-12-02 10:00:00', 'en_cours')")
+    connection.commit()
+    verification_id = connection.execute("SELECT MAX(id) FROM verifications").fetchone()[0]
+    _step_compare(connection, _Progress(connection, verification_id))
+    change = connection.execute("SELECT * FROM changes WHERE kind = ? AND poste = 'PC-COMPTA-01' AND software = 'Google Chrome'", (CORRIGE,)).fetchone()
+    assert change["old_version"] == "157.0.8103.50" and change["new_version"] == "158.0.1"
+    assert "Ancienne version restée" in change["detail"]
+    connection.close()

@@ -69,8 +69,11 @@ def test_demo_verification_and_all_screens(client, settings):
     assert "CERTFR-DEMO-ALE-0001" in alerts and "CERTFR-DEMO-AVI-0001" not in alerts
     search = client.get("/bulletins?filtre=tous&q=openssl").text
     assert "CERTFR-DEMO-AVI-0007" in search and "CERTFR-DEMO-AVI-0001" not in search
+    # PC-LAB-01 : GLPI remonte Notepad++ 8.6.4, « voir site » et 8.7.1. Seule 8.7.1 compte : non touché.
     detail = client.get("/bulletins/CERTFR-DEMO-AVI-0003")
-    assert detail.status == 200 and "PC-LAB-01" in detail.text and "illisible" in detail.text
+    assert detail.status == 200 and "PC-LAB-01" not in detail.text
+    lab = re.search(r'href="/postes/(\d+)">PC-LAB-01', client.get("/postes").text).group(1)
+    assert "Ancienne version ignorée" in client.get(f"/postes/{lab}").text
     assert client.get("/bulletins/INCONNU").status == 404
     postes = client.get("/postes?etat=touche")
     assert postes.status == 200 and "PC-COMPTA-01" in postes.text and "PC-ACCUEIL-01" not in postes.text
