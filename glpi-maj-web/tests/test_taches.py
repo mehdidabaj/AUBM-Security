@@ -100,6 +100,34 @@ def test_lancement_manuel_arrete_l_automatique(client, app, admin):
         db.close()
 
 
+def test_arret_sans_reponse_debloque_la_manuelle(app):
+    _externe(app)
+    db = app.state.SessionLocal()
+    try:
+        automatique = CheckRun(
+            started_at=utcnow() - timedelta(minutes=3),
+            status="running",
+            origin="automatique",
+            computer_count=0,
+            summary_json="{}",
+            message="Arrêt demandé pour lancer une vérification manuelle.",
+            heartbeat_at=utcnow() - timedelta(minutes=2),
+            cancel_requested=1,
+        )
+        db.add(automatique)
+        db.commit()
+        identifiant = automatique.id
+        poser(db, "verification", {"remplacer": True, "apres_automatique": True}, acteur="interface")
+        assert executer_suivante(db, app.state.settings) is True
+        cours = db.get(CheckRun, identifiant)
+        assert cours is not None
+        assert cours.status == "annulee"
+        manuel = db.scalar(select(CheckRun).where(CheckRun.origin == "demo", CheckRun.status == "success"))
+        assert manuel is not None
+    finally:
+        db.close()
+
+
 def test_arret_annule_la_tache(client, app, admin):
     _externe(app)
     login(client, "admin", "motdepasse-admin")

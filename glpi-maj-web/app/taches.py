@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 GENRES = ("verification", "source", "forcage", "export", "msrc", "courriel")
 SILENCE = timedelta(minutes=15)
+SILENCE_ARRET = timedelta(seconds=90)
 _ACTIVES = ("en_attente", "en_cours")
 
 
@@ -108,9 +109,24 @@ def expirer_bloquees(db: Session) -> int:
     return nombre
 
 
+def _clore_arret_sans_reponse(db: Session) -> None:
+    """Ferme un passage dont l'arrêt est demandé et qui ne publie plus rien."""
+    limite = utcnow() - SILENCE_ARRET
+    runs = list(db.scalars(select(CheckRun).where(CheckRun.status == "running", CheckRun.cancel_requested == 1)))
+    for run in runs:
+        battement = run.heartbeat_at or run.started_at
+        if battement >= limite:
+            continue
+        run.status = "annulee"
+        run.finished_at = utcnow()
+        run.message = "Vérification arrêtée : le passage ne répondait plus."
+        db.commit()
+
+
 def executer_suivante(db: Session, settings: Settings) -> bool:
     """Prend la plus ancienne tâche en attente. Faux s'il n'y a rien à faire."""
     expirer_bloquees(db)
+    _clore_arret_sans_reponse(db)
     tache = db.scalar(select(Tache).where(Tache.etat == "en_attente").order_by(Tache.id).limit(1))
     if tache is None:
         return False
