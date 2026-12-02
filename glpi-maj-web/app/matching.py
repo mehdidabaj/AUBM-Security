@@ -711,8 +711,27 @@ def _finding(name: str, version: str, systems: list[dict], bounds: list[Bound]) 
         )
         return Finding(A_VERIFIER, name, version, product, ranges, reason)
     if verdict:
+        if _different_product(version, bounds):
+            return Finding(
+                A_VERIFIER, name, version, product, ranges,
+                "Numéros de version très éloignés de ceux du bulletin : vérifiez qu'il s'agit bien du même produit",
+            )
         return Finding(TOUCHE, name, version, product, ranges, target=fixed_version(version, bounds))
     return Finding(NON_TOUCHE, name, version, product, ranges)
+
+
+def _different_product(installed: object, bounds: list[Bound]) -> bool:
+    """Exemple : Visual Studio Code 1.148 comparé à « Visual Studio 2026 versions antérieures à 18.11.3 ».
+    Quand toutes les versions citées sont d'un tout autre ordre de grandeur, il s'agit
+    probablement d'un autre produit portant un nom proche."""
+    installed_major = major(installed)
+    majors = [major(bound.high) for bound in bounds if bound.kind in {"lt", "le", "between"} and major(bound.high) is not None]
+    if installed_major is None or not majors or any(bound.kind == "all" for bound in bounds):
+        return False
+    if any(bound.branch and starts_with(installed, bound.branch) for bound in bounds):
+        return False
+    lowest = min(majors)
+    return lowest >= 10 and installed_major * 4 <= lowest and lowest - installed_major >= 8
 
 
 def evaluate_poste(catalog: Catalog, poste: dict, systems: list[dict]) -> list[Finding]:

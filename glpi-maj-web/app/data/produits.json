@@ -17,6 +17,7 @@
   {"cle": "wireshark", "libelle": "Wireshark", "glpi": ["wireshark"], "certfr": ["wireshark"]},
   {"cle": "libreoffice", "libelle": "LibreOffice", "glpi": ["libreoffice"], "certfr": ["libreoffice"]},
   {"cle": "foxit-reader", "libelle": "Foxit PDF Reader", "glpi": ["foxit pdf reader", "foxit reader"], "certfr": ["foxit pdf reader", "foxit reader"]},
+  {"cle": "vscode", "libelle": "Visual Studio Code", "glpi": ["microsoft visual studio code", "visual studio code", "microsoft visual studio code insiders"], "certfr": ["visual studio code", "microsoft visual studio code", "vs code"]},
   {"cle": "teams", "libelle": "Microsoft Teams", "glpi": ["microsoft teams", "teams"], "certfr": ["teams", "microsoft teams"]},
   {"cle": "glpi-agent", "libelle": "GLPI Agent", "glpi": ["glpi agent", "glpi-agent"], "certfr": ["glpi agent", "glpi-agent"]}
 ]
