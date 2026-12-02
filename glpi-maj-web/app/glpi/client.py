@@ -642,6 +642,7 @@ def assemble(
                 software=software,
                 agent=_agent_of(raw),
                 agent_known=bool(raw.get("_agents_lus")),
+                serial=normalize_name(raw.get("serial")),
             )
         )
     return collected

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Politique logicielle{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Politique logicielle</h1>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  <p class="muted">Les exemples sont proposés et désactivés. Une ligne cochée crée une action. La liste autorisée reste une information.</p>
+  <form method="post" action="/politique">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h2>Logiciels interdits</h2>
+    {% for item in regle.interdits %}
+    <label class="check">
+      <input type="hidden" name="interdit_nom" value="{{ item.nom }}">
+      <input type="checkbox" name="interdit_actif" value="{{ item.nom }}" {% if item.actif %}checked{% endif %}>
+      {{ item.nom }}
+    </label>
+    {% endfor %}
+    <label>Ajouter <input name="interdit_nouveau"></label>
+    <h2>Versions minimales</h2>
+    {% for item in regle.minimums %}
+    <label class="check">
+      <input type="hidden" name="minimum_nom" value="{{ item.nom }}">
+      <input type="checkbox" name="minimum_actif" value="{{ item.nom }}" {% if item.actif %}checked{% endif %}>
+      {{ item.nom }}
+      <input name="minimum_version" value="{{ item.version }}" aria-label="Version minimale de {{ item.nom }}">
+    </label>
+    {% endfor %}
+    <label>Ajouter <input name="minimum_nouveau"> version <input name="minimum_nouvelle_version"></label>
+    <h2>Liste autorisée</h2>
+    <label class="check"><input type="checkbox" name="liste_autorisee" {% if regle.liste_autorisee %}checked{% endif %}> Utiliser la liste comme information</label>
+    {% for item in regle.autorises %}
+    <label class="check">
+      <input type="hidden" name="autorise_nom" value="{{ item.nom }}">
+      <input type="checkbox" name="autorise_actif" value="{{ item.nom }}" {% if item.actif %}checked{% endif %}>
+      {{ item.nom }}
+    </label>
+    {% endfor %}
+    <label>Ajouter <input name="autorise_nouveau"></label>
+    <button type="submit">Enregistrer la politique</button>
+  </form>
+</section>
+{% if regle.liste_autorisee %}
+<section class="card">
+  <h2>Hors liste autorisée</h2>
+  {% if hors %}
+  <ul class="liste">
+    {% for ligne in hors %}
+    <li>Logiciel {{ ligne.nom }} — <a href="/postes/{{ ligne.glpi_id }}">Poste {{ ligne.poste }}</a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Aucun logiciel hors liste.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

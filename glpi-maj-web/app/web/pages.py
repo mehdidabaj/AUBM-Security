@@ -195,6 +195,66 @@ async def fermer_crise(crise_id: int, request: Request, db: Session = Depends(ge
     return RedirectResponse("/crise", status_code=303)
 
 
+@router.get("/qualite", response_class=HTMLResponse)
+def qualite_inventaire(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.glpi.service import visible_run
+    from app.hygiene import qualite
+
+    return render(request, "qualite.html", vue=qualite(db, visible_run(db)))
+
+
+@router.get("/changements", response_class=HTMLResponse)
+def fil_changements(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.hygiene import changements
+
+    return render(request, "changements.html", fil=changements(db))
+
+
+@router.get("/politique", response_class=HTMLResponse)
+def politique(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db, "admin")
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.politique import hors_liste, pour_formulaire
+    from sqlalchemy.orm import selectinload
+
+    run = visible_run(db)
+    postes = []
+    if run is not None:
+        postes = list(
+            db.scalars(
+                select(ComputerRecord)
+                .where(ComputerRecord.check_run_id == run.id)
+                .options(selectinload(ComputerRecord.software))
+            )
+        )
+    return render(
+        request,
+        "politique.html",
+        regle=pour_formulaire(db),
+        hors=hors_liste(db, postes),
+        message=request.query_params.get("message", ""),
+    )
+
+
+@router.post("/politique")
+async def sauver_politique(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.auditlog import record_audit
+    from app.politique import enregistrer
+
+    enregistrer(db, form)
+    record_audit(db, category="parametre", account=user.username, summary="Politique logicielle enregistrée")
+    db.commit()
+    from urllib.parse import quote
+
+    return RedirectResponse(f"/politique?message={quote('Politique enregistrée.')}", status_code=303)
+
+
 @router.get("/postes", response_class=HTMLResponse)
 def postes(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     require_user(request, db)

@@ -34,3 +34,4 @@ class ComputerItem:
     software: list[SoftwareItem] = field(default_factory=list)
     agent: AgentItem | None = None
     agent_known: bool = False
+    serial: str = ""

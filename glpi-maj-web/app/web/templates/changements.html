@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Changements{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Changements</h1>
+  {% if not fil.pret %}
+  <p class="empty">Une seule vérification est enregistrée. Le fil apparaîtra au prochain passage.</p>
+  {% elif fil.lignes %}
+  <ul class="liste">
+    {% for ligne in fil.lignes %}
+    <li>{{ ligne.genre }} — {{ ligne.texte }}{% if ligne.lien %} — <a href="{{ ligne.lien }}">Ouvrir</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Aucun changement entre les deux dernières vérifications.</p>
+  {% endif %}
+</section>
+{% endblock %}
