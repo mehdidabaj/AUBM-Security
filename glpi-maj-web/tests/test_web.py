@@ -245,3 +245,27 @@ def run_check_as_admin(client, settings):
     admin = Client(client.app)
     admin.login("admin", "MotDePasseAdmin-2026")
     run_check(admin, settings)
+
+
+def test_history_screens(client, settings):
+    import json
+
+    client.login("admin", "MotDePasseAdmin-2026")
+    run_check(client, settings)
+    assert "à partir de la deuxième vérification" in client.get("/").text
+    connection = connect(settings.database_path)
+    connection.execute("INSERT INTO changes(verification_id, at, kind, glpi_id, poste, grp, reference, title, software, old_version, new_version, detail, exploitee) "
+                       "SELECT MAX(id), datetime('now'), 'corrige', 1, 'PC-COMPTA-01', 'Comptabilité', 'CERTFR-DEMO-AVI-0001', 't', 'Google Chrome', '157.0.8103.50', '158.0.1', 'Nouvelle version remontée par GLPI', 1 FROM verifications")
+    last = connection.execute("SELECT MAX(id) FROM verifications").fetchone()[0]
+    connection.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('derniere_comparaison', ?)", (str(last),))
+    connection.commit()
+    connection.close()
+    page = client.get("/")
+    assert "1</strong> corrigé" in page.text and "158.0.1" in page.text
+    history = client.get("/historique?type=corrige&jours=7")
+    assert history.status == 200 and "PC-COMPTA-01" in history.text and "157.0.8103.50 → 158.0.1" in history.text
+    assert "PC-COMPTA-01" not in client.get("/historique?type=nouveau").text
+    assert "Nouvelle version remontée" in client.get("/postes/1").text
+    sheet = load_workbook(io.BytesIO(client.get("/historique/export.xlsx").body)).active
+    rows = list(sheet.iter_rows(values_only=True))
+    assert rows[0][1] == "Changement" and rows[1][1] == "Corrigé" and rows[1][6] == "158.0.1"

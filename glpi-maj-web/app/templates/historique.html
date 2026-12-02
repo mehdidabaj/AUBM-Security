@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Historique · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<h1>Historique des changements</h1>
+<p class="discret">À chaque vérification, l'application compare le résultat au précédent : postes corrigés (y compris par une mise à jour automatique remontée par GLPI), postes nouvellement touchés, et mises à jour faites mais encore vulnérables. L'historique est conservé un an.</p>
+<form method="get" action="/historique" class="filtres">
+  <select name="type" aria-label="Changement">
+    <option value="">Tous les changements</option>
+    {% for value, label in labels.items() %}<option value="{{ value }}" {{ 'selected' if value == kind }}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="service" aria-label="Service">
+    <option value="">Tous les services</option>
+    {% for group in groups %}<option value="{{ group }}" {{ 'selected' if group == service }}>{{ group }}</option>{% endfor %}
+  </select>
+  <select name="jours" aria-label="Période">
+    {% for value, label in [(7, '7 derniers jours'), (30, '30 derniers jours'), (90, '90 derniers jours'), (365, '12 derniers mois')] %}<option value="{{ value }}" {{ 'selected' if value == jours }}>{{ label }}</option>{% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Poste, logiciel ou bulletin" aria-label="Rechercher">
+  <button type="submit" class="bouton">Filtrer</button>
+  <a class="bouton droite" href="/historique/export.xlsx?{{ export }}">Exporter en Excel</a>
+</form>
+<p class="discret">{{ rows | length }} changement{{ 's' if rows | length > 1 }}</p>
+{% if rows %}
+<table class="tableau">
+  <thead><tr><th>Date</th><th>Changement</th><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td>{{ row.at | gmt }}</td>
+      <td><span class="etiquette {{ {'corrige': 'vert', 'nouveau': 'rouge', 'insuffisant': 'orange'}[row.kind] }}">{{ labels[row.kind] }}</span></td>
+      <td><a href="/postes/{{ row.glpi_id }}">{{ row.poste }}</a></td>
+      <td>{{ row.grp }}</td>
+      <td>{{ row.software }}</td>
+      <td>{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{{ row.new_version }}</td>
+      <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %}<br><span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
+      <td>{{ row.detail }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="carte">Aucun changement sur cette période. Les changements sont enregistrés à partir de la deuxième vérification.</p>
+{% endif %}
+{% endblock %}

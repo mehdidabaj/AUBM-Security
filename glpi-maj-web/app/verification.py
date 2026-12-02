@@ -110,7 +110,9 @@ def run(settings: Settings, verification_id: int) -> None:
         counts = _step_compare(connection, progress)
         message = (
             f"{counts['postes']} postes analysés, {counts['touches']} touchés, {counts['a_verifier']} à vérifier, "
-            f"{counts['bulletins']} bulletins avec des postes touchés."
+            f"{counts['bulletins']} bulletins avec des postes touchés. "
+            f"Changements : {counts['corriges']} corrigé(s), {counts['nouveaux']} nouveau(x), "
+            f"{counts['insuffisants']} mise(s) à jour insuffisante(s)."
         )
         extra = " ".join(note for note in notes if note)
         if extra:
@@ -381,6 +383,67 @@ def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Pr
 # --- Étape 3 : comparaison ---------------------------------------------------------------
 
 
+CORRIGE = "corrige"
+NOUVEAU = "nouveau"
+INSUFFISANT = "insuffisant"
+HISTORY_DAYS = 365
+
+
+def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id: int) -> list[tuple] | None:
+    """Différences de postes touchés entre le résultat précédent et le nouveau.
+
+    Rien n'est enregistré à la première vérification, ni quand on passe du mode démonstration
+    au vrai parc. Un bulletin sorti de la période suivie ou illisible ne compte pas comme corrigé.
+    """
+    from app.queries import exploited
+
+    if not get_meta(connection, "resultats_du") or get_meta(connection, "resultats_mode") != get_meta(connection, "mode"):
+        return None
+    previous: dict[tuple, str] = {}
+    for row in connection.execute("SELECT reference, glpi_id, software, version FROM results WHERE status = ?", (TOUCHE,)):
+        previous[(row["reference"], row["glpi_id"], row["software"])] = row["version"]
+    current: dict[tuple, tuple[str, str]] = {}
+    for row in rows:
+        if row[2] == TOUCHE:
+            current[(row[0], row[1], row[3])] = (row[4], row[8])
+    readable = {row["reference"]: row["title"] for row in connection.execute("SELECT reference, title FROM bulletins WHERE detail_ok = 1")}
+    known_before = {key[0] for key in previous}
+    postes = {
+        row["glpi_id"]: (row["name"], row["grp"], loads(row["software_json"], []))
+        for row in connection.execute("SELECT glpi_id, name, grp, software_json FROM postes")
+    }
+    kev = exploited(connection)
+    moment = now_text()
+    found: list[tuple] = []
+
+    def add(kind: str, key: tuple, old: str, new: str, detail: str) -> None:
+        reference, glpi_id, software = key
+        name, group, _ = postes[glpi_id]
+        found.append(
+            (verification_id, moment, kind, glpi_id, name, group, reference, readable.get(reference, ""), software, old, new, detail, 1 if reference in kev else 0)
+        )
+
+    for key, old in previous.items():
+        reference, glpi_id, software = key
+        if key in current or reference not in readable or glpi_id not in postes:
+            continue
+        installed = [item for item in postes[glpi_id][2] if str(item.get("name", "")).strip() == software]
+        if not installed:
+            add(CORRIGE, key, old, "", "Logiciel désinstallé")
+        else:
+            new = str(installed[0].get("version", ""))
+            detail = "Nouvelle version remontée par GLPI" if new != old else "Ne correspond plus au bulletin"
+            add(CORRIGE, key, old, new, detail)
+    for key, (version, target) in current.items():
+        if key not in previous:
+            detail = "Nouveau bulletin" if key[0] not in known_before else "Version vulnérable installée"
+            add(NOUVEAU, key, "", version, detail)
+        elif previous[key] != version:
+            detail = f"Mise à jour faite mais encore vulnérable{f' : installer {target} ou plus' if target else ''}"
+            add(INSUFFISANT, key, previous[key], version, detail)
+    return found
+
+
 def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
     progress.update("Comparaison des versions", 0, 0, 90, 91)
     bulletins = [
@@ -406,14 +469,24 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
                     )
         if position % 50 == 0 or position == total:
             progress.update("Comparaison des versions", position, total, 90, 99)
+    compared = _changes(connection, rows, progress.id)
+    changes = compared or []
     connection.execute("BEGIN IMMEDIATE")
     try:
+        connection.executemany(
+            "INSERT INTO changes(verification_id, at, kind, glpi_id, poste, grp, reference, title, software, old_version, "
+            "new_version, detail, exploitee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            changes,
+        )
+        connection.execute("DELETE FROM changes WHERE at < datetime('now', ?)", (f"-{HISTORY_DAYS} days",))
         connection.execute("DELETE FROM results")
         connection.executemany(
             "INSERT INTO results(reference, glpi_id, status, software, version, product, ranges, reason, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
         set_meta(connection, "resultats_du", now_text())
+        set_meta(connection, "resultats_mode", get_meta(connection, "mode"))
+        set_meta(connection, "derniere_comparaison", str(progress.id) if compared is not None else "")
         connection.commit()
     except Exception:
         connection.rollback()
@@ -425,4 +498,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         "touches": len(touches),
         "a_verifier": len(verifier),
         "bulletins": len({row[0] for row in rows if row[2] == TOUCHE}),
+        "corriges": sum(1 for change in changes if change[2] == CORRIGE),
+        "nouveaux": sum(1 for change in changes if change[2] == NOUVEAU),
+        "insuffisants": sum(1 for change in changes if change[2] == INSUFFISANT),
     }

@@ -58,6 +58,27 @@
 </section>
 {% endif %}
 
+{% if changes %}
+<section class="carte">
+  <h2>Historique de ce poste</h2>
+  <table class="tableau compact">
+    <thead><tr><th>Date</th><th>Changement</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
+    <tbody>
+    {% for row in changes %}
+      <tr>
+        <td>{{ row.at | gmt }}</td>
+        <td><span class="etiquette {{ {'corrige': 'vert', 'nouveau': 'rouge', 'insuffisant': 'orange'}[row.kind] }}">{{ labels[row.kind] }}</span></td>
+        <td>{{ row.software }}</td>
+        <td>{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{{ row.new_version }}</td>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
+        <td>{{ row.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <section class="carte">
   <h2>Logiciels installés ({{ item.software | length }})</h2>
   {% if item.software %}

@@ -99,8 +99,16 @@ small.discret { font-size: .85em; }
 .tableau tbody tr:hover { background: #f9fafb; }
 .nombre { text-align: right; }
 .ref { white-space: nowrap; }
+.tableau a[href^="/postes/"] { white-space: nowrap; }
+.changements { display: flex; gap: .75rem; flex-wrap: wrap; margin-bottom: .8rem; }
+.changement { padding: .5rem .9rem; border-radius: 8px; text-decoration: none; color: var(--texte); border: 1px solid var(--bordure); }
+.changement strong { font-size: 1.3rem; margin-right: .25rem; }
+.changement.vert { background: var(--vert-clair); }
+.changement.rouge { background: var(--rouge-clair); }
+.changement.orange { background: var(--orange-clair); }
 .tableau td.nombre, .tableau th.nombre { text-align: right; }
 .ref { white-space: nowrap; }
+.tableau a[href^="/postes/"] { white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 
 .bouton {

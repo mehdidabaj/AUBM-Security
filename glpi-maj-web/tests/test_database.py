@@ -196,3 +196,43 @@ def test_parallel_certfr_reading_can_be_stopped(tmp_path):
 
     with pytest.raises(certfr.CertfrError):
         certfr.refresh({}, months=6, now=datetime(2026, 12, 1), get=get, pause=0, workers=4, should_stop=stop)
+
+
+def test_changes_between_two_verifications(tmp_path):
+    import json
+
+    from app.verification import CORRIGE, INSUFFISANT, NOUVEAU, _Progress, _step_compare
+
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    start(settings, "test", background=False)
+    connection = connect(settings.database_path)
+    # Premier résultat : aucun changement enregistré (référence de départ).
+    assert connection.execute("SELECT COUNT(*) FROM changes").fetchone()[0] == 0
+
+    def set_version(poste, software, version):
+        row = connection.execute("SELECT glpi_id, software_json FROM postes WHERE name = ?", (poste,)).fetchone()
+        items = json.loads(row["software_json"])
+        for item in items:
+            if item["name"] == software:
+                item["version"] = version
+        connection.execute("UPDATE postes SET software_json = ? WHERE glpi_id = ?", (json.dumps(items), row["glpi_id"]))
+        connection.commit()
+
+    set_version("PC-COMPTA-01", "Google Chrome", "158.0.1")       # mise à jour automatique : corrigé
+    set_version("PC-COMPTA-02", "Google Chrome", "157.0.8103.55")  # mise à jour insuffisante
+    set_version("PC-ACCUEIL-01", "Mozilla Firefox", "149.0")       # retour à une version vulnérable : nouveau
+    connection.execute("INSERT INTO verifications(started_at, status) VALUES ('2026-12-02 10:00:00', 'en_cours')")
+    verification_id = connection.execute("SELECT MAX(id) FROM verifications").fetchone()[0]
+    connection.commit()
+    counts = _step_compare(connection, _Progress(connection, verification_id))
+    rows = {(row["kind"], row["poste"], row["software"]): row for row in connection.execute("SELECT * FROM changes")}
+    fixed = rows[(CORRIGE, "PC-COMPTA-01", "Google Chrome")]
+    assert fixed["old_version"] == "157.0.8103.50" and fixed["new_version"] == "158.0.1"
+    assert fixed["reference"] == "CERTFR-DEMO-AVI-0001" and fixed["exploitee"] == 1
+    assert "Nouvelle version" in fixed["detail"]
+    partial = rows[(INSUFFISANT, "PC-COMPTA-02", "Google Chrome")]
+    assert partial["new_version"] == "157.0.8103.55" and "157.0.8103.60" in partial["detail"]
+    assert (NOUVEAU, "PC-ACCUEIL-01", "Mozilla Firefox") in rows
+    assert counts["corriges"] == 1 and counts["insuffisants"] == 1 and counts["nouveaux"] == 1
+    connection.close()

@@ -331,3 +331,51 @@ def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
         "resultats_du": get_meta(connection, "resultats_du"),
         "filtre_service": service,
     }
+
+
+CHANGE_LABELS = {"corrige": "Corrigé", "nouveau": "Nouveau", "insuffisant": "Mise à jour insuffisante"}
+
+
+def last_changes(connection: sqlite3.Connection, limit: int = 8) -> dict:
+    """Changements enregistrés par la dernière vérification terminée."""
+    row = connection.execute(
+        "SELECT id, finished_at FROM verifications WHERE status = 'terminee' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return {"verification": None, "counts": {}, "lignes": {}}
+    counts = {key: 0 for key in CHANGE_LABELS}
+    for item in connection.execute(
+        "SELECT kind, COUNT(*) AS n FROM changes WHERE verification_id = ? GROUP BY kind", (row["id"],)
+    ):
+        counts[item["kind"]] = item["n"]
+    lines = {
+        kind: connection.execute(
+            "SELECT * FROM changes WHERE verification_id = ? AND kind = ? ORDER BY exploitee DESC, poste LIMIT ?",
+            (row["id"], kind, limit),
+        ).fetchall()
+        for kind in CHANGE_LABELS
+    }
+    compared = get_meta(connection, "derniere_comparaison") == str(row["id"])
+    return {"verification": row if compared else None, "counts": counts, "lignes": lines}
+
+
+def history(connection: sqlite3.Connection, kind: str = "", service: str = "", query: str = "", days: int = 30) -> list[sqlite3.Row]:
+    sql = "SELECT * FROM changes WHERE at >= datetime('now', ?)"
+    params: list = [f"-{days} days"]
+    if kind in CHANGE_LABELS:
+        sql += " AND kind = ?"
+        params.append(kind)
+    if service:
+        sql += " AND grp = ?"
+        params.append(service)
+    rows = connection.execute(sql + " ORDER BY at DESC, exploitee DESC, poste", params).fetchall()
+    needle = _search_key(query)
+    if needle:
+        rows = [row for row in rows if needle in _search_key(f"{row['poste']} {row['software']} {row['reference']}")]
+    return rows
+
+
+def poste_history(connection: sqlite3.Connection, glpi_id: int, limit: int = 30) -> list[sqlite3.Row]:
+    return connection.execute(
+        "SELECT * FROM changes WHERE glpi_id = ? ORDER BY at DESC, id DESC LIMIT ?", (glpi_id, limit)
+    ).fetchall()
