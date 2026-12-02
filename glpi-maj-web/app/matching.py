@@ -667,13 +667,17 @@ class Matcher:
                 "Numéro de build Windows incomplet dans GLPI : le correctif ne peut pas être comparé",
             )
         fix = month["fixes"].get(build[0])
+        fix_month = month["month"]
+        if fix is None and build[0] in month.get("later", {}):
+            revision, kb, fix_month = month["later"][build[0]]
+            fix = (revision, kb)
         if fix is None:
             return Finding(
                 A_VERIFIER, system_label, version, product, ranges,
                 f"Aucun correctif Microsoft {month['month']} pour le build {build[0]} : version de Windows peut-être plus maintenue",
             )
         revision, kb = fix
-        details = f"{ranges} · correctif Microsoft {month['month']} : build {build[0]}.{revision}{f' ({kb})' if kb else ''}"
+        details = f"{ranges} · correctif Microsoft {fix_month} : build {build[0]}.{revision}{f' ({kb})' if kb else ''}"
         if build[1] < revision:
             return Finding(TOUCHE, system_label, f"{build[0]}.{build[1]}", product, details, target=f"{build[0]}.{revision}{f' ({kb})' if kb else ''}")
         return Finding(NON_TOUCHE, system_label, f"{build[0]}.{build[1]}", product, details)

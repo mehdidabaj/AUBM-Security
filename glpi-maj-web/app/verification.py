@@ -404,7 +404,15 @@ def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
             continue
         month = msrc.month_for(certfr.parse_date(row["published"]), available)
         if month is not None:
-            found[row["reference"]] = {"month": month["month"], "fixes": fixes_by_month.get(month["month"], {})}
+            # Correctifs cumulatifs : pour un build absent du mois du bulletin, le premier correctif
+            # publié ensuite pour ce build corrige aussi les failles de ce mois.
+            later: dict[int, tuple[int, str, str]] = {}
+            for item in sorted(available, key=lambda entry: entry["released"]):
+                if item["released"] < month["released"]:
+                    continue
+                for build, (revision, kb) in fixes_by_month.get(item["month"], {}).items():
+                    later.setdefault(build, (revision, kb, item["month"]))
+            found[row["reference"]] = {"month": month["month"], "fixes": fixes_by_month.get(month["month"], {}), "later": later}
     return found
 
 

@@ -76,3 +76,33 @@ def test_windows_compared_to_microsoft_fix():
     assert old.status == A_VERIFIER and "plus maintenue" in old.reason
     # Sans données Microsoft : comportement précédent (à vérifier).
     assert Matcher(load_catalog(), bulletins, None).evaluate(windows_poste("26100.2033"))["W"][0].status == A_VERIFIER
+
+
+def test_build_missing_from_bulletin_month_uses_next_cumulative_fix():
+    bulletins = [{"reference": "W", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 24H2 pour systèmes x64"}]}]
+    fixes = {"W": {"month": "2026-Jul", "fixes": {22631: (5000, "KB1")}, "later": {26100: (2314, "KB5046617", "2026-Aug")}}}
+    matcher = Matcher(load_catalog(), bulletins, fixes)
+    assert matcher.evaluate(windows_poste("26100.10075"))["W"][0].status == NON_TOUCHE
+    late = matcher.evaluate(windows_poste("26100.2000"))["W"][0]
+    assert late.status == TOUCHE and "2026-Aug" in late.ranges and late.target == "26100.2314 (KB5046617)"
+
+
+def test_windows_fixes_collects_later_months(tmp_path):
+    from app.db import connect, upgrade
+    from app.verification import windows_fixes
+
+    path = tmp_path / "glpi-maj.db"
+    upgrade(path)
+    connection = connect(path)
+    connection.executemany("INSERT INTO msrc_months(month, released) VALUES (?, ?)", [("2026-Jul", "2026-07-14 00:00:00"), ("2026-Aug", "2026-08-11 00:00:00")])
+    connection.executemany("INSERT INTO msrc(month, build, revision, kb) VALUES (?, ?, ?, ?)", [("2026-Jul", 22631, 5000, "KB1"), ("2026-Aug", 26300, 9000, "KB2"), ("2026-Aug", 22631, 5100, "KB3")])
+    connection.execute(
+        "INSERT INTO bulletins(reference, kind, title, url, published, systems_json) VALUES ('W', 'avis', 't', 'u', '2026-07-15 00:00:00', ?)",
+        ('[{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 26H2"}]',),
+    )
+    connection.commit()
+    found = windows_fixes(connection)["W"]
+    assert found["month"] == "2026-Jul" and 26300 not in found["fixes"]
+    assert found["later"][26300] == (9000, "KB2", "2026-Aug")
+    assert found["later"][22631] == (5000, "KB1", "2026-Jul")
+    connection.close()
