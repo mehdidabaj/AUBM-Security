@@ -80,13 +80,8 @@
           <label class="sr" for="q-global">Recherche</label>
           <input id="q-global" type="search" name="q" placeholder="Poste, logiciel ou CVE" value="{{ request.query_params.get('q', '') if request.url.path == '/recherche' else '' }}">
         </form>
-        <p class="verif-etat">{% if verif_en_cours %}Vérification en cours{% else %}Vérification au repos{% endif %}</p>
-        {% if role_rank[user.role] >= role_rank["technicien"] %}
-        <form method="post" action="/verification">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="compact" hx-post="/verification" hx-target="#verif-lancement" hx-swap="outerHTML" hx-disabled-elt="this" hx-indicator="this" hx-timeout="25000"{% if verif_en_cours and verif_origine == 'automatique' %} hx-confirm="La vérification automatique en cours sera arrêtée."{% elif verif_en_cours %} disabled{% endif %}>Lancer une vérification</button>
-        </form>
-        {% endif %}
+        {% set oob_commande = false %}
+        {% include "verification_commande.html" %}
         {% include "cloche.html" %}
         <details class="compte">
           <summary>{{ user.username }} <span class="role">{{ user.role }}</span></summary>

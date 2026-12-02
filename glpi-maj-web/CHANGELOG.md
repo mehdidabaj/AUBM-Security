@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Quand une vérification se termine, l'écran retire le bouton « Arrêter », repasse l'état à « au repos » et recharge le tableau de bord : il ne reste plus figé sur « en cours » avec des « Délai dépassé ».
 - Lancer une vérification arrête le passage automatique en cours, puis en démarre un manuel. Si ce passage ne répond plus, la vérification manuelle prend le relais au bout d'une minute et demie. Le suivi ne répète plus « Délai dépassé » pendant la collecte.
 - La confirmation du code TOTP reste sur la page de saisie si l'enregistrement échoue, au lieu d'une erreur interne blanche. Le calcul HMAC-SHA1 reste possible lorsque SHA-1 est réservé aux signatures. Un code qui n'est pas six chiffres ASCII est refusé. La clé déjà affichée n'est pas régénérée.
 - Guide par rôle, rapport de test virtuel du 2 décembre 2026, et clôture sur `main`.

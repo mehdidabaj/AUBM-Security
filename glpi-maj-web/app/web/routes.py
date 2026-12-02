@@ -308,7 +308,7 @@ async def launch_verification(request: Request, db: Session = Depends(get_db)):
         start_verification(request.app, db)
         return render(
             request,
-            "verification_progress.html",
+            "verification_fragment.html",
             progression=verification_view(db, suivre=True, settings=request.app.state.settings),
         )
     from app.glpi.errors import GlpiError
@@ -337,7 +337,7 @@ async def annuler_verification(request: Request, db: Session = Depends(get_db)):
     if request.headers.get("hx-request"):
         return render(
             request,
-            "verification_progress.html",
+            "verification_fragment.html",
             progression=verification_view(db, suivre=True, settings=request.app.state.settings),
         )
     return RedirectResponse("/", status_code=303)
@@ -345,7 +345,7 @@ async def annuler_verification(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/verification/progression", response_class=HTMLResponse)
 def verification_progression(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    require_user(request, db)
+    user = require_user(request, db)
     from app.glpi.service import verification_view
 
     settings = request.app.state.settings
@@ -363,6 +363,31 @@ def verification_progression(request: Request, db: Session = Depends(get_db)) ->
     )
     progression = verification_view(db, suivre=True, settings=settings) if change else leger
     # Fragment seul : le rendu complet relit les notifications et double la file d'attente SQLite.
+    if not progression["en_cours"]:
+        # Remplacer tout le bloc (bouton Arrêter inclus) et l'état du bandeau, sinon l'écran reste figé.
+        from app.auth.security import CSRF_COOKIE
+        from app.auth.service import get_valid_session
+
+        csrf = request.cookies.get(CSRF_COOKIE, "")
+        row = get_valid_session(db, request.cookies.get(SESSION_COOKIE))
+        if row is not None:
+            csrf = row.csrf_token
+        response = _templates(request).TemplateResponse(
+            request,
+            "verification_fragment.html",
+            {
+                "request": request,
+                "progression": progression,
+                "user": user,
+                "role_rank": ROLE_RANK,
+                "csrf_token": csrf,
+                "verif_en_cours": False,
+                "verif_origine": "",
+            },
+        )
+        response.headers["HX-Retarget"] = "#verif-lancement"
+        response.headers["HX-Reswap"] = "outerHTML"
+        return _no_store(response)
     response = _templates(request).TemplateResponse(
         request,
         "verification_poll.html",
