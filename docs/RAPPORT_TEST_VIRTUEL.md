@@ -23,3 +23,17 @@ Cette machine n'a pas systemd comme processus 1. `systemctl restart` est donc im
 | F — retour en arrière | réussi | 0,1 s | Sans argument : le commit et la sauvegarde du journal. Avec `sauvegarde-avant-phases` : le code de ce tag et la sauvegarde antérieure. `config.env` est intact. |
 | F — accès hors réseau | réussi | 0,2 s | `127.0.0.1` reçoit 200. `192.0.2.50`, hors `ALLOWED_NETWORKS`, reçoit 403. Les en-têtes de sécurité sont présents sur le refus. |
 | F — contrôle d'une installation saine | réussi | 0,4 s | `check.sh` se termine par « Aucun ÉCHEC. ». Le parc d'exemple reste une attention, pas un échec. |
+
+## Campagne du 2 décembre 2026, 10:30 heure GMT
+
+Même machine (Ubuntu 24.04, Python 3.12.3). `install.sh` n'a pas été lancé. La base de campagne est passée de zéro à la révision Alembic `020` en 0,14 s. Les quinze scripts de `deploy/` passent `bash -n`.
+
+| Test | Résultat | Durée | Détail |
+| --- | --- | --- | --- |
+| Pages par rôle | réussi | 1,7 s | Anonyme : 303 vers `/connexion`. Admin, technicien et lecture : accueil, postes, sécurité, indicateurs, exceptions, qualité, changements, retards, crise et sources en 200. Paramètres, audit, politique, organisation et guides : 200 pour l'admin, 403 pour les deux autres. Aucun 500. L'accueil admin : 57 ms, 15 Ko. |
+| Double authentification | réussi | inclus | L'administrateur reçoit le formulaire de code (200). Un code faux répond 401 et ne donne pas la session. |
+| CSRF | réussi | inclus | Connexion sans cookie : 403. Déconnexion sans jeton : 403. |
+| pytest | réussi | 76 s | 186 tests passent, dont le parc de 20 postes et la sauvegarde avec contrôle d'intégrité. Aucun workflow d'intégration continue : ce statut n'est pas un échec. |
+| Sauvegarde | réussi | 0,4 s | `backup.sh` sur une base temporaire : intégrité `ok`, copie vers `BACKUP_COPY_DIR`, fichier de plus de 30 jours retiré. Une base illisible s'arrête avec un code non nul. |
+
+Le parc d'exemple n'a pas été allongé. Les vingt postes gardent le résultat déjà attendu (Windows 10 : « Migrer vers Windows 11 26H2 »). Les cas qui changeraient ce classement — politique cochée, risque déjà expiré, retour de version — restent dans les tests, pas dans une vingt-et-unième machine.

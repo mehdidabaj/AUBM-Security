@@ -7,7 +7,9 @@ alwaysApply: true
 
 Application interne Debian, dossier `glpi-maj-web`. Elle lit le parc GLPI, compare les logiciels aux sources publiques et classe chaque poste. Pas de Docker. Apache 8090 relaie Uvicorn sur `127.0.0.1:8001`.
 
-Python 3.11, FastAPI, Uvicorn, Jinja2, htmx, Chart.js, SQLAlchemy 2, Alembic, SQLite WAL, httpx, openpyxl, reportlab, bcrypt, pytest. Les rôles sont `lecture`, `technicien` et `admin`. Cinq échecs de connexion bloquent le compte 15 minutes. Cookies `HttpOnly` et `SameSite=Strict`. Jeton CSRF sur les POST.
+Python 3.11, FastAPI, Uvicorn, Jinja2, htmx, Chart.js, SQLAlchemy 2, Alembic, SQLite WAL, httpx, openpyxl, reportlab, bcrypt, pytest. Les rôles sont `lecture`, `technicien` et `admin`. L'application lit GLPI et n'écrit ni sur les postes ni dans GLPI. Un poste n'est jamais « à jour » par défaut. Aucune donnée du parc ne sort du réseau : seules les sources publiques sont interrogées.
+
+Cinq échecs de connexion bloquent le compte 15 minutes. Le mot de passe fait 12 caractères au minimum et un mot courant est refusé. La double authentification est obligatoire pour un administrateur. Une session inactive depuis `SESSION_IDLE_MINUTES` (30) est fermée. Cookies `HttpOnly` et `SameSite=Strict`. Jeton CSRF sur les POST et les requêtes htmx qui modifient des données.
 
 ## Commandes
 

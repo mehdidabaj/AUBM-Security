@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Guide par rôle, rapport de test virtuel du 2 décembre 2026, et clôture sur `main`.
 - Double authentification obligatoire pour l'administrateur, mots de passe de 12 caractères, session inactive au bout de 30 minutes, export du journal d'audit, contrôle d'intégrité des sauvegardes.
 - Risque accepté limité à 90 jours, puis la faille revient. Faux positif revu à 180 jours, sans réouverture automatique. Indicateurs journaliers et rapport de direction.
 - Qualité de l'inventaire, politique logicielle (exemples désactivés) et fil des changements.
