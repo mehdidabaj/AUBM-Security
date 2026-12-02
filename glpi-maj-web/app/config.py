@@ -93,6 +93,8 @@ class Settings:
     smtp_digest_hour: int
     risque_max_jours: int
     faux_positif_revue_jours: int
+    session_idle_minutes: int
+    backup_copy_dir: str
 
     @property
     def demo_active(self) -> bool:
@@ -172,6 +174,8 @@ def load_settings(env_file: str | None = None) -> Settings:
         smtp_digest_hour=_heure(get("SMTP_DIGEST_HOUR", "7")),
         risque_max_jours=_positive(get("RISQUE_MAX_JOURS", "90"), 90),
         faux_positif_revue_jours=_positive(get("FAUX_POSITIF_REVUE_JOURS", "180"), 180),
+        session_idle_minutes=_positive(get("SESSION_IDLE_MINUTES", "30"), 30),
+        backup_copy_dir=get("BACKUP_COPY_DIR", "").strip(),
     )
 
 

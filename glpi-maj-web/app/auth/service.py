@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.security import (
+    COMMUNS,
     LOCK_MINUTES,
     LOCK_THRESHOLD,
     MIN_PASSWORD_LENGTH,
@@ -17,6 +18,13 @@ from app.auth.security import (
 )
 from app.models import SessionToken, User
 from app.timeutils import utcnow
+
+
+def verifier_mot_de_passe(password: str, username: str = "") -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise AuthError(f"Le mot de passe doit contenir au moins {MIN_PASSWORD_LENGTH} caractères.")
+    if password.casefold() in COMMUNS or (username and password.casefold() == username.casefold()):
+        raise AuthError("Ce mot de passe est trop courant.")
 
 
 class AuthError(Exception):
@@ -31,8 +39,7 @@ def create_user(db: Session, username: str, password: str, role: str, actor: str
         raise AuthError("L'identifiant est obligatoire.")
     if role not in ROLES:
         raise AuthError("Rôle inconnu.")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise AuthError(f"Le mot de passe doit contenir au moins {MIN_PASSWORD_LENGTH} caractères.")
+    verifier_mot_de_passe(password, username)
     existing = db.scalar(select(User).where(User.username == username))
     if existing is not None:
         raise AuthError("Cet identifiant existe déjà.")
@@ -75,15 +82,18 @@ def authenticate(db: Session, username: str, password: str) -> User:
     return user
 
 
-def open_session(db: Session, user: User, hours: int) -> SessionToken:
+def open_session(db: Session, user: User, hours: int, *, pending: bool = False) -> SessionToken:
     now = utcnow()
     db.query(SessionToken).filter(SessionToken.user_id == user.id, SessionToken.expires_at < now).delete()
+    duree = timedelta(minutes=5) if pending else timedelta(hours=hours)
     row = SessionToken(
         id=new_token(),
         user_id=user.id,
         csrf_token=new_token(),
         created_at=now,
-        expires_at=now + timedelta(hours=hours),
+        expires_at=now + duree,
+        pending=1 if pending else 0,
+        last_seen=None if pending else now,
     )
     db.add(row)
     db.commit()
@@ -94,13 +104,46 @@ def get_valid_session(db: Session, session_id: str | None) -> SessionToken | Non
     if not session_id:
         return None
     row = db.get(SessionToken, session_id)
-    if row is None:
+    if row is None or row.pending:
         return None
-    if row.expires_at <= utcnow():
+    now = utcnow()
+    if row.expires_at <= now:
         db.delete(row)
         db.commit()
         return None
+    if row.last_seen is None:
+        row.last_seen = now
+        db.commit()
+        return row
+    if now - row.last_seen > timedelta(minutes=_inactivite_minutes()):
+        db.delete(row)
+        db.commit()
+        return None
+    if (now - row.last_seen).total_seconds() >= 60:
+        row.last_seen = now
+        db.commit()
     return row
+
+
+def get_pending_session(db: Session, session_id: str | None) -> SessionToken | None:
+    if not session_id:
+        return None
+    row = db.get(SessionToken, session_id)
+    if row is None or not row.pending or row.expires_at <= utcnow():
+        return None
+    return row
+
+
+def destroy_all_sessions(db: Session) -> int:
+    nombre = db.query(SessionToken).delete()
+    db.commit()
+    return int(nombre or 0)
+
+
+def _inactivite_minutes() -> int:
+    from app.config import load_settings
+
+    return max(1, int(load_settings().session_idle_minutes))
 
 
 def destroy_session(db: Session, session_id: str | None) -> None:

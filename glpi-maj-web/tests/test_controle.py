@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import stat
 import subprocess
 from pathlib import Path
@@ -47,7 +48,10 @@ def test_check_sh_installation_saine(client, app, tmp_path, monkeypatch):
     )
     copies = tmp_path / "sauvegardes"
     copies.mkdir()
-    (copies / "glpi-maj-20261201-120000.db").write_bytes(b"sauvegarde")
+    base = sqlite3.connect(copies / "glpi-maj-20261201-120000.db")
+    base.execute("PRAGMA user_version = 1")
+    base.commit()
+    base.close()
     config = tmp_path / "config.env"
     config.write_text(f"DATABASE_URL={app.state.settings.database_url}\nDEMO_MODE=on\n", encoding="utf-8")
 

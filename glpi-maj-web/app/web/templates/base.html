@@ -90,6 +90,7 @@
         {% include "cloche.html" %}
         <details class="compte">
           <summary>{{ user.username }} <span class="role">{{ user.role }}</span></summary>
+          <a href="/compte/securite">Sécurité du compte</a>
           <form method="post" action="/deconnexion">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="linkish">Déconnexion</button>

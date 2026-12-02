@@ -171,7 +171,7 @@ La commande fait un `git pull --ff-only`, recopie le dossier de l'application, r
 
 ## Sauvegarde et restauration
 
-Un timer systemd copie la base chaque jour dans `/var/backups/glpi-maj-web/` et supprime les copies de plus de 30 jours.
+Un timer systemd copie la base chaque jour dans `/var/backups/glpi-maj-web/`, contrôle `PRAGMA integrity_check` et supprime les copies de plus de 30 jours. `BACKUP_COPY_DIR` reçoit une deuxième copie. Un échec prévient l'administrateur.
 
 ```bash
 sudo systemctl start glpi-maj-web-backup.service
@@ -269,6 +269,7 @@ La cloche est active par défaut. Elle se met à jour sans recharger la page et 
 ## Choix techniques
 
 - **HTTP interne.** Les cookies sont `HttpOnly` et `SameSite=Strict`. L'attribut `Secure` est posé lorsque `HTTPS_ENABLED=oui`, ou lorsque `SESSION_COOKIE_SECURE=1`. Sans HTTPS, l'administrateur voit « Connexion non chiffrée ».
+- **Comptes.** Mot de passe de 12 caractères au minimum, refus d'un mot courant. Cinq échecs verrouillent le compte 15 minutes. La session expire après `SESSION_HOURS` (8) ou après `SESSION_IDLE_MINUTES` (30) sans activité. L'administrateur déconnecte toutes les sessions depuis Paramètres. La double authentification est obligatoire pour un administrateur et facultative sinon. Les codes de secours ne s'affichent qu'une fois. Le journal d'audit s'ajoute seulement et s'exporte en CSV.
 - **Verrouillage.** Cinq échecs de connexion bloquent le compte 15 minutes. Les sessions sont stockées en base, ce qui permet la déconnexion et l'invalidation.
 - **Premier admin.** `install.sh` lit `ADMIN_USER` et `ADMIN_PASSWORD`. Sans mot de passe, il en génère un et l'affiche une seule fois. `python -m app.cli create-admin` reprend le même rôle.
 - **Configuration.** Un chargeur de la bibliothèque standard lit `config.env`, puis les variables d'environnement l'emportent. `HTTPS_PROXY` est honoré par httpx. Le fichier d'exemple est versionné ; le fichier réel est en `chmod 600` et ignoré par Git.

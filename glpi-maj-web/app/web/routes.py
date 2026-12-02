@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.auth.security import CSRF_COOKIE, ROLE_RANK, SESSION_COOKIE, new_token
+from app.auth.security import ATTENTE_COOKIE, CSRF_COOKIE, ROLE_RANK, SESSION_COOKIE, new_token
 from app.auth.service import AuthError, authenticate, create_user, destroy_session, open_session
 from app.web.deps import current_user, enforce_csrf, get_db, require_user
 
@@ -138,7 +138,7 @@ def login_form(request: Request) -> HTMLResponse:
 
 
 @router.post("/connexion")
-async def login_submit(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+async def login_submit(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     await enforce_csrf(request, db)
     form = await request.form()
     username = str(form.get("username") or "")
@@ -147,12 +147,81 @@ async def login_submit(request: Request, db: Session = Depends(get_db)) -> Redir
         user = authenticate(db, username, password)
     except AuthError as exc:
         return login_page(request, exc.message, status_code=401)
+    from app.auth.totp import preparer_secret, totp_requis
+
+    if totp_requis(user):
+        secret = preparer_secret(db, user) if not user.totp_confirmed else ""
+        row = open_session(db, user, request.app.state.settings.session_hours, pending=True)
+        response = _page_totp(request, secret=secret)
+        response.set_cookie(ATTENTE_COOKIE, row.id, **_cookie_kwargs(request, 300))
+        return response
+    return _ouvrir(request, db, user)
+
+
+def _ouvrir(request: Request, db: Session, user) -> RedirectResponse:
     hours = request.app.state.settings.session_hours
     row = open_session(db, user, hours)
     response = RedirectResponse("/", status_code=303)
     lifetime = hours * 3600
     response.set_cookie(SESSION_COOKIE, row.id, **_cookie_kwargs(request, lifetime))
     response.set_cookie(CSRF_COOKIE, row.csrf_token, **_cookie_kwargs(request, lifetime))
+    return response
+
+
+def _page_totp(request: Request, *, secret: str = "", error: str = "", status_code: int = 200) -> HTMLResponse:
+    from app.version import VERSION
+
+    token = request.cookies.get(CSRF_COOKIE) or new_token()
+    response = _templates(request).TemplateResponse(
+        request,
+        "totp.html",
+        {
+            "request": request,
+            "csrf_token": token,
+            "error": error,
+            "secret": secret,
+            "version": VERSION,
+            "donnees_exemple": _donnees_exemple(request),
+        },
+        status_code=status_code,
+    )
+    response.set_cookie(CSRF_COOKIE, token, **_cookie_kwargs(request, 3600))
+    return _no_store(response)
+
+
+@router.post("/connexion/totp")
+async def confirmer_totp(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    from datetime import timedelta
+
+    from app.auth.service import get_pending_session
+    from app.auth.totp import confirmer, consommer_code_secours, verifier_totp
+    from app.models import User
+    from app.timeutils import utcnow
+
+    await enforce_csrf(request, db)
+    row = get_pending_session(db, request.cookies.get(ATTENTE_COOKIE))
+    if row is None:
+        return _page_totp(request, error="La vérification a expiré. Reconnectez-vous.", status_code=401)
+    user = db.get(User, row.user_id)
+    form = await request.form()
+    code = str(form.get("code") or "")
+    if user is None or not (verifier_totp(user.totp_secret, code) or consommer_code_secours(db, user, code)):
+        secret = "" if user is None or user.totp_confirmed else user.totp_secret
+        return _page_totp(request, secret=secret, error="Code incorrect.", status_code=401)
+    premiere = not user.totp_confirmed
+    if premiere:
+        confirmer(db, user)
+    row.pending = 0
+    hours = request.app.state.settings.session_hours
+    row.expires_at = utcnow() + timedelta(hours=hours)
+    row.last_seen = utcnow()
+    db.commit()
+    cible = "/compte/securite" if premiere else "/"
+    response = RedirectResponse(cible, status_code=303)
+    lifetime = hours * 3600
+    response.set_cookie(SESSION_COOKIE, row.id, **_cookie_kwargs(request, lifetime))
+    response.set_cookie(CSRF_COOKIE, row.csrf_token, **_cookie_kwargs(request, lifetime))
+    response.delete_cookie(ATTENTE_COOKIE, path="/", secure=_cookie_kwargs(request, 0)["secure"], httponly=True, samesite="strict")
     return response
 
 

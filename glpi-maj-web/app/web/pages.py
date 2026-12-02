@@ -480,6 +480,7 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         smtp=_smtp_affiche(request),
         risque_max_jours=request.app.state.settings.risque_max_jours,
         faux_positif_revue_jours=request.app.state.settings.faux_positif_revue_jours,
+        session_idle_minutes=request.app.state.settings.session_idle_minutes,
     )
 
 
@@ -851,6 +852,91 @@ def audit(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
 
     events = list(db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(200)))
     return render(request, "audit.html", events=events)
+
+
+@router.get("/audit.csv")
+def audit_csv(request: Request, db: Session = Depends(get_db)) -> Response:
+    require_user(request, db, "admin")
+    import csv
+    import io
+
+    from app.models.audit import AuditEvent
+    from app.timeutils import format_gmt
+
+    events = list(db.scalars(select(AuditEvent).order_by(AuditEvent.id)))
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow(["Date GMT", "Compte", "Catégorie", "Résumé", "Détail"])
+    for event in events:
+        writer.writerow([format_gmt(event.happened_at), event.account, event.category, event.summary, event.detail])
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="audit-{_nom_export()}.csv"'},
+    )
+
+
+@router.get("/compte/securite", response_class=HTMLResponse)
+def compte_securite(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    user = require_user(request, db)
+    codes = [ligne for ligne in (user.totp_codes_vue or "").splitlines() if ligne.strip()]
+    if codes:
+        user.totp_codes_vue = ""
+        db.commit()
+    return render(
+        request,
+        "compte.html",
+        confirme=bool(user.totp_confirmed),
+        secret="" if user.totp_confirmed else (user.totp_secret or ""),
+        codes=codes,
+        obligatoire=user.role == "admin",
+    )
+
+
+@router.post("/compte/totp")
+async def activer_totp(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db)
+    if not user.totp_confirmed:
+        from app.auth.totp import preparer_secret
+
+        preparer_secret(db, user)
+    return RedirectResponse("/compte/securite", status_code=303)
+
+
+@router.post("/compte/totp/confirmer")
+async def confirmer_compte_totp(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db)
+    form = await request.form()
+    from app.auth.totp import confirmer, verifier_totp
+    from app.auditlog import record_audit
+
+    if not user.totp_secret or not verifier_totp(user.totp_secret, str(form.get("code") or "")):
+        raise HTTPException(status_code=400, detail="Code incorrect.")
+    confirmer(db, user)
+    record_audit(db, category="compte", account=user.username, summary="Double authentification activée")
+    db.commit()
+    return RedirectResponse("/compte/securite", status_code=303)
+
+
+@router.post("/parametres/sessions")
+async def couper_sessions(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    from app.auditlog import record_audit
+    from app.auth.security import ATTENTE_COOKIE, CSRF_COOKIE, SESSION_COOKIE
+    from app.auth.service import destroy_all_sessions
+    from app.web.routes import _cookie_kwargs
+
+    record_audit(db, category="compte", account=user.username, summary="Toutes les sessions ont été fermées")
+    db.commit()
+    destroy_all_sessions(db)
+    response = RedirectResponse("/connexion", status_code=303)
+    flags = _cookie_kwargs(request, 0)
+    for nom in (SESSION_COOKIE, CSRF_COOKIE, ATTENTE_COOKIE):
+        response.delete_cookie(nom, path="/", secure=flags["secure"], httponly=True, samesite="strict")
+    return response
 
 
 @router.post("/parametres/risque")

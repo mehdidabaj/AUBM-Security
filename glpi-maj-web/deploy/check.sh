@@ -71,7 +71,12 @@ sauvegardes="${CHECK_SAUVEGARDES:-/var/backups/glpi-maj-web}"
 derniere="$(find "$sauvegardes" -type f -name 'glpi-maj-*.db' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)"
 if [ -n "$derniere" ] && [ -s "$derniere" ]; then
     taille="$(wc -c < "$derniere" | tr -d ' ')"
-    dire OK "dernière sauvegarde $(basename "$derniere"), ${taille} octets."
+    controle="$(sqlite3 "$derniere" "PRAGMA integrity_check;" 2>/dev/null | head -1 || true)"
+    if [ "$controle" = "ok" ]; then
+        dire OK "dernière sauvegarde $(basename "$derniere"), ${taille} octets, intégrité ok."
+    else
+        dire ÉCHEC "dernière sauvegarde illisible ($(basename "$derniere"))."
+    fi
 else
     dire ÉCHEC "aucune sauvegarde exploitable dans ${sauvegardes}."
 fi

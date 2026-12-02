@@ -2,7 +2,7 @@
 
 from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction, Guide, SoftwareMapping
 from app.models.audit import AlertDecision, AuditEvent
-from app.models.auth import AppSetting, SessionToken, User
+from app.models.auth import AppSetting, BackupCode, SessionToken, User
 from app.models.history import DocumentGenere, SecurityWatch, SoftwareChange
 from app.models.indicateurs import IndicateurJour
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
@@ -23,6 +23,7 @@ __all__ = [
     "AlertDisposition",
     "AuditEvent",
     "AgentRecord",
+    "BackupCode",
     "BulletinForce",
     "MsrcBuild",
     "AppSetting",
