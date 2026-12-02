@@ -25,6 +25,8 @@ from app.versions import version_key
 logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent / "data"
 _lock = threading.Lock()
+# À augmenter quand la lecture de GLPI change : la vérification suivante relit alors tout le parc.
+COLLECT_VERSION = "2"
 
 
 class Stopped(Exception):
@@ -475,7 +477,8 @@ def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         progress.update("Parc de démonstration chargé", 1, 1, 50, 90)
         return
     known = {row["glpi_id"]: row["date_mod"] for row in connection.execute("SELECT glpi_id, date_mod FROM postes")}
-    if get_meta(connection, "mode") == "demonstration":
+    if get_meta(connection, "mode") == "demonstration" or get_meta(connection, "collecte_version") != COLLECT_VERSION:
+        # Nouvelle façon de lire GLPI (ex. révision du build Windows) : tout le parc est relu une fois.
         known = {}
     with GlpiClient(settings.glpi_url, settings.glpi_app_token, settings.glpi_user_token) as client:
         all_ids, changed = client.collect(
@@ -487,6 +490,7 @@ def _step_glpi(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         connection.execute("DELETE FROM postes")
     _save_postes(connection, all_ids, changed)
     set_meta(connection, "mode", "glpi")
+    set_meta(connection, "collecte_version", COLLECT_VERSION)
     connection.commit()
 
 

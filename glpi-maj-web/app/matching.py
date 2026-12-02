@@ -355,6 +355,56 @@ def _below_plain_bounds(installed: object, highs: list[str]) -> bool:
     return (compare_versions(installed, top) or 0) < 0
 
 
+# --- Plateformes et paquets Linux --------------------------------------------------------
+
+_PLATFORMS = {
+    "windows": re.compile(r"\bwindows\b"),
+    "mac": re.compile(r"\b(?:mac|macos|mac os|os x)\b"),
+    "linux": re.compile(r"\blinux\b"),
+}
+
+
+def poste_platform(os_name: object) -> str:
+    text = normalize_name(os_name)
+    if "windows" in text:
+        return "windows"
+    if re.search(r"\b(?:mac|macos|os x)\b", text):
+        return "mac"
+    if re.search(r"\b(?:linux|debian|ubuntu|centos|red hat|redhat|rocky|alma|suse|fedora)\b", text):
+        return "linux"
+    return ""
+
+
+def for_platform(systems: list[dict], platform: str) -> list[dict]:
+    """Garde les lignes du bulletin qui concernent la plateforme du poste.
+
+    « Chrome versions antérieures à X pour Mac » ne s'applique pas à un poste Windows.
+    Une ligne sans plateforme citée s'applique à tous. Si aucune ligne ne convient, toutes sont gardées.
+    """
+    if not platform:
+        return systems
+    kept = []
+    for system in systems:
+        text = normalize_name(system.get("description", ""))
+        cited = {name for name, pattern in _PLATFORMS.items() if pattern.search(text)}
+        if not cited or platform in cited:
+            kept.append(system)
+    return kept or systems
+
+
+_DISTRIBUTION = re.compile(r"^\d+:|[+~-][^ ]*(?:deb\d+u?\d*|ubuntu|el\d|dfsg)|\+deb|\+dfsg", re.IGNORECASE)
+
+
+def distribution_package(version: object) -> str | None:
+    """Version amont d'un paquet Linux : « 1:2.39.5-0+deb12u3 » donne « 2.39.5 ». None si ce n'en est pas un."""
+    text = clean(version)
+    if not text or not _DISTRIBUTION.search(text):
+        return None
+    upstream = re.sub(r"^\d+:", "", text)
+    upstream = re.split(r"[-~+]", upstream, maxsplit=1)[0]
+    return upstream if version_key(upstream) is not None else None
+
+
 # --- Windows ----------------------------------------------------------------------------
 
 _WINDOWS = re.compile(r"windows (?:server )?(?:11|10|20(?:08|12|16|19|22|25)(?: r2)?)")
@@ -536,6 +586,7 @@ class Matcher:
         """Résultats d'un poste, par référence de bulletin. Les logiciels non cités n'apparaissent pas."""
         results: dict[str, list[Finding]] = defaultdict(list)
         choice = select_versions(self.catalog, poste.get("software") or [], self._identity)
+        platform = poste_platform(poste.get("os_name"))
         for software in choice.kept:
             name = clean(software.get("name"))
             if not name:
@@ -546,6 +597,10 @@ class Matcher:
                     grouped[reference].append(position)
             version = clean(software.get("version"))
             for reference, positions in grouped.items():
+                if platform:
+                    systems = self.systems[reference]
+                    kept = for_platform([systems[position] for position in positions], platform)
+                    positions = [position for position in positions if systems[position] in kept]
                 results[reference].append(self._finding(name, version, reference, tuple(positions)))
         if choice.doubtful:
             for reference, findings in results.items():
@@ -583,10 +638,29 @@ class Matcher:
         version = clean(poste.get("os_build")) or clean(poste.get("os_version"))
         product = clean(systems[0].get("product")) or "Windows"
         ranges = _ranges_text(systems)
+        build = installed_build(poste.get("os_build"))
+        # 1. Le bulletin CERT-FR donne souvent le build corrigé : « … versions antérieures à 10.0.26300.9711 ».
+        cited = []
+        for system in systems:
+            for bound in parse_bounds(system.get("description", "")):
+                numbers = [int(value) for value in re.findall(r"\d+", bound.high)]
+                if bound.kind in {"lt", "le"} and len(numbers) >= 4 and build and numbers[2] == build[0]:
+                    cited.append((numbers[3], bound.kind))
+        if cited and build:
+            if build[1] is None:
+                return Finding(
+                    A_VERIFIER, system_label, version, product, ranges,
+                    "Numéro de build Windows incomplet dans GLPI : le correctif ne peut pas être comparé",
+                )
+            revision, kind = max(cited)
+            vulnerable = build[1] < revision or (kind == "le" and build[1] == revision)
+            if vulnerable:
+                return Finding(TOUCHE, system_label, f"{build[0]}.{build[1]}", product, ranges, target=f"{build[0]}.{revision}")
+            return Finding(NON_TOUCHE, system_label, f"{build[0]}.{build[1]}", product, ranges)
+        # 2. Sinon, le correctif Microsoft du mois du bulletin.
         month = (self.windows_fixes or {}).get(reference)
         if month is None:
             return Finding(A_VERIFIER, system_label, version, product, ranges, "Système cité par le bulletin : vérifier que le correctif est installé")
-        build = installed_build(poste.get("os_build"))
         if build is None or build[1] is None:
             return Finding(
                 A_VERIFIER, system_label, version, product, ranges,
@@ -612,6 +686,16 @@ def _ranges_text(systems: list[dict]) -> str:
 def _finding(name: str, version: str, systems: list[dict], bounds: list[Bound]) -> Finding:
     ranges = _ranges_text(systems)
     product = clean(systems[0].get("product")) or name
+    upstream = distribution_package(version)
+    if upstream is not None:
+        verdict = version_vulnerable(upstream, bounds)
+        if verdict is False:
+            return Finding(NON_TOUCHE, name, version, product, ranges)
+        return Finding(
+            A_VERIFIER, name, version, product, ranges,
+            f"Paquet Linux (version amont {upstream}) : la distribution corrige souvent sans changer de version, "
+            "vérifiez les mises à jour du paquet (apt)",
+        )
     if version_key(version) is None and not any(bound.kind == "all" for bound in bounds):
         return Finding(A_VERIFIER, name, version, product, ranges, "Version installée illisible")
     verdict = version_vulnerable(version, bounds)

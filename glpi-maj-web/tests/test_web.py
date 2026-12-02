@@ -228,13 +228,17 @@ def test_service_reports(client, settings):
     assert "rapport-par-service" in pdf.header("content-disposition")
     text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.body)).pages).replace("-\n", "-")
     assert "Résumé par service" in text and "Comptabilité" in text and "PC-COMPTA-01" in text
-    assert "EXPLOITÉE" in text and "CERTFR-DEMO-ALE-0001" in text
+    assert "EXPLOITÉ" in text and "CERTFR-DEMO-ALE-0001" in text
+    # Une ligne par poste et par logiciel : Edge n'apparaît qu'une fois pour PC-COMPTA-01.
+    assert "À installer" in text
     one = client.get("/export/services.pdf?service=Comptabilit%C3%A9")
     one_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(one.body)).pages)
     assert "PC-COMPTA-01" in one_text and "PC-LAB-01" not in one_text
     xlsx = client.get("/export/services.xlsx")
     book = load_workbook(io.BytesIO(xlsx.body))
-    assert book.sheetnames == ["Résumé par service", "Détail par service"]
+    assert book.sheetnames == ["Résumé par service", "Synthèse par poste", "Détail par service"]
+    synthesis = list(book["Synthèse par poste"].iter_rows(values_only=True))
+    assert any(row[1] == "PC-COMPTA-01" and row[3] == "Microsoft Edge" and row[5] == "156.0.4314.60" for row in synthesis[1:])
     summary = list(book["Résumé par service"].iter_rows(values_only=True))
     assert summary[-1][0] == "Total" and summary[-1][1] == 20
     detail = list(book["Détail par service"].iter_rows(values_only=True))

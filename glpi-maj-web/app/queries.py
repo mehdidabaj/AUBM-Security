@@ -24,6 +24,8 @@ REASONS = [
      "Version de Windows probablement plus maintenue : à migrer vers une version supportée."),
     ("windows", "Système cité par le bulletin", "Windows cité, correctif non comparé",
      "Les correctifs Microsoft n'ont pas pu être lus (MSRC désactivé ou injoignable) : vérifiez Windows Update sur le poste."),
+    ("paquet", "Paquet Linux", "Paquet Linux d'une distribution",
+     "Debian et les autres distributions corrigent souvent sans changer de version : sur le serveur, vérifiez avec « apt list --upgradable » et appliquez les mises à jour."),
     ("illisible", "Version installée illisible", "Version illisible dans GLPI",
      "GLPI remonte un texte au lieu d'un numéro de version : vérifiez la version sur le poste."),
     ("plage", "Plage de versions non lue", "Bulletin sans plage de versions lisible",
@@ -399,6 +401,48 @@ def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
 
 
 CHANGE_LABELS = {"corrige": "Corrigé", "nouveau": "Nouveau", "insuffisant": "Mise à jour insuffisante"}
+
+
+def consolidate(rows: list[dict]) -> list[dict]:
+    """Une ligne par poste et par logiciel (au lieu d'une ligne par bulletin) : bulletins regroupés,
+    version la plus haute à installer, failles exploitées signalées."""
+    from app.versions import version_key
+
+    grouped: dict[tuple, dict] = {}
+    for row in rows:
+        key = (row["glpi_id"], row["software"], row["version"], row["status"])
+        item = grouped.get(key)
+        if item is None:
+            item = grouped[key] = {
+                "poste": row["poste"],
+                "glpi_id": row["glpi_id"],
+                "status": row["status"],
+                "etat": row["etat"],
+                "software": row["software"],
+                "version": row["version"],
+                "target": "",
+                "references": [],
+                "exploitees": 0,
+                "reasons": [],
+                "latest": row["date"],
+            }
+        item["references"].append(row["reference"])
+        item["exploitees"] += 1 if row["exploitee"] else 0
+        if row["reason"] and row["reason"] not in item["reasons"]:
+            item["reasons"].append(row["reason"])
+        item["latest"] = max(item["latest"], row["date"])
+        target = row.get("target") or ""
+        if target:
+            current = item["target"]
+            def number(value: str):
+                return version_key(value.split(" ")[0]) or ((), 0, 0)
+            if not current or number(target) > number(current):
+                item["target"] = target
+    found = list(grouped.values())
+    for item in found:
+        item["references"] = sorted(set(item["references"]), reverse=True)
+    found.sort(key=lambda item: (item["poste"].lower(), item["status"] != TOUCHE, -item["exploitees"], item["software"].lower()))
+    return found
 
 
 def last_changes(connection: sqlite3.Connection, limit: int = 8) -> dict:

@@ -268,3 +268,47 @@ def test_acrobat_and_reader_are_one_product_with_tracks():
     assert evaluate_poste(catalog, {"software": [{"name": "Adobe Acrobat 2024", "version": "24.001.30264"}]}, systems)[0].status == NON_TOUCHE
     classic = evaluate_poste(catalog, {"software": [{"name": "Adobe Acrobat Reader 2020", "version": "20.005.30700"}]}, systems)
     assert classic[0].status == TOUCHE and classic[0].target == "20.005.30774"
+
+
+def test_platform_specific_lines_are_filtered():
+    catalog = load_catalog()
+    systems = [
+        {"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 149.0.7827.102 pour Linux"},
+        {"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 149.0.7827.102 pour Windows"},
+        {"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 149.0.7827.103 pour Mac"},
+    ]
+    poste = {"os_name": "Microsoft Windows 11 Professionnel", "software": [{"name": "Google Chrome", "version": "149.0.7827.102"}]}
+    finding = evaluate_poste(catalog, poste, systems)[0]
+    assert finding.status == NON_TOUCHE and "Mac" not in finding.ranges
+    poste["software"][0]["version"] = "145.0.1"
+    assert evaluate_poste(catalog, poste, systems)[0].target == "149.0.7827.102"
+
+
+def test_linux_distribution_packages_are_to_check_not_touched():
+    from app.matching import distribution_package
+
+    assert distribution_package("1:2.39.5-0+deb12u3") == "2.39.5"
+    assert distribution_package("1.4.6+dfsg-0+deb12u1") == "1.4.6"
+    assert distribution_package("2:8.2+93") == "8.2"
+    assert distribution_package("2.39.5") is None
+    catalog = load_catalog()
+    git = [{"vendor": "Git", "product": "Git", "description": "Git versions antérieures à 2.39.6"}]
+    finding = evaluate_poste(catalog, {"os_name": "Debian GNU/Linux 12", "software": [{"name": "git", "version": "1:2.39.5-0+deb12u3"}]}, git)[0]
+    assert finding.status == A_VERIFIER and "apt" in finding.reason
+    ok = evaluate_poste(catalog, {"os_name": "Debian GNU/Linux 12", "software": [{"name": "git", "version": "1:2.40.0-1"}]}, git)[0]
+    assert ok.status == NON_TOUCHE
+
+
+def test_windows_uses_build_from_certfr_bulletin():
+    from app.matching import Matcher
+
+    bulletins = [{"reference": "W", "systems": [
+        {"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 26H2 pour systèmes x64 versions antérieures à 10.0.26300.9711"},
+        {"vendor": "Microsoft", "product": "Windows", "description": "Windows 10 Version 22H2 pour systèmes ARM64 versions antérieures à 10.0.19044.7548"},
+    ]}]
+    matcher = Matcher(load_catalog(), bulletins, None)
+    poste = {"os_name": "Microsoft Windows 11 Professionnel", "os_version": "26H2", "software": []}
+    late = matcher.evaluate(dict(poste, os_build="26300.9500"))["W"][0]
+    assert late.status == TOUCHE and late.target == "26300.9711"
+    assert matcher.evaluate(dict(poste, os_build="26300.9711"))["W"][0].status == NON_TOUCHE
+    assert matcher.evaluate(dict(poste, os_build="26300"))["W"][0].status == A_VERIFIER
