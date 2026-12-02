@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS results (
     ranges TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS kev (
+    cve TEXT PRIMARY KEY,
+    date_added TEXT NOT NULL DEFAULT '',
+    ransomware INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS results_reference ON results(reference);
 CREATE INDEX IF NOT EXISTS results_poste ON results(glpi_id);
 CREATE INDEX IF NOT EXISTS results_status ON results(status);

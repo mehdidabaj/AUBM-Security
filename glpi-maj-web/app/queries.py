@@ -25,17 +25,38 @@ def poste_statuses(connection: sqlite3.Connection) -> dict[int, str]:
     return statuses
 
 
+def exploited(connection: sqlite3.Connection) -> dict[str, dict]:
+    """Bulletins dont au moins une CVE figure dans le catalogue CISA KEV, avec ces CVE."""
+    known = {row["cve"]: bool(row["ransomware"]) for row in connection.execute("SELECT cve, ransomware FROM kev")}
+    if not known:
+        return {}
+    found: dict[str, dict] = {}
+    for row in connection.execute("SELECT reference, cves_json FROM bulletins"):
+        cves = [cve for cve in loads(row["cves_json"], []) if cve in known]
+        if cves:
+            found[row["reference"]] = {"cves": cves, "ransomware": any(known[cve] for cve in cves)}
+    return found
+
+
 def dashboard(connection: sqlite3.Connection) -> dict:
     total = connection.execute("SELECT COUNT(*) FROM postes").fetchone()[0]
     statuses = poste_statuses(connection)
     touched = sum(1 for status in statuses.values() if status == TOUCHE)
     to_check = sum(1 for status in statuses.values() if status == A_VERIFIER)
-    bulletin_rows = connection.execute(
+    rows = connection.execute(
         "SELECT bulletins.reference, bulletins.kind, bulletins.title, bulletins.url, bulletins.revised, "
         "COUNT(DISTINCT results.glpi_id) AS postes FROM results JOIN bulletins ON bulletins.reference = results.reference "
         "WHERE results.status = ? GROUP BY bulletins.reference ORDER BY postes DESC, bulletins.revised DESC",
         (TOUCHE,),
     ).fetchall()
+    kev = exploited(connection)
+    bulletin_rows = [dict(row, exploitee=row["reference"] in kev, rancongiciel=kev.get(row["reference"], {}).get("ransomware", False)) for row in rows]
+    bulletin_rows.sort(key=lambda row: (not row["exploitee"], -row["postes"]))
+    exploited_postes = {
+        row["glpi_id"]
+        for row in connection.execute("SELECT DISTINCT reference, glpi_id FROM results WHERE status = ?", (TOUCHE,))
+        if row["reference"] in kev
+    }
     return {
         "postes": total,
         "touches": touched,
@@ -45,6 +66,11 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "avis_parc": sum(1 for row in bulletin_rows if row["kind"] == "avis"),
         "alertes_parc": sum(1 for row in bulletin_rows if row["kind"] == "alerte"),
         "top": bulletin_rows[:10],
+        "exploitees_parc": sum(1 for row in bulletin_rows if row["exploitee"]),
+        "postes_exploites": len(exploited_postes),
+        "kev_mis_a_jour": get_meta(connection, "kev_mis_a_jour"),
+        "kev_erreur": get_meta(connection, "kev_erreur"),
+        "kev_total": connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0],
         "bulletins_total": connection.execute("SELECT COUNT(*) FROM bulletins").fetchone()[0],
         "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),
         "certfr_erreur": get_meta(connection, "certfr_erreur"),
@@ -60,6 +86,7 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
     ):
         counts.setdefault(row["reference"], {})[row["status"]] = row["n"]
     rows = connection.execute("SELECT * FROM bulletins ORDER BY revised DESC, reference DESC").fetchall()
+    kev = exploited(connection)
     needle = _search_key(query)
     found = []
     for row in rows:
@@ -71,6 +98,8 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
         if filtre == "avis" and row["kind"] != "avis":
             continue
         if filtre == "alertes" and row["kind"] != "alerte":
+            continue
+        if filtre == "exploitees" and row["reference"] not in kev:
             continue
         systems = loads(row["systems_json"], [])
         cves = loads(row["cves_json"], [])
@@ -98,8 +127,13 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
                 "detail_ok": bool(row["detail_ok"]),
                 "touches": touched,
                 "a_verifier": to_check,
+                "exploitee": row["reference"] in kev,
+                "kev_cves": kev.get(row["reference"], {}).get("cves", []),
+                "rancongiciel": kev.get(row["reference"], {}).get("ransomware", False),
             }
         )
+    if filtre in {"parc", "exploitees"}:
+        found.sort(key=lambda item: not (item["exploitee"] and item["touches"]))
     return found
 
 
@@ -180,6 +214,9 @@ def poste(connection: sqlite3.Connection, glpi_id: int) -> dict | None:
         "ORDER BY CASE results.status WHEN ? THEN 0 ELSE 1 END, bulletins.revised DESC",
         (glpi_id, TOUCHE),
     ).fetchall()
+    kev = exploited(connection)
+    findings = [dict(finding, exploitee=finding["reference"] in kev) for finding in findings]
+    findings.sort(key=lambda finding: (finding["status"] != TOUCHE, not finding["exploitee"]))
     software = sorted(loads(row["software_json"], []), key=lambda item: str(item.get("name", "")).lower())
     statuses = {finding["status"] for finding in findings}
     status = TOUCHE if TOUCHE in statuses else (A_VERIFIER if A_VERIFIER in statuses else NON_TOUCHE)
@@ -210,6 +247,7 @@ def export_rows(connection: sqlite3.Connection, filtre: str = "parc", query: str
                     item["title"],
                     (item["revised"] or "")[:10],
                     "Alerte" if item["kind"] == "alerte" else "Avis",
+                    "Oui" if item["exploitee"] else "",
                     ", ".join(item["cves"]),
                     STATUS_LABELS.get(row["status"], row["status"]),
                     row["name"],

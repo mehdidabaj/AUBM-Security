@@ -9,6 +9,9 @@
   <a class="indicateur rouge" href="/postes?etat={{ TOUCHE }}">
     <span class="valeur">{{ data.touches }}</span><span class="libelle">postes touchés</span>
   </a>
+  <a class="indicateur exploitee" href="/bulletins?filtre=exploitees">
+    <span class="valeur">{{ data.postes_exploites }}</span><span class="libelle">postes touchés par une faille exploitée<br><small>{{ data.exploitees_parc }} bulletin{{ 's' if data.exploitees_parc > 1 }}</small></span>
+  </a>
   <a class="indicateur orange" href="/postes?etat={{ A_VERIFIER }}">
     <span class="valeur">{{ data.a_verifier }}</span><span class="libelle">postes à vérifier</span>
   </a>
@@ -58,6 +61,12 @@
   <p class="discret">
     Bulletins CERT-FR : {{ data.bulletins_total }} en base{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %}.
   </p>
+  <p class="discret">
+    Failles exploitées (CISA KEV) : {% if data.kev_mis_a_jour %}{{ data.kev_total }} CVE, données du {{ data.kev_mis_a_jour | gmt }}{% else %}pas encore lues{% endif %}.
+  </p>
+  {% if data.kev_erreur %}
+  <p class="bandeau erreur">Catalogue des failles exploitées non actualisé : {{ data.kev_erreur }}</p>
+  {% endif %}
   {% if data.certfr_erreur %}
   <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
   {% endif %}
@@ -72,7 +81,7 @@
     {% for row in data.top %}
       <tr>
         <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
-        <td><span class="etiquette {{ 'rouge' if row.kind == 'alerte' else 'gris' }}">{{ 'Alerte' if row.kind == 'alerte' else 'Avis' }}</span></td>
+        <td><span class="etiquette {{ 'rouge' if row.kind == 'alerte' else 'gris' }}">{{ 'Alerte' if row.kind == 'alerte' else 'Avis' }}</span>{% if row.exploitee %} <span class="etiquette exploitee">Exploitée{% if row.rancongiciel %} · rançongiciel{% endif %}</span>{% endif %}</td>
         <td>{{ row.revised | jour }}</td>
         <td>{{ row.title }}</td>
         <td class="nombre">{{ row.postes }}</td>

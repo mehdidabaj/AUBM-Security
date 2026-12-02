@@ -64,6 +64,7 @@ small.discret { font-size: .85em; }
 .bandeau { border-radius: 8px; padding: .7rem 1rem; margin: 0 0 1rem; }
 .bandeau.info { background: var(--bleu-clair); }
 .bandeau.succes { background: var(--vert-clair); color: var(--vert); }
+.bandeau.exploitee { background: #5c0b0b; color: #fff; }
 .bandeau.erreur { background: var(--rouge-clair); color: var(--rouge); }
 
 .indicateurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
@@ -77,6 +78,8 @@ small.discret { font-size: .85em; }
 .indicateur .libelle { color: var(--discret); }
 .indicateur.rouge { border-left-color: var(--rouge); }
 .indicateur.rouge .valeur { color: var(--rouge); }
+.indicateur.exploitee { border-left-color: #5c0b0b; }
+.indicateur.exploitee .valeur { color: #5c0b0b; }
 .indicateur.orange { border-left-color: var(--orange); }
 .indicateur.orange .valeur { color: var(--orange); }
 .indicateur.vert { border-left-color: var(--vert); }
@@ -86,6 +89,7 @@ small.discret { font-size: .85em; }
 .etiquette.rouge { background: var(--rouge-clair); color: var(--rouge); }
 .etiquette.orange { background: var(--orange-clair); color: var(--orange); }
 .etiquette.vert { background: var(--vert-clair); color: var(--vert); }
+.etiquette.exploitee { background: #5c0b0b; color: #fff; }
 .etiquette.gris { background: var(--gris-clair); color: var(--discret); }
 
 .tableau { width: 100%; border-collapse: collapse; background: var(--carte); }

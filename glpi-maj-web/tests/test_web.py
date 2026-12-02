@@ -93,7 +93,10 @@ def test_excel_export(client, settings):
     sheet = load_workbook(io.BytesIO(response.body)).active
     rows = list(sheet.iter_rows(values_only=True))
     assert rows[0][0] == "Référence"
-    assert any(row[6] == "PC-COMPTA-01" and row[5] == "Touché" for row in rows[1:])
+    assert any(row[7] == "PC-COMPTA-01" and row[6] == "Touché" for row in rows[1:])
+    assert rows[0][4] == "Exploitée (KEV)"
+    assert any(row[0] == "CERTFR-DEMO-ALE-0001" and row[4] == "Oui" for row in rows[1:])
+    assert all(not row[4] for row in rows[1:] if row[0] == "CERTFR-DEMO-AVI-0005")
 
 
 def test_reader_cannot_launch_or_open_settings(client, settings):
@@ -173,3 +176,40 @@ def test_unexpected_error_shows_error_page(client, monkeypatch):
     client.login("admin", "MotDePasseAdmin-2026")
     response = client.get("/")
     assert response.status == 500 and "Impossible d'afficher la page" in response.text
+
+
+def test_exploited_bulletins_are_flagged(client, settings):
+    client.login("admin", "MotDePasseAdmin-2026")
+    run_check(client, settings)
+    dashboard = client.get("/").text
+    assert "postes touchés par une faille exploitée" in dashboard
+    assert "Exploitée" in dashboard
+    exploited = client.get("/bulletins?filtre=exploitees").text
+    assert "CERTFR-DEMO-ALE-0001" in exploited and "CERTFR-DEMO-AVI-0001" in exploited
+    assert "CERTFR-DEMO-AVI-0005" not in exploited
+    assert "rançongiciel" in exploited
+    detail = client.get("/bulletins/CERTFR-DEMO-ALE-0001").text
+    assert "activement exploitée" in detail and "CVE-2026-0001" in detail
+    # Les bulletins exploités qui touchent le parc passent en tête de liste.
+    parc = client.get("/bulletins").text
+    assert parc.index("CERTFR-DEMO-ALE-0001") < parc.index("CERTFR-DEMO-AVI-0005")
+
+
+def test_kev_can_be_disabled(tmp_path):
+    from app.db import upgrade
+    from app.main import create_app
+    from app import auth
+    from tests.conftest import make_settings
+
+    settings = make_settings(tmp_path, kev_enabled=False)
+    upgrade(settings.database_path)
+    connection = connect(settings.database_path)
+    auth.create_user(connection, "admin", "MotDePasseAdmin-2026", "admin")
+    connection.close()
+    client = Client(create_app(settings))
+    client.login("admin", "MotDePasseAdmin-2026")
+    run_check(client, settings)
+    connection = connect(settings.database_path)
+    assert connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0] == 0
+    connection.close()
+    assert "Exploitée ·" not in client.get("/bulletins").text

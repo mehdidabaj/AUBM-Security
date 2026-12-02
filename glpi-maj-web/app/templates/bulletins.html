@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% from "_bulletin.html" import details, kind_badge with context %}
+{% from "_bulletin.html" import details, kind_badge, kev_badge with context %}
 {% block title %}Bulletins · Suivi des mises à jour du parc{% endblock %}
 {% block content %}
 <h1>Bulletins de sécurité CERT-FR</h1>
 
 <nav class="onglets">
   <a href="/bulletins?filtre=parc&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'parc' }}">Concernant le parc</a>
+  <a href="/bulletins?filtre=exploitees&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'exploitees' }}">Exploitées</a>
   <a href="/bulletins?filtre=tous&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'tous' }}">Tous</a>
   <a href="/bulletins?filtre=avis&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'avis' }}">Avis</a>
   <a href="/bulletins?filtre=alertes&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'alertes' }}">Alertes</a>
@@ -20,6 +21,9 @@
 </form>
 
 <p class="discret">{{ items | length }} bulletin{{ 's' if items | length > 1 }}{% if data.certfr_mis_a_jour %} · données CERT-FR du {{ data.certfr_mis_a_jour | gmt }}{% endif %}</p>
+{% if data.kev_erreur %}
+<p class="bandeau erreur">Catalogue des failles exploitées non actualisé{% if data.kev_mis_a_jour %}, données du {{ data.kev_mis_a_jour | gmt }}{% endif %} : {{ data.kev_erreur }}</p>
+{% endif %}
 {% if data.certfr_erreur %}
 <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
 {% endif %}
@@ -29,6 +33,7 @@
   <summary>
     <span class="reference">{{ item.reference }}</span>
     {{ kind_badge(item.kind) }}
+    {{ kev_badge(item) }}
     <span class="date">{{ item.revised | jour }}</span>
     <span class="titre">{{ item.title }}</span>
     <span class="compteurs">
@@ -41,6 +46,7 @@
 {% else %}
 <p class="carte">
   {% if filtre == 'parc' %}Aucun bulletin ne concerne le parc{% if not data.resultats_du %} : lancez une vérification depuis le tableau de bord{% endif %}.
+  {% elif filtre == 'exploitees' %}Aucun bulletin suivi ne contient de faille activement exploitée.
   {% else %}Aucun bulletin ne correspond.{% endif %}
 </p>
 {% endfor %}

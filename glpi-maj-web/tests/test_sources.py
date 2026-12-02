@@ -154,3 +154,35 @@ def test_glpi_bad_token_gives_clear_message():
         with GlpiClient("http://glpi/apirest.php", "app", "mauvais", request=FakeGlpi()):
             pass
     assert "Jeton utilisateur refusé" in str(error.value)
+
+
+def kev_payload(count=600, ransomware=("CVE-2026-0005",)):
+    items = [{"cveID": f"CVE-2026-{n:04d}", "dateAdded": "2026-11-01", "vulnerabilityName": f"Faille {n}",
+              "knownRansomwareCampaignUse": "Known" if f"CVE-2026-{n:04d}" in ransomware else "Unknown"} for n in range(count)]
+    items.append({"cveID": "pas-une-cve"})
+    return {"vulnerabilities": items}
+
+
+def test_kev_fetch_parses_catalogue():
+    from app import kev
+
+    found = kev.fetch(lambda url: kev_payload())
+    assert len(found) == 600
+    assert found["CVE-2026-0005"]["ransomware"] is True
+    assert found["CVE-2026-0006"]["ransomware"] is False
+    assert found["CVE-2026-0006"]["date_added"] == "2026-11-01"
+
+
+def test_kev_incomplete_or_unreachable_raises():
+    from app import kev
+
+    with pytest.raises(kev.KevError):
+        kev.fetch(lambda url: kev_payload(count=3))
+    with pytest.raises(kev.KevError):
+        kev.fetch(lambda url: {"autre": []})
+
+    def offline(url):
+        raise HttpError("HTTP 503", status=503)
+
+    with pytest.raises(kev.KevError):
+        kev.fetch(offline)

@@ -22,7 +22,7 @@
     <tbody>
     {% for row in touched %}
       <tr>
-        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %}<br><span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
         <td>{{ row.revised | jour }}</td>
         <td>{{ row.title }}</td>
         <td>{{ row.software }}</td>
