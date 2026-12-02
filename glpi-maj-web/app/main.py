@@ -169,7 +169,8 @@ def create_app(settings: Settings | None = None) -> App:
             with database() as connection:
                 data = queries.dashboard(connection)
                 current = verification.current(connection)
-            return render("tableau.html", request, page="tableau", data=data, verif=current)
+                changes = queries.last_changes(connection)
+            return render("tableau.html", request, page="tableau", data=data, verif=current, changes=changes, labels=queries.CHANGE_LABELS)
 
         return with_user(handler)(request)
 
@@ -298,6 +299,59 @@ def create_app(settings: Settings | None = None) -> App:
     def export_services_xlsx(request: Request) -> Response:
         return with_user(lambda request: _service_export(request, "xlsx"))(request)
 
+    def _history_filters(request: Request) -> tuple[str, str, str, int]:
+        kind = request.arg("type")
+        if kind not in queries.CHANGE_LABELS:
+            kind = ""
+        try:
+            days = int(request.arg("jours", "30"))
+        except ValueError:
+            days = 30
+        if days not in {7, 30, 90, 365}:
+            days = 30
+        return kind, request.arg("service"), request.arg("q"), days
+
+    @app.route("GET", "/historique")
+    def history_page(request: Request) -> Response:
+        def handler(request: Request) -> Response:
+            kind, service, query, days = _history_filters(request)
+            with database() as connection:
+                rows = queries.history(connection, kind, service, query, days)
+                groups = queries.services(connection)
+            return render(
+                "historique.html",
+                request,
+                page="historique",
+                rows=rows,
+                kind=kind,
+                service=service,
+                q=query,
+                jours=days,
+                groups=groups,
+                labels=queries.CHANGE_LABELS,
+                export=urllib.parse.urlencode({"type": kind, "service": service, "q": query, "jours": days}),
+            )
+
+        return with_user(handler)(request)
+
+    @app.route("GET", "/historique/export.xlsx")
+    def history_export(request: Request) -> Response:
+        def handler(request: Request) -> Response:
+            kind, service, query, days = _history_filters(request)
+            with database() as connection:
+                rows = queries.history(connection, kind, service, query, days)
+            from app.export import workbook_history
+
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+            return Response(
+                workbook_history(rows, queries.CHANGE_LABELS),
+                200,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                headers=[("content-disposition", f'attachment; filename="historique-{stamp}-GMT.xlsx"')],
+            )
+
+        return with_user(handler)(request)
+
     @app.route("GET", "/bulletins/{reference}")
     def bulletin_detail(request: Request) -> Response:
         def handler(request: Request) -> Response:
@@ -356,10 +410,11 @@ def create_app(settings: Settings | None = None) -> App:
                 return render("erreur.html", request, 404, message="Poste introuvable.")
             with database() as connection:
                 item = queries.poste(connection, glpi_id)
+                changes = queries.poste_history(connection, glpi_id) if item else []
             if item is None:
                 return render("erreur.html", request, 404, message="Poste introuvable.")
             glpi_link = f"{settings.glpi_base_url}/front/computer.form.php?id={glpi_id}" if settings.glpi_base_url and not settings.demo else ""
-            return render("poste.html", request, page="postes", item=item, glpi_link=glpi_link)
+            return render("poste.html", request, page="postes", item=item, glpi_link=glpi_link, changes=changes, labels=queries.CHANGE_LABELS)
 
         return with_user(handler)(request)
 

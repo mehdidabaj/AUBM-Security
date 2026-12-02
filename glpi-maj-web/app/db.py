@@ -87,6 +87,24 @@ CREATE TABLE IF NOT EXISTS kev (
     ransomware INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    verification_id INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    glpi_id INTEGER NOT NULL,
+    poste TEXT NOT NULL,
+    grp TEXT NOT NULL DEFAULT '',
+    reference TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    software TEXT NOT NULL,
+    old_version TEXT NOT NULL DEFAULT '',
+    new_version TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    exploitee INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS changes_at ON changes(at);
+CREATE INDEX IF NOT EXISTS changes_poste ON changes(glpi_id);
 CREATE INDEX IF NOT EXISTS results_reference ON results(reference);
 CREATE INDEX IF NOT EXISTS results_poste ON results(glpi_id);
 CREATE INDEX IF NOT EXISTS results_status ON results(status);

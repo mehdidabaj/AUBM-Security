@@ -143,3 +143,44 @@ def workbook_by_service(report: dict) -> bytes:
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+HISTORY_HEADERS = ["Date (GMT)", "Changement", "Poste", "Service", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletin", "Titre", "Exploitée (KEV)", "Détail"]
+
+
+def workbook_history(rows, labels: dict[str, str]) -> bytes:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Historique"
+    _header(sheet, HISTORY_HEADERS)
+    colors_by_kind = {"corrige": "E3F4E8", "nouveau": "F8D7DA", "insuffisant": "FFF3CD"}
+    for row in rows:
+        sheet.append(
+            [
+                _safe(value)
+                for value in (
+                    row["at"],
+                    labels.get(row["kind"], row["kind"]),
+                    row["poste"],
+                    row["grp"],
+                    row["software"],
+                    row["old_version"],
+                    row["new_version"],
+                    row["reference"],
+                    row["title"],
+                    "Oui" if row["exploitee"] else "",
+                    row["detail"],
+                )
+            ]
+        )
+        fill = colors_by_kind.get(row["kind"])
+        if fill:
+            sheet.cell(row=sheet.max_row, column=2).fill = PatternFill("solid", fgColor=fill)
+    for index, width in enumerate([19, 24, 22, 22, 32, 18, 18, 24, 50, 14, 45], start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.freeze_panes = "A2"
+    if rows:
+        sheet.auto_filter.ref = f"A1:K{len(rows) + 1}"
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()

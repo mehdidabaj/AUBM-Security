@@ -73,6 +73,38 @@
 </section>
 
 <section class="carte">
+  <h2>Changements depuis la vérification précédente</h2>
+  {% if changes.verification %}
+  <div class="changements">
+    <a class="changement vert" href="/historique?type=corrige&amp;jours=7"><strong>{{ changes.counts.corrige }}</strong> corrigé{{ 's' if changes.counts.corrige > 1 }}</a>
+    <a class="changement rouge" href="/historique?type=nouveau&amp;jours=7"><strong>{{ changes.counts.nouveau }}</strong> nouveau{{ 'x' if changes.counts.nouveau > 1 }}</a>
+    <a class="changement orange" href="/historique?type=insuffisant&amp;jours=7"><strong>{{ changes.counts.insuffisant }}</strong> mise{{ 's' if changes.counts.insuffisant > 1 }} à jour insuffisante{{ 's' if changes.counts.insuffisant > 1 }}</a>
+  </div>
+  {% set listed = changes.lignes.corrige + changes.lignes.insuffisant + changes.lignes.nouveau %}
+  {% if listed %}
+  <table class="tableau compact">
+    <thead><tr><th>Changement</th><th>Poste</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
+    <tbody>
+    {% for row in listed %}
+      <tr>
+        <td><span class="etiquette {{ {'corrige': 'vert', 'nouveau': 'rouge', 'insuffisant': 'orange'}[row.kind] }}">{{ labels[row.kind] }}</span></td>
+        <td><a href="/postes/{{ row.glpi_id }}">{{ row.poste }}</a></td>
+        <td>{{ row.software }}</td>
+        <td>{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{{ row.new_version }}</td>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %} <span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
+        <td>{{ row.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="discret">Comparaison avec la vérification précédente, enregistrée le {{ changes.verification.finished_at | gmt }}. <a href="/historique">Tout l'historique</a></p>
+  {% else %}
+  <p class="discret">Les changements apparaîtront à partir de la deuxième vérification.</p>
+  {% endif %}
+</section>
+
+<section class="carte">
   <h2>Rapports</h2>
   <p class="exports">
     <a class="bouton" href="/export/services.pdf">PDF par service</a>

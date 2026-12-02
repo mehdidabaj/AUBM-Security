@@ -15,6 +15,7 @@
     <a href="/" class="{{ 'actif' if page == 'tableau' }}">Tableau de bord</a>
     <a href="/bulletins" class="{{ 'actif' if page == 'bulletins' }}">Bulletins</a>
     <a href="/postes" class="{{ 'actif' if page == 'postes' }}">Postes</a>
+    <a href="/historique" class="{{ 'actif' if page == 'historique' }}">Historique</a>
     {% if user.role == 'admin' %}<a href="/parametres" class="{{ 'actif' if page == 'parametres' }}">Paramètres</a>{% endif %}
   </nav>
   <div class="compte">
