@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Risque accepté limité à 90 jours, puis la faille revient. Faux positif revu à 180 jours, sans réouverture automatique. Indicateurs journaliers et rapport de direction.
 - Qualité de l'inventaire, politique logicielle (exemples désactivés) et fil des changements.
 - Centre de notifications (cloche, lectures, ciblage) et mode crise. Courriel SMTP interne désactivé par défaut.
 - Score de risque 0-100, délais, criticité et exposition par service ou par poste, assignation et campagnes.

@@ -44,6 +44,8 @@
           <a href="/crise" {% if request.url.path.startswith("/crise") %}class="active" aria-current="page"{% endif %}>Crise</a>
           <a href="/qualite" {% if request.url.path.startswith("/qualite") %}class="active" aria-current="page"{% endif %}>Qualité</a>
           <a href="/changements" {% if request.url.path.startswith("/changements") %}class="active" aria-current="page"{% endif %}>Changements</a>
+          <a href="/indicateurs" {% if request.url.path.startswith("/indicateurs") %}class="active" aria-current="page"{% endif %}>Indicateurs</a>
+          <a href="/exceptions" {% if request.url.path.startswith("/exceptions") %}class="active" aria-current="page"{% endif %}>Exceptions</a>
         </details>
         <details open>
           <summary>Sécurité</summary>

@@ -4,6 +4,7 @@ from app.models.actions import ActionFollowUp, AlertDisposition, ComputedAction,
 from app.models.audit import AlertDecision, AuditEvent
 from app.models.auth import AppSetting, SessionToken, User
 from app.models.history import DocumentGenere, SecurityWatch, SoftwareChange
+from app.models.indicateurs import IndicateurJour
 from app.models.inventory import AgentRecord, CheckRun, ComputerRecord, SoftwareInstall
 from app.models.notifications import CourrielEnvoi, Crise, Lecture, Notification, PreferenceCourriel
 from app.models.risque import Assignation, Campagne, Echeance, Ouverture, Portee, ScorePoste
@@ -28,6 +29,7 @@ __all__ = [
     "ComputedAction",
     "DocumentGenere",
     "Guide",
+    "IndicateurJour",
     "CheckRun",
     "CourrielEnvoi",
     "Crise",

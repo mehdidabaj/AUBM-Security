@@ -246,6 +246,10 @@ Les bulletins CERT-FR, les scores EPSS, l'historique MSRC et le cache Debian son
 
 Chaque poste affiche ses actions, regroupées quand une mise à jour corrige plusieurs failles. L'ordre suit la faille exploitée, puis la priorité, puis le score de 0 à 100. Ce score et les délais se règlent dans Paramètres. Un serveur est Haute par défaut. Le délai d'un poste Vital ou accessible depuis l'extérieur est divisé par deux. Un technicien copie la commande, télécharge un script à relire (il n'est jamais lancé) ou une fiche PDF. « Marquer comme fait » reste en attente jusqu'au prochain inventaire. L'administrateur peut remplacer un guide ; le lien doit être https et déjà connu. Une version corrigée lue dans GLPI retire l'action du plan et l'écrit dans l'historique, acteur « système ».
 
+## Exceptions et indicateurs
+
+Un risque accepté porte un motif, un responsable et une durée d'au plus `RISQUE_MAX_JOURS` (90). À l'échéance, la faille redevient ouverte et l'historique note la décision du « système ». Un faux positif porte un motif et une revue à `FAUX_POSITIF_REVUE_JOURS` (180) : il reste écarté. La page Indicateurs suit la conformité, la couverture, l'âge des failles, les retards et les corrections. Ces totaux du jour restent même si les anciennes vérifications sont effacées. Le rapport de direction est un PDF court, mensuel et à la demande. Le classeur Excel reste le rapport technique.
+
 ## Inventaire et politique
 
 La page Qualité signale un contact agent ancien, un poste sans logiciel ni système, un doublon de nom ou de numéro de série, un système non reconnu et un agent GLPI plus ancien que les autres. Ce sont des constats. La politique logicielle, réservée à l'administrateur, propose des exemples désactivés : les cocher crée une action « Désinstaller » ou une version minimale, même sans CVE. La liste autorisée reste une information. Le fil Changements compare les deux dernières vérifications.

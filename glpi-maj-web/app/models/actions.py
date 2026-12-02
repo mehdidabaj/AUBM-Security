@@ -88,4 +88,6 @@ class AlertDisposition(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="nouveau")
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
     technician: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    responsable: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)

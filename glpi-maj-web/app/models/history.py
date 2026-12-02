@@ -24,6 +24,7 @@ class SoftwareChange(Base):
     origin: Mapped[str] = mapped_column(String(20), nullable=False, default="automatique")
     actor: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     detected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
