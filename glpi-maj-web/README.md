@@ -16,7 +16,7 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - **Tableau de bord** : postes analysés, touchés, à vérifier, non touchés ; bulletins qui touchent le plus de postes ; lancement et suivi de la vérification.
 - **Bulletins** : bulletins CERT-FR (concernant le parc, tous, avis, alertes), recherche par référence, titre, produit ou CVE ; en dépliant un bulletin, les postes touchés et les cas à vérifier ; export Excel.
 - **Postes** : liste filtrable par service et par état ; fiche d'un poste avec ses logiciels et les bulletins qui le touchent.
-- **Rapports par service** (tableau de bord et écran Postes) : PDF et Excel avec un résumé par service, puis, service par service, les postes touchés et à vérifier et les bulletins concernés. Depuis l'écran Postes, le filtre de service est appliqué.
+- **Rapports par service** (une ligne par poste et par logiciel : bulletins regroupés, version la plus récente à installer) (tableau de bord et écran Postes) : PDF et Excel avec un résumé par service, puis, service par service, les postes touchés et à vérifier et les bulletins concernés. Depuis l'écran Postes, le filtre de service est appliqué.
 - **Paramètres** (administrateur) : comptes (administrateur ou lecture) et test de connexion à GLPI et à CERT-FR.
 
 ## Règles de comparaison
@@ -27,7 +27,9 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - Jamais « non touché » par défaut : une version illisible, une plage non lue ou une branche plus ancienne que celles citées donnent **À vérifier**.
 - Windows : quand un bulletin cite la version de Windows d'un poste (« Windows » seul ne suffit pas), le build remonté par GLPI (ex. 26100.4061) est comparé au build corrigé du bulletin mensuel Microsoft (MSRC) du même mois : **touché** si le correctif manque (avec le build et le KB à installer), **non touché** sinon. « À vérifier » seulement si GLPI ne remonte pas la révision du build, si Microsoft ne publie pas de correctif pour ce build (version plus maintenue), ou si les correctifs Microsoft n'ont pas pu être lus.
 - Le tableau de bord résume **pourquoi** des postes sont « à vérifier », avec ce qu'il faut faire ; un clic affiche les postes concernés.
-- Les entrées pour iOS ou Android sont ignorées.
+- Les entrées pour iOS ou Android sont ignorées. Les lignes propres à une plateforme (« pour Mac », « pour Linux », « pour Windows ») ne s'appliquent qu'aux postes de cette plateforme.
+- Paquets Linux de distribution (ex. « 1:2.39.5-0+deb12u3 ») : la version amont est comparée ; comme Debian corrige souvent sans changer de version, un paquet dans la plage vulnérable est « à vérifier » (avec la commande à lancer), pas « touché ».
+- Build Windows : l'agent GLPI (1.5 et plus) remonte la révision du correctif dans le champ « service pack » ; elle est combinée au numéro de build (ex. 26300 + 9711 = 26300.9711). Le build corrigé est pris dans le bulletin CERT-FR quand il le cite, sinon dans le bulletin mensuel Microsoft.
 - Plusieurs versions d'un même logiciel sur un poste (GLPI garde souvent l'ancienne après une mise à jour) : pour un produit de `produits.json`, seule la version la plus récente est comparée, les autres sont barrées sur la fiche du poste (« Ancienne version ignorée »). Pour un produit qui peut réellement être installé en plusieurs versions, ajoutez `"plusieurs": true` à son entrée dans `produits.json`. Pour un produit inconnu, toutes les versions sont comparées, mais une ancienne version vulnérable à côté d'une version plus récente non vulnérable donne « à vérifier » (reste d'inventaire probable).
 
 ## Produits regroupés

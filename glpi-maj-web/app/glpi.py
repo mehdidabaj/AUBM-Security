@@ -74,6 +74,23 @@ def _error_code(text: str) -> str | None:
     return None
 
 
+def windows_build(kernel: object, service_pack: object) -> str:
+    """Build Windows complet : « 26300.9711 ».
+
+    L'agent GLPI met le numéro de build dans la version du noyau (10.0.26300) et, depuis la
+    version 1.5, la révision du correctif (UBR) dans le champ « service pack » de GLPI.
+    """
+    build = extract_build(kernel)
+    if not build or "." in build or not build.isdigit():
+        return build
+    pack = _label(service_pack)
+    if pack and "service pack" not in pack.lower():
+        digits = re.fullmatch(r"(?:UBR\s*)?(\d{1,6})", pack.strip(), flags=re.IGNORECASE)
+        if digits:
+            return f"{build}.{int(digits.group(1))}"
+    return build
+
+
 def extract_build(kernel: object) -> str:
     """10.0.26100.4061 devient 26100.4061."""
     text = _label(kernel)
@@ -299,8 +316,9 @@ class GlpiClient:
                     "group": self._resolve(raw.get("groups_id"), "Group"),
                     "os_name": self._resolve(system.get("operatingsystems_id"), "OperatingSystem"),
                     "os_version": self._resolve(system.get("operatingsystemversions_id"), "OperatingSystemVersion"),
-                    "os_build": extract_build(
-                        self._resolve(system.get("operatingsystemkernelversions_id"), "OperatingSystemKernelVersion")
+                    "os_build": windows_build(
+                        self._resolve(system.get("operatingsystemkernelversions_id"), "OperatingSystemKernelVersion"),
+                        self._resolve(system.get("operatingsystemservicepacks_id"), "OperatingSystemServicePack"),
                     ),
                     "date_mod": clean(raw.get("date_mod")) or row["date_mod"],
                     "software": [],

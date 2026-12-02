@@ -186,3 +186,13 @@ def test_kev_incomplete_or_unreachable_raises():
 
     with pytest.raises(kev.KevError):
         kev.fetch(offline)
+
+
+def test_windows_build_uses_service_pack_revision():
+    from app.glpi import windows_build
+
+    assert windows_build("10.0.26300", "9711") == "26300.9711"
+    assert windows_build("10.0.26300", {"name": "UBR 9711"}) == "26300.9711"
+    assert windows_build("10.0.19045", "") == "19045"
+    assert windows_build("10.0.19045.7548", "") == "19045.7548"
+    assert windows_build("6.1.7601", "Service Pack 1") == "6.1.7601"

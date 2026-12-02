@@ -103,6 +103,27 @@ def workbook_by_service(report: dict) -> bytes:
         summary.column_dimensions[letter].width = width
     summary.freeze_panes = "A2"
 
+    from app.queries import consolidate
+
+    synthesis = book.create_sheet("Synthèse par poste")
+    _header(synthesis, ["Service", "Poste", "État", "Logiciel", "Version installée", "Version à installer", "Bulletins", "Dont exploités", "Références", "Remarque"])
+    for item in report["services"]:
+        for row in consolidate(report["groups"].get(item["service"], [])):
+            synthesis.append([
+                _safe(value) for value in (
+                    item["service"], row["poste"], row["etat"], row["software"], row["version"], row["target"],
+                    len(row["references"]), row["exploitees"], ", ".join(row["references"]), " ; ".join(row["reasons"]),
+                )
+            ])
+            fill = FILLS.get(row["etat"])
+            if fill:
+                synthesis.cell(row=synthesis.max_row, column=3).fill = PatternFill("solid", fgColor=fill)
+    for index, width in enumerate([22, 26, 12, 32, 18, 24, 10, 14, 60, 50], start=1):
+        synthesis.column_dimensions[get_column_letter(index)].width = width
+    synthesis.freeze_panes = "C2"
+    if synthesis.max_row > 1:
+        synthesis.auto_filter.ref = f"A1:J{synthesis.max_row}"
+
     detail = book.create_sheet("Détail par service")
     _header(detail, SERVICE_HEADERS)
     count = 0

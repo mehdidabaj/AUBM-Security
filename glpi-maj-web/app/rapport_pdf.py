@@ -82,7 +82,8 @@ def build(report: dict) -> bytes:
             _text(
                 f"Résultats de la vérification du {_gmt(report.get('resultats_du', ''))} - "
                 f"bulletins CERT-FR du {_gmt(report.get('certfr_mis_a_jour', ''))}. "
-                "« Exploitée » : CVE présente dans le catalogue CISA KEV des failles activement exploitées."
+                "Une ligne par poste et par logiciel : les bulletins concernés sont regroupés et la version à installer "
+                "est la plus récente demandée. « Exploité » : CVE présente dans le catalogue CISA KEV des failles activement exploitées."
             ),
             small,
         )
@@ -113,10 +114,12 @@ def build(report: dict) -> bytes:
     story.append(Paragraph("Résumé par service", h2))
     story.append(summary)
 
-    widths = [30 * mm, 17 * mm, 42 * mm, 64 * mm, 40 * mm, 26 * mm, 54 * mm]
+    from app.queries import consolidate
+
+    widths = [40 * mm, 18 * mm, 46 * mm, 30 * mm, 38 * mm, 56 * mm, 45 * mm]
     any_detail = False
     for item in report["services"]:
-        rows = report["groups"].get(item["service"], [])
+        rows = consolidate(report["groups"].get(item["service"], []))
         if not rows:
             continue
         any_detail = True
@@ -130,7 +133,7 @@ def build(report: dict) -> bytes:
                 h2,
             )
         )
-        data = [[Paragraph(label, header_cell) for label in ("Poste", "État", "Bulletin", "Titre", "Logiciel", "Version", "Versions vulnérables / remarque")]]
+        data = [[Paragraph(label, header_cell) for label in ("Poste", "État", "Logiciel", "Version installée", "À installer", "Bulletins CERT-FR", "Remarque")]]
         style = [
             ("BACKGROUND", (0, 0), (-1, 0), BLEU),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -139,31 +142,28 @@ def build(report: dict) -> bytes:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]
         for position, row in enumerate(rows, start=1):
-            reference = _text(row["reference"])
-            if row["exploitee"]:
-                reference += '<br/><font color="#5C0B0B"><b>EXPLOITÉE</b></font>'
-            reference += f"<br/>{_text(row['kind'])} {_text(_jour(row['date']))}"
-            remark = _text(row["ranges"])
-            if row.get("target"):
-                remark = f'<font color="#1A7F37"><b>À installer : {_text(row["target"])} ou plus</b></font><br/>{remark}'
-            if row["reason"]:
-                remark = f"<i>{_text(row['reason'])}</i><br/>{remark}"
+            count = len(row["references"])
+            bulletins = f"<b>{count} bulletin{'s' if count > 1 else ''}</b>"
+            if row["exploitees"]:
+                bulletins += f' dont <font color="#5C0B0B"><b>{row["exploitees"]} EXPLOITÉ{"S" if row["exploitees"] > 1 else ""}</b></font>'
+            shown = row["references"][:4]
+            bulletins += "<br/>" + "<br/>".join(_text(reference) for reference in shown)
+            if count > len(shown):
+                bulletins += f"<br/>et {count - len(shown)} autre(s)"
+            target = row["target"]
             data.append(
                 [
                     Paragraph(_text(row["poste"]), normal),
                     Paragraph(_text(row["etat"]), normal),
-                    Paragraph(reference, normal),
-                    Paragraph(_text(row["title"]), normal),
                     Paragraph(_text(row["software"]), normal),
                     Paragraph(_text(row["version"] or "-"), normal),
-                    Paragraph(remark, small),
+                    Paragraph(f'<font color="#1A7F37"><b>{_text(target)} ou plus</b></font>' if target else "-", normal),
+                    Paragraph(bulletins, small),
+                    Paragraph(_text(" ; ".join(row["reasons"])), small),
                 ]
             )
-            if row["status"] == "touche":
-                style.append(("BACKGROUND", (1, position), (1, position), ROUGE_CLAIR))
-            else:
-                style.append(("BACKGROUND", (1, position), (1, position), ORANGE_CLAIR))
-            if row["exploitee"] and row["status"] == "touche":
+            style.append(("BACKGROUND", (1, position), (1, position), ROUGE_CLAIR if row["status"] == "touche" else ORANGE_CLAIR))
+            if row["exploitees"] and row["status"] == "touche":
                 style.append(("LINEBEFORE", (0, position), (0, position), 2, EXPLOITEE))
         table = Table(data, colWidths=widths, repeatRows=1)
         table.setStyle(TableStyle(style))
