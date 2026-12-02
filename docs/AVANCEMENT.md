@@ -36,7 +36,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 | 11 — hygiène et politique | fait | [#37](https://github.com/mehdidabaj/AUBM-Security/pull/37) | `c431a85` |
 | 12 — exceptions, indicateurs, rapports | fait | [#38](https://github.com/mehdidabaj/AUBM-Security/pull/38) | `9188319` |
 | 13 — sécurité de l'application | fait | [#39](https://github.com/mehdidabaj/AUBM-Security/pull/39) | `948dc88` |
-| 14 — test virtuel et clôture | en cours | pull request de cette branche | squash « Étape 14 » |
+| 14 — test virtuel et clôture | fait | [#40](https://github.com/mehdidabaj/AUBM-Security/pull/40) | squash « Étape 14 » |
 
 ## Décisions
 
