@@ -1,3 +1,3 @@
-"""Suivi des mises à jour du parc informatique à partir de GLPI."""
+"""Suivi des mises à jour du parc GLPI : version simple, CERT-FR uniquement."""
 
-__version__ = "1.0.0"
+VERSION = "simple-1"

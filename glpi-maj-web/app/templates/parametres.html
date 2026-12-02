@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Paramètres · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<h1>Paramètres</h1>
+
+<section class="carte">
+  <h2>Comptes</h2>
+  <table class="tableau">
+    <thead><tr><th>Identifiant</th><th>Rôle</th><th>État</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for account in users %}
+      <tr>
+        <td>{{ account.username }}{% if account.id == user.id %} <span class="discret">(vous)</span>{% endif %}</td>
+        <td>{{ 'Administrateur' if account.role == 'admin' else 'Lecture' }}</td>
+        <td>{% if not account.active %}<span class="etiquette gris">désactivé</span>{% else %}<span class="etiquette vert">actif</span>{% endif %}</td>
+        <td class="actions">
+          <form method="post" action="/parametres/comptes/{{ account.id }}" class="en-ligne">
+            <input type="hidden" name="csrf" value="{{ user.csrf }}">
+            <input type="hidden" name="action" value="mot_de_passe">
+            <input type="password" name="mot_de_passe" placeholder="Nouveau mot de passe" minlength="12" required aria-label="Nouveau mot de passe">
+            <button type="submit" class="bouton petit">Changer</button>
+          </form>
+          <form method="post" action="/parametres/comptes/{{ account.id }}" class="en-ligne">
+            <input type="hidden" name="csrf" value="{{ user.csrf }}">
+            <input type="hidden" name="action" value="{{ 'lecture' if account.role == 'admin' else 'admin' }}">
+            <button type="submit" class="bouton petit">{{ 'Passer en lecture' if account.role == 'admin' else 'Passer administrateur' }}</button>
+          </form>
+          {% if account.id != user.id %}
+          <form method="post" action="/parametres/comptes/{{ account.id }}" class="en-ligne">
+            <input type="hidden" name="csrf" value="{{ user.csrf }}">
+            <input type="hidden" name="action" value="{{ 'desactiver' if account.active else 'activer' }}">
+            <button type="submit" class="bouton petit">{{ 'Désactiver' if account.active else 'Réactiver' }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Créer un compte</h3>
+  <form method="post" action="/parametres/comptes" class="filtres">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}">
+    <input name="identifiant" placeholder="Identifiant" required aria-label="Identifiant">
+    <input type="password" name="mot_de_passe" placeholder="Mot de passe (12 caractères minimum)" minlength="12" required aria-label="Mot de passe">
+    <select name="role" aria-label="Rôle">
+      <option value="lecture">Lecture</option>
+      <option value="admin">Administrateur</option>
+    </select>
+    <button type="submit" class="bouton principal">Créer</button>
+  </form>
+</section>
+
+<section class="carte">
+  <h2>Connexions</h2>
+  <form method="post" action="/parametres/test">
+    <input type="hidden" name="csrf" value="{{ user.csrf }}">
+    <button type="submit" class="bouton">Tester la connexion à GLPI et à CERT-FR</button>
+  </form>
+  <dl class="reglages">
+    <dt>Adresse de l'API GLPI</dt><dd>{{ settings.glpi_url }}</dd>
+    <dt>Mode</dt><dd>{{ 'Démonstration (jetons GLPI vides)' if settings.demo else 'Parc GLPI réel' }}</dd>
+    <dt>Bulletins CERT-FR suivis</dt><dd>révisés dans les {{ settings.certfr_months }} derniers mois (réglage CERTFR_MOIS)</dd>
+    <dt>Base de données</dt><dd>{{ settings.database_path }}</dd>
+  </dl>
+  <p class="discret">Ces réglages se modifient dans /etc/glpi-maj-web/config.env, puis : sudo systemctl restart glpi-maj-web</p>
+</section>
+{% endblock %}

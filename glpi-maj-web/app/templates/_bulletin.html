@@ -1,0 +1,66 @@
+{% macro details(item, rows) %}
+<div class="fiche-bulletin">
+  <p>
+    <a href="{{ item.url }}" rel="noopener noreferrer" target="_blank">Lire le bulletin sur le site du CERT-FR</a>
+    {% if item.published %} · publié le {{ item.published | jour }}{% endif %}
+    {% if item.revised %} · révisé le {{ item.revised | jour }}{% endif %}
+    {% if item.closed %} · <span class="etiquette gris">alerte close le {{ item.closed | jour }}</span>{% endif %}
+  </p>
+  {% if item.summary %}<p>{{ item.summary }}</p>{% endif %}
+  {% if not item.detail_ok %}
+  <p class="bandeau erreur">Le détail de ce bulletin n'a pas pu être lu. Il sera relu à la prochaine vérification.</p>
+  {% endif %}
+  {% if item.systems %}
+  <h4>Produits et versions vulnérables</h4>
+  <ul class="liste-produits">
+    {% for system in item.systems %}
+    <li><strong>{{ system.vendor }} {{ system.product }}</strong>{% if system.description %} : {{ system.description }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if item.cves %}
+  <p class="cve"><strong>CVE :</strong> {{ item.cves | join(', ') }}</p>
+  {% endif %}
+  {% set touched = rows | selectattr('status', 'equalto', TOUCHE) | list %}
+  {% set checks = rows | selectattr('status', 'equalto', A_VERIFIER) | list %}
+  {% if touched %}
+  <h4>Postes touchés ({{ touched | map(attribute='glpi_id') | unique | list | length }})</h4>
+  <table class="tableau compact">
+    <thead><tr><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version installée</th><th>Versions vulnérables</th></tr></thead>
+    <tbody>
+    {% for row in touched %}
+      <tr>
+        <td><a href="/postes/{{ row.glpi_id }}">{{ row.name }}</a></td>
+        <td>{{ row.grp }}</td>
+        <td>{{ row.software }}</td>
+        <td><span class="etiquette rouge">{{ row.version }}</span></td>
+        <td>{{ row.ranges }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if checks %}
+  <h4>À vérifier ({{ checks | map(attribute='glpi_id') | unique | list | length }})</h4>
+  <table class="tableau compact">
+    <thead><tr><th>Poste</th><th>Service</th><th>Logiciel ou système</th><th>Version</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+    {% for row in checks %}
+      <tr>
+        <td><a href="/postes/{{ row.glpi_id }}">{{ row.name }}</a></td>
+        <td>{{ row.grp }}</td>
+        <td>{{ row.software }}</td>
+        <td>{{ row.version or '—' }}</td>
+        <td>{{ row.reason }}{% if row.ranges %}<br><small class="discret">{{ row.ranges }}</small>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if not touched and not checks %}
+  <p class="discret">Aucun poste du parc n'est touché par ce bulletin.</p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro kind_badge(kind) %}<span class="etiquette {{ 'rouge' if kind == 'alerte' else 'gris' }}">{{ 'Alerte' if kind == 'alerte' else 'Avis' }}</span>{% endmacro %}

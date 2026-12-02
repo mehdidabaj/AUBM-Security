@@ -1,4 +1,0 @@
-<a id="cloche" class="cloche" href="/notifications" hx-get="/notifications/compteur" hx-trigger="load, every 30s" hx-sync="this:drop" hx-timeout="25000" hx-swap="outerHTML" aria-label="{% if non_lues %}Notifications, {{ non_lues }} non lue(s){% else %}Notifications, aucune non lue{% endif %}">
-  <span aria-hidden="true">🔔</span>
-  <span class="compteur">{{ non_lues }}</span>
-</a>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Postes · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<h1>Postes</h1>
+<form method="get" action="/postes" class="filtres">
+  <select name="service" aria-label="Service">
+    <option value="">Tous les services</option>
+    {% for group in groups %}<option value="{{ group }}" {{ 'selected' if group == service }}>{{ group }}</option>{% endfor %}
+  </select>
+  <select name="etat" aria-label="État">
+    <option value="">Tous les états</option>
+    {% for value in [TOUCHE, A_VERIFIER, NON_TOUCHE] %}<option value="{{ value }}" {{ 'selected' if value == etat }}>{{ STATUS_LABELS[value] }}</option>{% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Nom du poste" aria-label="Nom du poste">
+  <button type="submit" class="bouton">Filtrer</button>
+  {% if service or etat or q %}<a href="/postes">Effacer</a>{% endif %}
+</form>
+<p class="discret">{{ total }} poste{{ 's' if total > 1 }}</p>
+{% if items %}
+<table class="tableau">
+  <thead><tr><th>Poste</th><th>Service</th><th>Système</th><th>État</th><th class="nombre">Bulletins qui le touchent</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <td><a href="/postes/{{ item.glpi_id }}">{{ item.name }}</a></td>
+      <td>{{ item.grp }}</td>
+      <td>{{ item.os }}</td>
+      <td><span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></td>
+      <td class="nombre">{{ item.bulletins or '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if pages > 1 %}
+<nav class="pagination">
+  {% if numero > 1 %}<a href="/postes?{{ base }}&amp;p={{ numero - 1 }}">← Précédente</a>{% endif %}
+  <span>Page {{ numero }} sur {{ pages }}</span>
+  {% if numero < pages %}<a href="/postes?{{ base }}&amp;p={{ numero + 1 }}">Suivante →</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="carte">Aucun poste{% if not (service or etat or q) %} : lancez une vérification depuis le tableau de bord{% endif %}.</p>
+{% endif %}
+{% endblock %}

@@ -1,114 +1,89 @@
 #!/bin/bash
-# Met à jour le code depuis main, après une sauvegarde vérifiée.
-# --force-reset copie les modifications locales puis les écarte.
+# Met à jour l'application depuis la branche main, après une sauvegarde vérifiée de la base.
+# Utilisable aussi pour passer d'une ancienne version (même celle qui plantait) à la version simple :
+#   - les anciens services (file de tâches, vérification automatique) sont arrêtés et retirés ;
+#   - l'ancienne base est mise de côté, les comptes sont repris ;
+#   - /etc/glpi-maj-web/config.env et la configuration Apache ne sont jamais modifiés.
+# Option : --force-reset copie les modifications locales du dépôt dans une archive, puis les écarte.
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=mise-a-jour.sh
-. "$HERE/mise-a-jour.sh"
-# shellcheck source=layout.sh
-. "$HERE/layout.sh"
+ICI="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=commun.sh
+. "$ICI/commun.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Lancez update.sh avec les droits root." >&2
+    echo "Lancez update.sh avec sudo." >&2
     exit 1
 fi
-
 force_reset=0
 for argument in "$@"; do
     case "$argument" in
         --force-reset) force_reset=1 ;;
-        *)
-            echo "Option inconnue : ${argument}." >&2
-            exit 1
-            ;;
+        *) echo "Option inconnue : ${argument}." >&2; exit 1 ;;
     esac
 done
-
-if [ ! -f /etc/glpi-maj-web/repo_root ]; then
-    echo "Clone d'origine introuvable (/etc/glpi-maj-web/repo_root)." >&2
+if [ ! -s /etc/glpi-maj-web/repo_root ]; then
+    echo "Clone d'origine introuvable (/etc/glpi-maj-web/repo_root). Utilisez install.sh." >&2
     exit 1
 fi
-
 depot="$(cat /etc/glpi-maj-web/repo_root)"
-config=/etc/glpi-maj-web/config.env
-# shellcheck source=acces.sh
-. "$HERE/acces.sh"
-if ! reseaux_autorises "$config" >/dev/null; then
-    echo "Mise à jour arrêtée : ALLOWED_NETWORKS est refusé. config.env n'a pas été modifié." >&2
-    exit 1
-fi
-hint=""
+indice=""
 if [ -s /etc/glpi-maj-web/app_dir ]; then
-    hint="$(cat /etc/glpi-maj-web/app_dir)"
+    indice="$(cat /etc/glpi-maj-web/app_dir)"
 fi
 
-if [ -n "${SAUVEGARDE_COMMANDE:-}" ]; then
-    bash -c "$SAUVEGARDE_COMMANDE"
-else
-    systemctl start glpi-maj-web-backup.service
+echo "1/6 Sauvegarde de la base"
+base="$(chemin_base)"
+sauvegarde="$(sauvegarder_base "$base" "$SAUVEGARDES" "-avant-mise-a-jour")"
+if [ -n "$sauvegarde" ]; then
+    echo "    Sauvegarde vérifiée : ${sauvegarde}"
 fi
-sauvegarde="$(sauvegarde_du_jour "${SAUVEGARDES:-/var/backups/glpi-maj-web}")"
 
-if [ "$force_reset" -eq 1 ]; then
-    if [ -n "$(modifications_locales "$depot")" ]; then
-        ecarter_modifications_locales "$depot" "${SAUVEGARDES:-/var/backups/glpi-maj-web}" >/dev/null
+echo "2/6 Récupération du code"
+modifications="$(git -C "$depot" status --short --untracked-files=all)"
+if [ -n "$modifications" ]; then
+    if [ "$force_reset" -eq 1 ]; then
+        archive="${SAUVEGARDES}/code-local-$(date +%Y%m%d-%H%M%S).tar.gz"
+        tar -czf "$archive" -C "$depot" .
+        git -C "$depot" reset --hard -q
+        git -C "$depot" clean -fdq
+        echo "    Modifications locales copiées dans ${archive}, puis écartées."
+    else
+        echo "Mise à jour arrêtée : le dépôt ${depot} a des modifications locales :" >&2
+        echo "$modifications" >&2
+        echo "Relancez avec --force-reset pour les copier dans une archive puis les écarter." >&2
+        exit 1
     fi
-else
-    exiger_depot_propre "$depot"
 fi
+commit_avant="$(git -C "$depot" rev-parse --short HEAD)"
+git -C "$depot" fetch -q origin
+git -C "$depot" checkout -q -B main origin/main
+commit_apres="$(git -C "$depot" rev-parse --short HEAD)"
+source_app="$(app_dans_depot "$depot" "$indice")"
+echo "    Code : ${commit_avant} -> ${commit_apres}"
 
-espace_suffisant "${SAUVEGARDES:-/var/backups/glpi-maj-web}"
-espace_suffisant /opt
+echo "3/6 Arrêt du service et retrait des anciens services"
+systemctl stop glpi-maj-web.service 2>/dev/null || true
+retirer_anciens_services
 
-base="/var/lib/glpi-maj-web/glpi-maj.db"
-if [ -f "$config" ]; then
-    url="$(lire_reglage "$config" DATABASE_URL "")"
-    case "$url" in
-        sqlite:////*) base="/${url#sqlite:////}" ;;
-        sqlite:///*) base="${url#sqlite:///}" ;;
-    esac
-fi
-attendre_fin_verification "$base" "${ATTENTE_VERIFICATION:-600}" "${PAUSE_VERIFICATION:-15}"
+echo "4/6 Installation du code et des dépendances"
+donner_les_droits
+copier_application "$source_app"
 
-commit_avant="$(git -C "$depot" rev-parse HEAD)"
-memoriser_deploiement "$commit_avant" "$sauvegarde" "${JOURNAL_DEPLOIEMENT:-/var/lib/glpi-maj-web/dernier-deploiement.json}"
+echo "5/6 Mise à jour de la base"
+commande_app upgrade
+commande_app create-admin
 
-git -C "$depot" fetch origin
-git -C "$depot" checkout -B main origin/main
-git -C "$depot" branch --set-upstream-to=origin/main main
-application="$(resolve_app_dir "$depot" "$hint")"
-rsync -a --delete \
-    --exclude '.venv' \
-    --exclude '__pycache__' \
-    --exclude '.pytest_cache' \
-    --exclude '*.db' \
-    --exclude 'config.env' \
-    "$application/" /opt/glpi-maj-web/
-/opt/glpi-maj-web/.venv/bin/pip install --disable-pip-version-check -r /opt/glpi-maj-web/requirements.txt
-chown -R glpimaj:glpimaj /opt/glpi-maj-web
-migration="sudo -u glpimaj env GLPI_MAJ_CONFIG=$(printf '%q' "$config") bash -c 'cd /opt/glpi-maj-web && .venv/bin/python -m app.cli upgrade'"
-if ! migrer_ou_revenir "$migration" /opt/glpi-maj-web/deploy/rollback.sh; then
-    echo "Mise à jour annulée : l'application a été ramenée à la version précédente." >&2
+echo "6/6 Démarrage et contrôle"
+installer_services
+systemctl restart glpi-maj-web.service
+if ! controler_sante; then
+    echo "" >&2
+    echo "La mise à jour est installée mais l'application ne répond pas." >&2
+    echo "Pour revenir à la version précédente : sudo bash ${OPT}/deploy/retour.sh ${commit_avant} ${sauvegarde:-}" >&2
     exit 1
 fi
-install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web.service /etc/systemd/system/glpi-maj-web.service
-install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-taches.service /etc/systemd/system/glpi-maj-web-taches.service
-install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.service /etc/systemd/system/glpi-maj-web-backup.service
-install -m 0644 /opt/glpi-maj-web/deploy/glpi-maj-web-backup.timer /etc/systemd/system/glpi-maj-web-backup.timer
-systemctl daemon-reload
-systemctl restart glpi-maj-web
-systemctl enable --now glpi-maj-web-taches.service
-systemctl enable --now glpi-maj-web-backup.timer
-# shellcheck source=verif-timer.sh
-. /opt/glpi-maj-web/deploy/verif-timer.sh
-install_verif_timer "$config"
-# shellcheck source=acces.sh
-. /opt/glpi-maj-web/deploy/acces.sh
-appliquer_apache "$config"
-
-if ! controler_sante_ou_revenir /opt/glpi-maj-web/deploy/check.sh /opt/glpi-maj-web/deploy/rollback.sh; then
-    echo "Mise à jour annulée : l'application a été ramenée à la version précédente." >&2
-    exit 1
-fi
-annoncer_mise_a_jour "$depot" "$config"
+echo ""
+echo "Mise à jour terminée. Version ${commit_apres}."
+echo "Application : http://195.200.200.16:$(lire_reglage "$CONFIG" WEB_PORT 8090)/"
+echo "La vérification se lance à la main depuis le tableau de bord (compte administrateur)."

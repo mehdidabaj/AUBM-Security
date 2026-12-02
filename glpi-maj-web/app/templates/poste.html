@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }} · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<p><a href="/postes">← Postes</a></p>
+<h1>{{ item.name }} <span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></h1>
+
+<section class="carte grille-infos">
+  <div><span class="discret">Service</span><br>{{ item.grp or '—' }}</div>
+  <div><span class="discret">Système</span><br>{{ item.os_name or '—' }} {{ item.os_version }}{% if item.os_build %} (build {{ item.os_build }}){% endif %}</div>
+  <div><span class="discret">Dernière modification dans GLPI</span><br>{{ item.date_mod | gmt if item.date_mod != 'démonstration' else 'démonstration' }}</div>
+  {% if glpi_link %}<div><a href="{{ glpi_link }}" rel="noopener noreferrer" target="_blank">Ouvrir la fiche dans GLPI</a></div>{% endif %}
+</section>
+
+{% set touched = item.findings | selectattr('status', 'equalto', TOUCHE) | list %}
+{% set checks = item.findings | selectattr('status', 'equalto', A_VERIFIER) | list %}
+
+<section class="carte">
+  <h2>Bulletins qui touchent ce poste ({{ touched | map(attribute='reference') | unique | list | length }})</h2>
+  {% if touched %}
+  <table class="tableau">
+    <thead><tr><th>Bulletin</th><th>Date</th><th>Titre</th><th>Logiciel</th><th>Version installée</th><th>Versions vulnérables</th></tr></thead>
+    <tbody>
+    {% for row in touched %}
+      <tr>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
+        <td>{{ row.revised | jour }}</td>
+        <td>{{ row.title }}</td>
+        <td>{{ row.software }}</td>
+        <td><span class="etiquette rouge">{{ row.version }}</span></td>
+        <td>{{ row.ranges }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Aucun bulletin CERT-FR suivi ne touche ce poste.</p>
+  {% endif %}
+</section>
+
+{% if checks %}
+<section class="carte">
+  <h2>À vérifier ({{ checks | length }})</h2>
+  <table class="tableau">
+    <thead><tr><th>Bulletin</th><th>Titre</th><th>Logiciel ou système</th><th>Version</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+    {% for row in checks %}
+      <tr>
+        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
+        <td>{{ row.title }}</td>
+        <td>{{ row.software }}</td>
+        <td>{{ row.version or '—' }}</td>
+        <td>{{ row.reason }}{% if row.ranges %}<br><small class="discret">{{ row.ranges }}</small>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="carte">
+  <h2>Logiciels installés ({{ item.software | length }})</h2>
+  {% if item.software %}
+  <table class="tableau compact">
+    <thead><tr><th>Logiciel</th><th>Version</th><th>Éditeur</th></tr></thead>
+    <tbody>
+    {% for soft in item.software %}
+      <tr><td>{{ soft.name }}</td><td>{{ soft.version or '—' }}</td><td>{{ soft.publisher }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Aucun logiciel remonté par GLPI pour ce poste.</p>
+  {% endif %}
+</section>
+{% endblock %}

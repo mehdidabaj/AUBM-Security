@@ -1,0 +1,169 @@
+from app.matching import (
+    A_VERIFIER,
+    NON_TOUCHE,
+    TOUCHE,
+    Bound,
+    Matcher,
+    evaluate_poste,
+    load_catalog,
+    normalize_name,
+    parse_bounds,
+    version_vulnerable,
+    windows_concerned,
+    windows_label,
+)
+from app.versions import compare_versions, version_key
+
+
+def bounds(*descriptions):
+    return [bound for text in descriptions for bound in parse_bounds(text)]
+
+
+def test_compare_versions_numeric():
+    assert compare_versions("10.2", "9.1") == 1
+    assert compare_versions("1.10", "1.9") == 1
+    assert compare_versions("115.3.1", "115.4") == -1
+    assert compare_versions("16.0.17928.20114", "16.0.18025.20104") == -1
+    assert compare_versions("142", "142.0.0") == 0
+    assert compare_versions("2.0rc1", "2.0") == -1
+    assert compare_versions("128.13.0esr", "128.13.0") == 0
+    assert compare_versions("8u401", "1.8.0_391") == 1
+    assert compare_versions("23.01 (x64)", "23.01") == 0
+    assert version_key("voir site") is None
+    assert compare_versions("voir site", "1.0") is None
+
+
+def test_normalize_names():
+    assert normalize_name("Mozilla Firefox (x64 fr)") == "mozilla firefox"
+    assert normalize_name("Mozilla Firefox 128.13.0 ESR (x64 fr)") == "mozilla firefox esr"
+    assert normalize_name("7-Zip 23.01 (x64)") == "7-zip"
+    assert normalize_name("Adobe Acrobat Reader DC - Français") == "adobe acrobat reader dc"
+    assert normalize_name("VLC\tmedia   player") == "vlc media player"
+    assert normalize_name("Microsoft® Edge™") == "microsoft edge"
+
+
+def test_parse_bounds_forms():
+    assert parse_bounds("Firefox versions antérieures à 128.8.1") == [Bound("lt", high="128.8.1")]
+    assert parse_bounds("Tomcat versions 9.0.x antérieures à 9.0.98") == [Bound("lt", high="9.0.98", branch="9.0")]
+    assert parse_bounds("Produit versions antérieures ou égales à 3.1") == [Bound("le", high="3.1")]
+    assert parse_bounds("Produit versions 9.1 et antérieures") == [Bound("le", high="9.1")]
+    assert parse_bounds("Produit versions de 1.0 à 1.4.2") == [Bound("between", low="1.0", high="1.4.2")]
+    assert parse_bounds("Produit jusqu'à 5.2 incluse") == [Bound("le", high="5.2")]
+    assert parse_bounds("Produit toutes versions") == [Bound("all")]
+    assert parse_bounds("Produit version 1.2.3") == [Bound("eq", high="1.2.3")]
+    assert parse_bounds("Windows 11 Version 24H2 pour systèmes x64") == []
+    assert parse_bounds("") == []
+
+
+def test_firefox_esr_branches_are_not_mixed():
+    esr = bounds(
+        "Firefox ESR versions antérieures à 115.27",
+        "Firefox ESR versions antérieures à 128.14",
+        "Firefox ESR versions antérieures à 140.2",
+    )
+    assert version_vulnerable("128.13.0", esr) is True
+    assert version_vulnerable("128.14.0", esr) is False
+    assert version_vulnerable("115.27", esr) is False
+    assert version_vulnerable("140.1", esr) is True
+    assert version_vulnerable("102.0", esr) is True
+
+
+def test_single_bound_and_unreadable():
+    chrome = bounds("Chrome versions antérieures à 142.0.7444.59 pour Windows et Mac")
+    assert version_vulnerable("141.0.1", chrome) is True
+    assert version_vulnerable("142.0.7444.58", chrome) is True
+    assert version_vulnerable("142.0.7444.59", chrome) is False
+    assert version_vulnerable("143.0", chrome) is False
+    assert version_vulnerable("voir site", chrome) is None
+    assert version_vulnerable("1.0", []) is None
+    assert version_vulnerable("1.0", bounds("Produit toutes versions")) is True
+
+
+def test_explicit_branches():
+    tomcat = bounds("Tomcat versions 9.0.x antérieures à 9.0.98", "Tomcat versions 10.1.x antérieures à 10.1.34")
+    assert version_vulnerable("9.0.97", tomcat) is True
+    assert version_vulnerable("9.0.98", tomcat) is False
+    assert version_vulnerable("10.1.33", tomcat) is True
+    assert version_vulnerable("11.0.1", tomcat) is False
+    # Branche plus ancienne que celles citées : à vérifier, jamais « non touché ».
+    assert version_vulnerable("8.5.1", tomcat) is None
+
+
+def test_evaluate_software_and_mobile_entries():
+    catalog = load_catalog()
+    systems = [
+        {"vendor": "Mozilla", "product": "Firefox ESR", "description": "Firefox ESR versions antérieures à 128.14"},
+        {"vendor": "Mozilla", "product": "Firefox", "description": "Firefox versions antérieures à 142"},
+        {"vendor": "Mozilla", "product": "Firefox", "description": "Firefox pour iOS versions antérieures à 150"},
+    ]
+    poste = {
+        "software": [
+            {"name": "Mozilla Firefox (x64 fr)", "version": "141.0"},
+            {"name": "Mozilla Firefox ESR (x64 fr)", "version": "128.14.0"},
+            {"name": "Mozilla Thunderbird", "version": "1.0"},
+        ]
+    }
+    findings = {finding.software: finding for finding in evaluate_poste(catalog, poste, systems)}
+    assert findings["Mozilla Firefox (x64 fr)"].status == TOUCHE
+    assert findings["Mozilla Firefox ESR (x64 fr)"].status == NON_TOUCHE
+    assert "Mozilla Thunderbird" not in findings
+    assert "iOS" not in findings["Mozilla Firefox (x64 fr)"].ranges
+
+
+def test_unknown_product_matched_on_words_with_vendor():
+    catalog = load_catalog()
+    systems = [{"vendor": "OpenSSL", "product": "OpenSSL", "description": "OpenSSL versions 3.0.x antérieures à 3.0.15"}]
+    findings = evaluate_poste(catalog, {"software": [{"name": "OpenSSL", "version": "3.0.11"}]}, systems)
+    assert [finding.status for finding in findings] == [TOUCHE]
+    # Un mot générique seul ne suffit pas pour rapprocher deux produits.
+    generic = [{"vendor": "Microsoft", "product": "Office", "description": "Office versions antérieures à 99"}]
+    assert evaluate_poste(catalog, {"software": [{"name": "Office", "version": "1"}]}, generic) == []
+    # Edge WebView2 n'est pas Edge.
+    edge = [{"vendor": "Microsoft", "product": "Edge", "description": "Edge versions antérieures à 999"}]
+    assert evaluate_poste(catalog, {"software": [{"name": "Microsoft Edge WebView2 Runtime", "version": "1"}]}, edge) == []
+
+
+def test_unreadable_version_or_range_is_to_check():
+    catalog = load_catalog()
+    systems = [{"vendor": "Notepad++", "product": "Notepad++", "description": "Notepad++ versions antérieures à 8.7"}]
+    findings = evaluate_poste(catalog, {"software": [{"name": "Notepad++", "version": "voir site"}]}, systems)
+    assert findings[0].status == A_VERIFIER and "illisible" in findings[0].reason
+    unread = [{"vendor": "Notepad++", "product": "Notepad++", "description": "Notepad++ (se référer au bulletin de l'éditeur)"}]
+    findings = evaluate_poste(catalog, {"software": [{"name": "Notepad++", "version": "8.6"}]}, unread)
+    assert findings[0].status == A_VERIFIER and "non lue" in findings[0].reason
+
+
+def test_alias_file_is_used(tmp_path):
+    (tmp_path / "produits.json").write_text('[{"cle": "chrome", "glpi": ["google chrome"], "certfr": ["chrome"]}]', encoding="utf-8")
+    (tmp_path / "alias.json").write_text('{"_aide": "x", "Navigateur Maison (x64)": "chrome"}', encoding="utf-8")
+    catalog = load_catalog(tmp_path)
+    systems = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 100"}]
+    findings = evaluate_poste(catalog, {"software": [{"name": "Navigateur Maison", "version": "99"}]}, systems)
+    assert [finding.status for finding in findings] == [TOUCHE]
+
+
+def test_windows_rules():
+    assert windows_label("Microsoft Windows 11 Professionnel") == "windows 11"
+    assert windows_label("Microsoft Windows Server 2012 R2 Standard") == "windows server 2012 r2"
+    assert windows_label("Debian GNU/Linux 12") == ""
+    assert windows_concerned("Windows 11 Pro", "24H2", "Microsoft", "Windows", "Windows 11 Version 24H2 pour systèmes x64")
+    assert not windows_concerned("Windows 11 Pro", "23H2", "Microsoft", "Windows", "Windows 11 Version 24H2 pour systèmes x64")
+    assert not windows_concerned("Windows 11 Pro", "24H2", "Microsoft", "Windows", "Windows")
+    assert not windows_concerned("Windows 10 Pro", "22H2", "Microsoft", "Windows", "Windows 11 Version 24H2")
+    assert not windows_concerned("Windows Server 2012", "", "Microsoft", "Windows", "Windows Server 2012 R2")
+    assert windows_concerned("Windows Server 2012 R2", "", "Microsoft", "Windows", "Windows Server 2012 R2 (Server Core installation)")
+    assert windows_concerned("Windows 11", "24H2", "Microsoft", "Windows", "Windows 11 version 24H2 build 10.0.26100.1234")
+
+
+def test_matcher_groups_by_bulletin_and_flags_windows():
+    catalog = load_catalog()
+    bulletins = [
+        {"reference": "A", "systems": [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 120"}]},
+        {"reference": "B", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 24H2 pour systèmes x64"}]},
+        {"reference": "C", "systems": [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 100"}]},
+    ]
+    poste = {"os_name": "Microsoft Windows 11 Entreprise", "os_version": "24H2", "os_build": "26100.1", "software": [{"name": "Google Chrome", "version": "110.0"}]}
+    result = Matcher(catalog, bulletins).evaluate(poste)
+    assert result["A"][0].status == TOUCHE
+    assert result["B"][0].status == A_VERIFIER
+    assert result["C"][0].status == NON_TOUCHE

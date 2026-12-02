@@ -1,0 +1,5 @@
+{
+  "_aide": "Nom du logiciel tel qu'affiché dans GLPI (en minuscules, sans version ni architecture) -> clé de produits.json ou nom du produit dans les bulletins CERT-FR. Les clés qui commencent par _ sont ignorées.",
+  "_exemple": "\"mon navigateur maison\": \"chrome\"",
+  "mozilla firefox esr": "firefox-esr"
+}

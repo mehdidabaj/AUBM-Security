@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Suivi des mises à jour du parc{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ VERSION }}">
+  <script src="/static/app.js?v={{ VERSION }}" defer></script>
+</head>
+<body>
+{% if user %}
+<header class="entete">
+  <div class="marque">Suivi des mises à jour du parc</div>
+  <nav class="menu">
+    <a href="/" class="{{ 'actif' if page == 'tableau' }}">Tableau de bord</a>
+    <a href="/bulletins" class="{{ 'actif' if page == 'bulletins' }}">Bulletins</a>
+    <a href="/postes" class="{{ 'actif' if page == 'postes' }}">Postes</a>
+    {% if user.role == 'admin' %}<a href="/parametres" class="{{ 'actif' if page == 'parametres' }}">Paramètres</a>{% endif %}
+  </nav>
+  <div class="compte">
+    <a href="/mon-compte" class="{{ 'actif' if page == 'compte' }}">{{ user.username }}</a>
+    <form method="post" action="/deconnexion" class="en-ligne">
+      <input type="hidden" name="csrf" value="{{ user.csrf }}">
+      <button type="submit" class="lien">Déconnexion</button>
+    </form>
+  </div>
+</header>
+{% endif %}
+<main class="contenu">
+  {% if demo and user %}
+  <p class="bandeau info">Mode démonstration : parc fictif de 20 postes et bulletins fictifs. Renseignez les jetons GLPI dans /etc/glpi-maj-web/config.env pour lire le vrai parc.</p>
+  {% endif %}
+  {% if ok %}<p class="bandeau succes">{{ ok }}</p>{% endif %}
+  {% if erreur %}<p class="bandeau erreur">{{ erreur }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="pied">Version {{ VERSION }} · heures affichées en GMT · source : CERT-FR</footer>
+</body>
+</html>

@@ -1,98 +1,168 @@
 from __future__ import annotations
 
-import os
+import asyncio
 import re
+import sys
+import time
+import urllib.parse
+from http.cookies import SimpleCookie
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.config import Settings  # noqa: E402
+from app.db import upgrade  # noqa: E402
 
 
-def sqlite_url(path: Path) -> str:
-    return "sqlite:///" + path.resolve().as_posix()
+class Result:
+    def __init__(self, status: int, headers: list[tuple[str, str]], body: bytes):
+        self.status = status
+        self.headers = headers
+        self.body = body
+
+    @property
+    def text(self) -> str:
+        return self.body.decode("utf-8", "replace")
+
+    def header(self, name: str) -> str:
+        for key, value in self.headers:
+            if key.lower() == name.lower():
+                return value
+        return ""
 
 
-@pytest.fixture()
-def settings(tmp_path, monkeypatch):
-    db_path = tmp_path / "test.db"
-    monkeypatch.setenv("DATABASE_URL", sqlite_url(db_path))
-    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("SECRET_KEY", "secret-de-test")
-    monkeypatch.setenv("DEMO_MODE", "on")
-    monkeypatch.setenv("GLPI_APP_TOKEN", "")
-    monkeypatch.setenv("GLPI_USER_TOKEN", "")
-    monkeypatch.setenv("GLPI_MAJ_CONFIG", str(tmp_path / "absent.env"))
-    monkeypatch.setenv("SESSION_COOKIE_SECURE", "0")
-    from app.config import load_settings
+class Client:
+    """Client de test : appelle directement l'application ASGI, garde les cookies."""
 
-    loaded = load_settings()
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(ROOT / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", loaded.database_url.replace("%", "%%"))
-    os.environ["DATABASE_URL"] = loaded.database_url
-    command.upgrade(cfg, "head")
-    return loaded
+    def __init__(self, app):
+        self.app = app
+        self.cookies: dict[str, str] = {}
+        asyncio.run(self._lifespan())
+
+    async def _lifespan(self) -> None:
+        messages = [{"type": "lifespan.startup"}, {"type": "lifespan.shutdown"}]
+        sent = []
+
+        async def receive():
+            return messages.pop(0)
+
+        async def send(message):
+            sent.append(message)
+
+        await self.app({"type": "lifespan"}, receive, send)
+
+    def request(self, method: str, url: str, form: dict | None = None) -> Result:
+        parsed = urllib.parse.urlsplit(url)
+        body = urllib.parse.urlencode(form or {}).encode() if form is not None else b""
+        headers = [(b"host", b"test")]
+        if self.cookies:
+            headers.append((b"cookie", "; ".join(f"{k}={v}" for k, v in self.cookies.items()).encode()))
+        if form is not None:
+            headers.append((b"content-type", b"application/x-www-form-urlencoded"))
+        scope = {
+            "type": "http",
+            "method": method,
+            "path": urllib.parse.unquote(parsed.path),
+            "query_string": parsed.query.encode(),
+            "headers": headers,
+        }
+        received = {"done": False}
+        out: dict = {"status": 0, "headers": [], "body": b""}
+
+        async def receive():
+            if received["done"]:
+                await asyncio.sleep(3600)
+            received["done"] = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                out["status"] = message["status"]
+                out["headers"] = [(k.decode(), v.decode()) for k, v in message["headers"]]
+            else:
+                out["body"] += message.get("body", b"")
+
+        asyncio.run(self.app(scope, receive, send))
+        for key, value in out["headers"]:
+            if key.lower() == "set-cookie":
+                jar = SimpleCookie()
+                jar.load(value)
+                for name, morsel in jar.items():
+                    if morsel.value == "" or morsel.get("max-age") == "0":
+                        self.cookies.pop(name, None)
+                    else:
+                        self.cookies[name] = morsel.value
+        return Result(out["status"], out["headers"], out["body"])
+
+    def get(self, url: str) -> Result:
+        return self.request("GET", url)
+
+    def post(self, url: str, form: dict) -> Result:
+        return self.request("POST", url, form)
+
+    def login(self, username: str, password: str) -> Result:
+        page = self.get("/connexion")
+        token = re.search(r'name="jeton" value="([^"]+)"', page.text).group(1)
+        return self.post("/connexion", {"jeton": token, "identifiant": username, "mot_de_passe": password})
+
+    def csrf(self, url: str = "/") -> str:
+        page = self.get(url)
+        return re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
 
 
-@pytest.fixture()
-def app(settings):
+def make_settings(tmp_path: Path, **changes) -> Settings:
+    values = dict(
+        database_path=tmp_path / "glpi-maj.db",
+        glpi_url="http://glpi.invalid/apirest.php",
+        glpi_app_token="",
+        glpi_user_token="",
+        glpi_base_url="",
+        demo_mode="auto",
+        certfr_months=6,
+        session_hours=8,
+        cookie_secure=False,
+        admin_user="admin",
+        admin_password="",
+    )
+    values.update(changes)
+    return Settings(**values)
+
+
+@pytest.fixture
+def settings(tmp_path):
+    current = make_settings(tmp_path)
+    upgrade(current.database_path)
+    return current
+
+
+@pytest.fixture
+def client(settings):
+    from app import auth
+    from app.db import connect
     from app.main import create_app
 
-    return create_app(settings)
+    connection = connect(settings.database_path)
+    auth.create_user(connection, "admin", "MotDePasseAdmin-2026", "admin")
+    auth.create_user(connection, "lecteur", "MotDePasseLecteur-2026", "lecture")
+    connection.close()
+    return Client(create_app(settings))
 
 
-@pytest.fixture()
-def client(app):
-    with TestClient(app) as test_client:
-        yield test_client
+def wait_for_verification(settings, timeout: float = 20.0) -> str:
+    from app.db import connect
 
-
-SECRET_TEST = "JBSWY3DPEHPK3PXP"
-
-
-@pytest.fixture()
-def admin(app):
-    from app.auth.service import create_user
-
-    db = app.state.SessionLocal()
-    try:
-        user = create_user(db, "admin", "motdepasse-admin", "admin")
-        user.totp_secret = SECRET_TEST
-        user.totp_confirmed = 1
-        db.commit()
-        return user
-    finally:
-        db.close()
-
-
-def csrf_from(html: str) -> str:
-    match = re.search(r'name="csrf_token" value="([^"]+)"', html)
-    assert match, html
-    return match.group(1)
-
-
-def login(client: TestClient, username: str, password: str):
-    page = client.get("/connexion")
-    token = csrf_from(page.text)
-    response = client.post(
-        "/connexion",
-        data={"username": username, "password": password, "csrf_token": token},
-        follow_redirects=False,
-    )
-    if response.status_code == 200 and 'name="code"' in response.text:
-        from app.auth.totp import code_actuel
-
-        match = re.search(r'data-secret="([^"]+)"', response.text)
-        secret = match.group(1) if match else getattr(client, "totp_secret", SECRET_TEST)
-        token = csrf_from(response.text)
-        response = client.post(
-            "/connexion/totp",
-            data={"code": code_actuel(secret), "csrf_token": token},
-            follow_redirects=False,
-        )
-        client.totp_secret = secret
-    return response
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        connection = connect(settings.database_path)
+        try:
+            row = connection.execute("SELECT status FROM verifications ORDER BY id DESC LIMIT 1").fetchone()
+        finally:
+            connection.close()
+        if row and row["status"] != "en_cours":
+            return row["status"]
+        time.sleep(0.05)
+    raise AssertionError("La vérification ne se termine pas.")

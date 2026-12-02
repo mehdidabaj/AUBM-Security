@@ -1,0 +1,493 @@
+"""Correspondance entre les logiciels GLPI et les produits cités par CERT-FR.
+
+Règle de prudence : un logiciel cité par un bulletin dont la version ne peut pas être
+comparée n'est jamais déclaré « non touché ». Il est classé « à vérifier ».
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.versions import clean, compare_versions, major, starts_with, version_key
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+TOUCHE = "touche"
+NON_TOUCHE = "non_touche"
+A_VERIFIER = "a_verifier"
+
+_PARENS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+_ARCH = re.compile(
+    r"\b(?:x64|x86|x86_64|64-bit|32-bit|64 bits?|32 bits?|amd64|arm64|win64|win32)\b", re.IGNORECASE
+)
+_LANG = re.compile(r"\b[a-z]{2}-[a-z]{2}\b", re.IGNORECASE)
+_LANG_SUFFIX = re.compile(r"\s+-\s+(?:francais|french|english|anglais|fr|en|fr-fr|en-us|mui)\s*$")
+_VERSION_IN_NAME = re.compile(r"\bv?\d+(?:\.\d+){1,4}[a-z]*\b", re.IGNORECASE)
+_MOBILE = re.compile(r"\b(?:ios|ipados|android|iphone|ipad|watchos|tvos)\b")
+_TOKEN = r"(\d+(?:\.[0-9a-z]+)*)"
+_BRANCH = r"(\d+(?:\.\d+)*)\.x"
+# Mots trop génériques pour rapprocher un logiciel inconnu d'un produit sur ce seul mot.
+_GENERIC = frozenset(
+    {
+        "windows", "office", "server", "serveur", "client", "agent", "application", "applications",
+        "produit", "produits", "linux", "noyau", "kernel", "microsoft", "update", "runtime",
+        "driver", "pilote", "plugin", "extension", "service", "services", "tools", "outils",
+    }
+)
+
+
+# --- Noms -------------------------------------------------------------------------------
+
+
+def strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def normalize_name(value: object) -> str:
+    """Minuscules, sans accents, architecture, langue ni numéro de version collé au nom."""
+    text = clean(value)
+    if not text:
+        return ""
+    text = text.replace("®", "").replace("™", "").replace("©", "")
+    text = strip_accents(text).lower().replace("(r)", "").replace("(tm)", "")
+    text = _PARENS.sub(" ", text)
+    text = _ARCH.sub(" ", text)
+    text = _LANG.sub(" ", text)
+    text = _VERSION_IN_NAME.sub(" ", text)
+    text = re.sub(r"[^a-z0-9+.\- ]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" .-")
+    text = _LANG_SUFFIX.sub("", text)
+    return re.sub(r"\s+", " ", text).strip(" .-")
+
+
+def tokens(value: str) -> frozenset[str]:
+    return frozenset(part for part in re.split(r"[\s\-]+", value) if part)
+
+
+# --- Catalogue et alias -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Product:
+    key: str
+    label: str
+    glpi: tuple[str, ...]
+    certfr: tuple[str, ...]
+
+
+@dataclass
+class Catalog:
+    products: list[Product] = field(default_factory=list)
+    aliases: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self._by_key = {product.key: product for product in self.products}
+        self._glpi = {}
+        self._certfr = {}
+        for product in self.products:
+            for name in product.glpi:
+                self._glpi.setdefault(normalize_name(name), product.key)
+            for name in product.certfr:
+                self._certfr.setdefault(normalize_name(name), product.key)
+
+    def label(self, key: str) -> str:
+        product = self._by_key.get(key)
+        return product.label if product else key
+
+    def installed_identity(self, name: str) -> tuple[str, str | frozenset[str]]:
+        """Identité d'un logiciel GLPI : produit du catalogue, nom imposé par alias, ou mots du nom."""
+        normalized = normalize_name(name)
+        target = self.aliases.get(normalized)
+        if target:
+            target_norm = normalize_name(target)
+            if target in self._by_key:
+                return ("cle", target)
+            if target_norm in self._certfr:
+                return ("cle", self._certfr[target_norm])
+            return ("nom", target_norm)
+        if normalized in self._glpi:
+            return ("cle", self._glpi[normalized])
+        return ("mots", tokens(normalized))
+
+    def system_identity(self, vendor: str, product: str) -> tuple[str, str]:
+        """Identité d'un produit cité par CERT-FR."""
+        product_norm = normalize_name(product)
+        both = normalize_name(f"{vendor} {product}")
+        for candidate in (both, product_norm):
+            if candidate in self._certfr:
+                return ("cle", self._certfr[candidate])
+        return ("nom", product_norm)
+
+
+def load_catalog(data_dir: Path | None = None) -> Catalog:
+    folder = data_dir or DATA_DIR
+    products: list[Product] = []
+    raw_products = _read_json(folder / "produits.json", [])
+    for item in raw_products:
+        if not isinstance(item, dict) or not item.get("cle"):
+            continue
+        products.append(
+            Product(
+                key=str(item["cle"]),
+                label=str(item.get("libelle") or item["cle"]),
+                glpi=tuple(str(name) for name in item.get("glpi") or []),
+                certfr=tuple(str(name) for name in item.get("certfr") or []),
+            )
+        )
+    aliases: dict[str, str] = {}
+    raw_aliases = _read_json(folder / "alias.json", {})
+    if isinstance(raw_aliases, dict):
+        for source, target in raw_aliases.items():
+            if str(source).startswith("_"):
+                continue
+            if isinstance(target, str) and normalize_name(source):
+                aliases[normalize_name(source)] = target.strip()
+    return Catalog(products=products, aliases=aliases)
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+# --- Plages de versions -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Bound:
+    kind: str  # lt, le, between, eq, all
+    high: str = ""
+    low: str = ""
+    branch: str = ""
+
+
+def parse_bounds(description: object) -> list[Bound]:
+    """Lit les formulations CERT-FR : antérieures à X, X.x antérieures à Y, de X à Y, toutes versions…"""
+    text = strip_accents(clean(description)).lower().replace("’", "'")
+    if not text:
+        return []
+    found: list[Bound] = []
+    if re.search(r"\btoutes (?:les )?versions\b", text):
+        found.append(Bound("all"))
+    consumed: list[tuple[int, int]] = []
+
+    def free(match: re.Match) -> bool:
+        return not any(start <= match.start() < end for start, end in consumed)
+
+    def take(match: re.Match) -> None:
+        consumed.append((match.start(), match.end()))
+
+    for match in re.finditer(rf"versions? {_BRANCH} (?:anterieures|inferieures) (?:ou egales )?a {_TOKEN}", text):
+        inclusive = "ou egales" in match.group(0)
+        found.append(Bound("le" if inclusive else "lt", high=match.group(2), branch=match.group(1)))
+        take(match)
+    for match in re.finditer(rf"(?:anterieures|inferieures) ou egales a {_TOKEN}", text):
+        if free(match):
+            found.append(Bound("le", high=match.group(1)))
+            take(match)
+    for match in re.finditer(rf"(?:anterieures|inferieures) a {_TOKEN}", text):
+        if free(match):
+            found.append(Bound("lt", high=match.group(1)))
+            take(match)
+    for match in re.finditer(rf"versions? {_TOKEN} et (?:anterieures|inferieures)", text):
+        if free(match):
+            found.append(Bound("le", high=match.group(1)))
+            take(match)
+    for match in re.finditer(rf"jusqu'a (?:la version )?{_TOKEN}( (?:incluse?|inclus))?", text):
+        if free(match):
+            found.append(Bound("le" if match.group(2) else "lt", high=match.group(1)))
+            take(match)
+    for match in re.finditer(rf"\bde(?: la version)? {_TOKEN} a(?: la version)? {_TOKEN}( (?:incluse?|inclus))?", text):
+        if free(match):
+            found.append(Bound("between", low=match.group(1), high=match.group(2)))
+            take(match)
+    if not found:
+        # « Produit version 1.2.3 » ou « versions 1.2.3 et 1.2.4 » : versions précises.
+        for match in re.finditer(rf"\bversions? ({_TOKEN[1:-1]}(?:(?:, | et ){_TOKEN[1:-1]})*)", text):
+            for value in re.split(r", | et ", match.group(1)):
+                if version_key(value) is not None and "." in value:
+                    found.append(Bound("eq", high=value))
+    return found
+
+
+def version_vulnerable(installed: object, bounds: list[Bound]) -> bool | None:
+    """True : la version est dans une plage vulnérable. False : hors de toutes les plages.
+    None : aucune plage lisible, ou version installée illisible."""
+    if not bounds:
+        return None
+    if any(bound.kind == "all" for bound in bounds):
+        return True
+    if version_key(installed) is None:
+        return None
+    readable = False
+    plain_lt: list[str] = []
+    branches = [bound for bound in bounds if bound.branch and version_key(bound.high) is not None]
+    for bound in bounds:
+        if bound.branch:
+            if version_key(bound.high) is None:
+                continue
+            readable = True
+            if starts_with(installed, bound.branch):
+                compared = compare_versions(installed, bound.high)
+                if compared is not None and (compared < 0 or (bound.kind == "le" and compared == 0)):
+                    return True
+            continue
+        if bound.kind == "lt":
+            if version_key(bound.high) is not None:
+                readable = True
+                plain_lt.append(bound.high)
+            continue
+        if bound.kind == "le":
+            compared = compare_versions(installed, bound.high)
+            if compared is not None:
+                readable = True
+                if compared <= 0:
+                    return True
+            continue
+        if bound.kind == "between":
+            low = compare_versions(installed, bound.low)
+            high = compare_versions(installed, bound.high)
+            if low is not None and high is not None:
+                readable = True
+                if low >= 0 and high <= 0:
+                    return True
+            continue
+        if bound.kind == "eq":
+            compared = compare_versions(installed, bound.high)
+            if compared is not None:
+                readable = True
+                if compared == 0:
+                    return True
+    if plain_lt:
+        if _below_plain_bounds(installed, plain_lt):
+            return True
+    if not readable:
+        return None
+    if branches and not plain_lt and not any(starts_with(installed, bound.branch) for bound in branches):
+        # Branche plus ancienne que celles citées : souvent plus maintenue, donc à vérifier.
+        lowest = min((bound.branch for bound in branches), key=lambda value: version_key(value) or ((), 0, 0))
+        if (compare_versions(installed, lowest) or 0) < 0:
+            return None
+    return False
+
+
+def _below_plain_bounds(installed: object, highs: list[str]) -> bool:
+    """Plusieurs « antérieures à » pour un même produit désignent souvent des branches (ESR 115, 128, 140).
+
+    Si une borne a la même version majeure que la version installée, c'est elle qui compte.
+    Sinon, la version est vulnérable si elle est sous la borne la plus haute.
+    """
+    installed_major = major(installed)
+    same_branch = [high for high in highs if major(high) == installed_major]
+    if same_branch:
+        best = same_branch[0]
+        for high in same_branch[1:]:
+            if (compare_versions(high, best) or 0) > 0:
+                best = high
+        return (compare_versions(installed, best) or 0) < 0
+    top = highs[0]
+    for high in highs[1:]:
+        if (compare_versions(high, top) or 0) > 0:
+            top = high
+    return (compare_versions(installed, top) or 0) < 0
+
+
+# --- Windows ----------------------------------------------------------------------------
+
+_WINDOWS = re.compile(r"windows (?:server )?(?:11|10|20(?:08|12|16|19|22|25)(?: r2)?)")
+_FEATURE = re.compile(r"\b(\d{2}h\d|1507|1511|1607|1703|1709|1803|1809|1903|1909)\b")
+
+
+def windows_label(os_name: object) -> str:
+    """« Microsoft Windows 11 Professionnel » donne « windows 11 ». Vide si ce n'est pas Windows."""
+    text = normalize_name(os_name)
+    match = _WINDOWS.search(text)
+    return match.group(0) if match else ""
+
+
+def windows_feature(os_version: object) -> str:
+    """Version de fonctionnalités : 24H2, 22H2, 1809…"""
+    text = clean(os_version).lower()
+    match = _FEATURE.search(text)
+    return match.group(1) if match else ""
+
+
+def windows_concerned(os_name: object, os_version: object, vendor: str, product: str, description: str) -> bool:
+    """Le bulletin cite-t-il la version de Windows du poste ? « Windows » seul ne suffit pas."""
+    label = windows_label(os_name)
+    if not label:
+        return False
+    text = normalize_name(f"{vendor} {product} {description}")
+    cited = {match.group(0) for match in _WINDOWS.finditer(text)}
+    if label not in cited:
+        return False
+    features = set(_FEATURE.findall(text))
+    if not features:
+        return True
+    feature = windows_feature(os_version)
+    return not feature or feature in features
+
+
+# --- Évaluation ------------------------------------------------------------------------
+
+
+@dataclass
+class Finding:
+    status: str
+    software: str
+    version: str
+    product: str
+    ranges: str
+    reason: str = ""
+
+
+class Matcher:
+    """Index des produits cités par les bulletins, pour évaluer chaque poste rapidement."""
+
+    def __init__(self, catalog: Catalog, bulletins: list[dict]):
+        self.catalog = catalog
+        self.systems: dict[str, list[dict]] = {}
+        self.bounds: dict[tuple[str, int], list[Bound]] = {}
+        self.by_key: dict[str, list[tuple[str, int]]] = defaultdict(list)
+        self.by_name: dict[str, list[tuple[str, int]]] = defaultdict(list)
+        self.by_token: dict[str, list[tuple[str, int, frozenset[str], frozenset[str]]]] = defaultdict(list)
+        self.windows: dict[str, list[tuple[str, int, frozenset[str]]]] = defaultdict(list)
+        self._identities: dict[str, tuple] = {}
+        self._findings: dict[tuple, Finding] = {}
+        for bulletin in bulletins:
+            reference = bulletin["reference"]
+            systems = bulletin.get("systems") or []
+            self.systems[reference] = systems
+            for position, system in enumerate(systems):
+                vendor = system.get("vendor", "")
+                product = system.get("product", "")
+                description = system.get("description", "")
+                if _MOBILE.search(normalize_name(f"{product} {description}")):
+                    continue
+                self.bounds[(reference, position)] = parse_bounds(description)
+                text = normalize_name(f"{vendor} {product} {description}")
+                features = frozenset(_FEATURE.findall(text))
+                for label in {match.group(0) for match in _WINDOWS.finditer(text)}:
+                    self.windows[label].append((reference, position, features))
+                kind, value = catalog.system_identity(vendor, product)
+                if kind == "cle":
+                    self.by_key[value].append((reference, position))
+                    continue
+                if not value:
+                    continue
+                self.by_name[value].append((reference, position))
+                with_vendor = normalize_name(f"{vendor} {value}")
+                if with_vendor != value:
+                    self.by_name[with_vendor].append((reference, position))
+                product_tokens = tokens(value)
+                if len(product_tokens) == 1 and product_tokens <= _GENERIC:
+                    continue
+                anchor = sorted(product_tokens)[0]
+                self.by_token[anchor].append((reference, position, product_tokens, tokens(normalize_name(vendor))))
+
+    def _identity(self, name: str) -> tuple:
+        identity = self._identities.get(name)
+        if identity is None:
+            identity = self.catalog.installed_identity(name)
+            self._identities[name] = identity
+        return identity
+
+    def _candidates(self, identity: tuple) -> list[tuple[str, int]]:
+        kind, value = identity
+        if kind == "cle":
+            return self.by_key.get(value, [])
+        if kind == "nom":
+            return self.by_name.get(value, [])
+        found: list[tuple[str, int]] = []
+        for token in value:
+            for reference, position, product_tokens, vendor_tokens in self.by_token.get(token, []):
+                if product_tokens <= value and value - product_tokens <= vendor_tokens:
+                    found.append((reference, position))
+        return found
+
+    def _finding(self, name: str, version: str, reference: str, positions: tuple[int, ...]) -> Finding:
+        key = (name, version, reference, positions)
+        cached = self._findings.get(key)
+        if cached is None:
+            systems = [self.systems[reference][position] for position in positions]
+            bounds = [bound for position in positions for bound in self.bounds.get((reference, position), [])]
+            cached = _finding(name, version, systems, bounds)
+            self._findings[key] = cached
+        return cached
+
+    def evaluate(self, poste: dict) -> dict[str, list[Finding]]:
+        """Résultats d'un poste, par référence de bulletin. Les logiciels non cités n'apparaissent pas."""
+        results: dict[str, list[Finding]] = defaultdict(list)
+        for software in poste.get("software") or []:
+            name = clean(software.get("name"))
+            if not name:
+                continue
+            grouped: dict[str, list[int]] = defaultdict(list)
+            for reference, position in self._candidates(self._identity(name)):
+                if position not in grouped[reference]:
+                    grouped[reference].append(position)
+            version = clean(software.get("version"))
+            for reference, positions in grouped.items():
+                results[reference].append(self._finding(name, version, reference, tuple(positions)))
+        os_name = clean(poste.get("os_name"))
+        label = windows_label(os_name)
+        if label:
+            feature = windows_feature(poste.get("os_version"))
+            grouped_systems: dict[str, list[dict]] = defaultdict(list)
+            for reference, position, features in self.windows.get(label, []):
+                if not features or not feature or feature in features:
+                    grouped_systems[reference].append(self.systems[reference][position])
+            system_label = " ".join(part for part in (os_name, clean(poste.get("os_version"))) if part)
+            for reference, systems in grouped_systems.items():
+                results[reference].append(
+                    Finding(
+                        A_VERIFIER,
+                        system_label,
+                        clean(poste.get("os_build")) or clean(poste.get("os_version")),
+                        clean(systems[0].get("product")) or "Windows",
+                        _ranges_text(systems),
+                        "Système cité par le bulletin : vérifier que le correctif est installé",
+                    )
+                )
+        return dict(results)
+
+
+def _ranges_text(systems: list[dict]) -> str:
+    return " ; ".join(sorted({clean(system.get("description")) for system in systems if clean(system.get("description"))}))
+
+
+def _finding(name: str, version: str, systems: list[dict], bounds: list[Bound]) -> Finding:
+    ranges = _ranges_text(systems)
+    product = clean(systems[0].get("product")) or name
+    if version_key(version) is None and not any(bound.kind == "all" for bound in bounds):
+        return Finding(A_VERIFIER, name, version, product, ranges, "Version installée illisible")
+    verdict = version_vulnerable(version, bounds)
+    if verdict is None:
+        reason = (
+            "Version plus ancienne que les branches citées par le bulletin"
+            if bounds
+            else "Plage de versions non lue dans le bulletin"
+        )
+        return Finding(A_VERIFIER, name, version, product, ranges, reason)
+    return Finding(TOUCHE if verdict else NON_TOUCHE, name, version, product, ranges)
+
+
+def evaluate_poste(catalog: Catalog, poste: dict, systems: list[dict]) -> list[Finding]:
+    """Raccourci pour un seul bulletin (tests)."""
+    return Matcher(catalog, [{"reference": "_", "systems": systems}]).evaluate(poste).get("_", [])
+
+
+def worst(findings: list[Finding]) -> str | None:
+    statuses = {finding.status for finding in findings}
+    for status in (TOUCHE, A_VERIFIER, NON_TOUCHE):
+        if status in statuses:
+            return status
+    return None

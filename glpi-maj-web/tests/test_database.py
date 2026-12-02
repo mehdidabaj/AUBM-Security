@@ -1,0 +1,126 @@
+import sqlite3
+
+import pytest
+
+from app import auth
+from app.config import load_settings, read_env_file
+from app.db import connect, upgrade
+from app.verification import start
+from tests.conftest import make_settings
+
+
+def make_old_database(path):
+    """Base d'une ancienne version : Alembic, comptes bcrypt, tables qui n'existent plus."""
+    connection = sqlite3.connect(str(path))
+    connection.executescript(
+        """
+        CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL);
+        INSERT INTO alembic_version VALUES ('020_totp');
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT, totp_secret TEXT);
+        INSERT INTO users VALUES (1, 'admin', '$2b$12$abcdefghijklmnopqrstuuF1lWQfDv0yAvmc4fAFbmaVUr6kPq5V6', 'admin', 'x');
+        INSERT INTO users VALUES (2, 'technicien1', '$2b$12$abcdefghijklmnopqrstuuF1lWQfDv0yAvmc4fAFbmaVUr6kPq5V6', 'technicien', '');
+        CREATE TABLE taches (id INTEGER PRIMARY KEY, etat TEXT);
+        INSERT INTO taches VALUES (1, 'en_cours');
+        """
+    )
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.commit()
+    connection.close()
+
+
+def test_old_database_is_set_aside_and_accounts_are_kept(tmp_path):
+    path = tmp_path / "glpi-maj.db"
+    make_old_database(path)
+    messages = upgrade(path)
+    assert any("Ancienne base mise de côté" in message for message in messages)
+    kept = list(tmp_path.glob("glpi-maj-avant-version-simple-*.db"))
+    assert len(kept) == 1
+    old = sqlite3.connect(str(kept[0]))
+    assert old.execute("SELECT COUNT(*) FROM taches").fetchone()[0] == 1
+    old.close()
+    connection = connect(path)
+    users = {row["username"]: row["role"] for row in connection.execute("SELECT username, role FROM users")}
+    assert users == {"admin": "admin", "technicien1": "lecture"}
+    assert "alembic_version" not in {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+    connection.close()
+    # Rejouer la mise à jour ne change plus rien.
+    assert upgrade(path) == []
+    assert len(list(tmp_path.glob("glpi-maj-avant-version-simple-*.db"))) == 1
+
+
+def test_bcrypt_password_from_old_version_is_accepted_then_rehashed(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    fake = types.SimpleNamespace(checkpw=lambda password, hashed: password == b"AncienMotDePasse-1")
+    monkeypatch.setitem(sys.modules, "bcrypt", fake)
+    path = tmp_path / "glpi-maj.db"
+    make_old_database(path)
+    upgrade(path)
+    connection = connect(path)
+    with pytest.raises(auth.AuthError):
+        auth.authenticate(connection, "admin", "faux")
+    user = auth.authenticate(connection, "admin", "AncienMotDePasse-1")
+    assert user["username"] == "admin"
+    stored = connection.execute("SELECT password_hash FROM users WHERE username = 'admin'").fetchone()[0]
+    assert stored.startswith("scrypt$")
+    assert auth.authenticate(connection, "admin", "AncienMotDePasse-1")["role"] == "admin"
+    connection.close()
+
+
+def test_running_verification_is_closed_on_restart(tmp_path):
+    path = tmp_path / "glpi-maj.db"
+    upgrade(path)
+    connection = connect(path)
+    connection.execute("INSERT INTO verifications(started_at, status) VALUES ('2026-12-01 10:00:00', 'en_cours')")
+    connection.commit()
+    connection.close()
+    upgrade(path)
+    connection = connect(path)
+    assert connection.execute("SELECT status FROM verifications").fetchone()[0] == "interrompue"
+    connection.close()
+
+
+def test_glpi_failure_keeps_previous_results(tmp_path):
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    started, verification_id = start(settings, "test", background=False)
+    assert started
+    connection = connect(settings.database_path)
+    before = connection.execute("SELECT COUNT(*) FROM results").fetchone()[0]
+    connection.close()
+    assert before > 0
+    broken = make_settings(tmp_path, glpi_app_token="a", glpi_user_token="b", glpi_url="http://127.0.0.1:9/apirest.php")
+    import app.certfr as certfr
+
+    original = certfr.refresh
+    certfr.refresh = lambda *args, **kwargs: (_ for _ in ()).throw(certfr.CertfrError("hors ligne"))
+    try:
+        start(broken, "test", background=False)
+    finally:
+        certfr.refresh = original
+    connection = connect(settings.database_path)
+    row = connection.execute("SELECT status, message FROM verifications ORDER BY id DESC LIMIT 1").fetchone()
+    after = connection.execute("SELECT COUNT(*) FROM results").fetchone()[0]
+    error = connection.execute("SELECT value FROM meta WHERE key = 'certfr_erreur'").fetchone()[0]
+    connection.close()
+    assert row["status"] == "echec" and "GLPI" in row["message"]
+    assert after == before
+    assert "hors ligne" in error
+
+
+def test_settings_ignore_old_keys(tmp_path, monkeypatch):
+    config = tmp_path / "config.env"
+    config.write_text(
+        "DATABASE_URL=sqlite:////var/lib/glpi-maj-web/glpi-maj.db\nGLPI_APP_TOKEN=a\nGLPI_USER_TOKEN='b'\n"
+        "AUTO_CHECK_HOURS=1\nWINGET_MAX_AGE_HOURS=24\nCERTFR_MOIS=abc\n",
+        encoding="utf-8",
+    )
+    for key in ("GLPI_APP_TOKEN", "GLPI_USER_TOKEN", "DATABASE_URL", "CERTFR_MOIS", "DEMO_MODE"):
+        monkeypatch.delenv(key, raising=False)
+    settings = load_settings(str(config))
+    assert str(settings.database_path) == "/var/lib/glpi-maj-web/glpi-maj.db"
+    assert settings.glpi_user_token == "b"
+    assert settings.certfr_months == 6
+    assert settings.demo is False
+    assert read_env_file(tmp_path / "absent") == {}
