@@ -224,6 +224,7 @@ def save_check(
                 os_name=computer.os_name,
                 os_version=computer.os_version,
                 os_build=computer.os_build,
+                serial=getattr(computer, "serial", "") or "",
                 last_inventory_at=computer.last_inventory_at,
                 inventory_updated_at=computer.inventory_updated_at,
             )
@@ -344,6 +345,7 @@ def _memoriser_postes(db: Session, run: CheckRun, items: list[ComputerItem], *, 
                 os_name="",
                 os_version="",
                 os_build="",
+                serial="",
             )
             db.add(row)
             known[item.glpi_id] = row
@@ -354,6 +356,7 @@ def _memoriser_postes(db: Session, run: CheckRun, items: list[ComputerItem], *, 
         row.os_name = item.os_name
         row.os_version = item.os_version
         row.os_build = item.os_build
+        row.serial = getattr(item, "serial", "") or ""
         row.last_inventory_at = item.last_inventory_at
         row.inventory_updated_at = item.inventory_updated_at
         if item.agent_known and not details:
@@ -543,6 +546,7 @@ def _completer_existants(db: Session, run: CheckRun, previous_id: int, glpi_ids:
         target.os_name = source.os_name
         target.os_version = source.os_version
         target.os_build = source.os_build
+        target.serial = source.serial
         target.last_inventory_at = source.last_inventory_at
         target.inventory_updated_at = source.inventory_updated_at
         target.location = ""
@@ -572,6 +576,7 @@ def _copier_lot(db: Session, run: CheckRun, previous_id: int, glpi_ids: list[int
                 "os_name",
                 "os_version",
                 "os_build",
+                "serial",
                 "last_inventory_at",
                 "inventory_updated_at",
             ],
@@ -585,6 +590,7 @@ def _copier_lot(db: Session, run: CheckRun, previous_id: int, glpi_ids: list[int
                 source.os_name,
                 source.os_version,
                 source.os_build,
+                source.serial,
                 source.last_inventory_at,
                 source.inventory_updated_at,
             ).where(source.check_run_id == previous_id, source.glpi_id.in_(glpi_ids)),

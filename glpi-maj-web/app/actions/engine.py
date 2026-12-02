@@ -278,6 +278,9 @@ def _computer_actions(db, run, computer, rules, critical, important) -> list[Com
             actions.append(version_action)
     actions.extend(_eol_actions(run, computer, actions))
     actions.extend(_other_actions(db, run, computer, critical, important))
+    from app.politique import actions_politique
+
+    actions.extend(actions_politique(db, run, computer, actions))
     return actions
 
 

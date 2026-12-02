@@ -235,6 +235,7 @@ def _computer(row: dict, moment) -> ComputerItem:
         agent_known=True,
         software=[_software(item) for item in row.get("software", [])],
         agent=agent,
+        serial=normalize_name(row.get("serial")),
     )
 
 

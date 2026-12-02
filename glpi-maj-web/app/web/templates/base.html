@@ -42,6 +42,8 @@
           <a href="/mes-actions" {% if request.url.path.startswith("/mes-actions") %}class="active" aria-current="page"{% endif %}>Mes actions</a>
           <a href="/campagnes" {% if request.url.path.startswith("/campagnes") %}class="active" aria-current="page"{% endif %}>Campagnes</a>
           <a href="/crise" {% if request.url.path.startswith("/crise") %}class="active" aria-current="page"{% endif %}>Crise</a>
+          <a href="/qualite" {% if request.url.path.startswith("/qualite") %}class="active" aria-current="page"{% endif %}>Qualité</a>
+          <a href="/changements" {% if request.url.path.startswith("/changements") %}class="active" aria-current="page"{% endif %}>Changements</a>
         </details>
         <details open>
           <summary>Sécurité</summary>
@@ -56,6 +58,7 @@
           <a href="/parametres" {% if request.url.path.startswith("/parametres") %}class="active" aria-current="page"{% endif %}>Paramètres</a>
           <a href="/guides" {% if request.url.path.startswith("/guides") %}class="active" aria-current="page"{% endif %}>Guides</a>
           <a href="/organisation" {% if request.url.path.startswith("/organisation") %}class="active" aria-current="page"{% endif %}>Organisation</a>
+          <a href="/politique" {% if request.url.path.startswith("/politique") %}class="active" aria-current="page"{% endif %}>Politique logicielle</a>
           <a href="/audit" {% if request.url.path.startswith("/audit") %}class="active" aria-current="page"{% endif %}>Journal d'audit</a>
         </details>
         {% endif %}
