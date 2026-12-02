@@ -644,7 +644,8 @@ class Matcher:
             return replace(
                 finding,
                 target="Windows 11 (migration)",
-                reason=WINDOWS10_NOTE + (f" Build corrigé avec ESU : {finding.target}." if finding.target else ""),
+                reason=WINDOWS10_NOTE,
+                ranges=finding.ranges + (f" · build corrigé avec l'abonnement ESU : {finding.target}" if finding.target else ""),
             )
         return finding
 

@@ -82,8 +82,8 @@ def build(report: dict) -> bytes:
             _text(
                 f"Résultats de la vérification du {_gmt(report.get('resultats_du', ''))} - "
                 f"bulletins CERT-FR du {_gmt(report.get('certfr_mis_a_jour', ''))}. "
-                "Une ligne par poste et par logiciel : les bulletins concernés sont regroupés et la version à installer "
-                "est la plus récente demandée. « Exploité » : CVE présente dans le catalogue CISA KEV des failles activement exploitées."
+                "Un bloc par poste, les plus exposés en premier ; une ligne par logiciel avec la version la plus récente demandée "
+                "et les bulletins regroupés. « Exploité » : CVE présente dans le catalogue CISA KEV des failles activement exploitées."
             ),
             small,
         )
@@ -114,60 +114,104 @@ def build(report: dict) -> bytes:
     story.append(Paragraph("Résumé par service", h2))
     story.append(summary)
 
-    from app.queries import consolidate
+    from app.queries import by_poste
 
-    widths = [40 * mm, 18 * mm, 46 * mm, 30 * mm, 38 * mm, 56 * mm, 45 * mm]
+    # Colonnes du détail d'un poste (largeur utile 273 mm).
+    widths = [20 * mm, 52 * mm, 34 * mm, 44 * mm, 58 * mm, 65 * mm]
+    poste_title = ParagraphStyle("poste", parent=normal, fontName="Helvetica-Bold", fontSize=9.5, textColor=colors.white, leading=12)
+    poste_info = ParagraphStyle("posteinfo", parent=normal, fontSize=8, textColor=colors.HexColor("#DDE6F2"), leading=10, alignment=2)
+    column = ParagraphStyle("column", parent=normal, fontName="Helvetica-Bold", fontSize=7.5, textColor=BLEU, leading=9)
+    service_title = ParagraphStyle("service", parent=h2, fontSize=15, spaceBefore=0, spaceAfter=2)
     any_detail = False
     for item in report["services"]:
-        rows = consolidate(report["groups"].get(item["service"], []))
-        if not rows:
+        blocks = by_poste(report["groups"].get(item["service"], []))
+        if not blocks:
             continue
         any_detail = True
         story.append(PageBreak())
-        story.append(
-            Paragraph(
-                _text(
-                    f"{item['service']} - {item['touches']} poste(s) touché(s) dont {item['exploites']} par une faille exploitée, "
-                    f"{item['a_verifier']} à vérifier, sur {item['postes']}"
-                ),
-                h2,
-            )
+        story.append(Paragraph(_text(item["service"]), service_title))
+        chips = Table(
+            [[
+                Paragraph(f"<b>{item['postes']}</b> postes", normal),
+                Paragraph(f'<font color="#B42318"><b>{item["touches"]}</b> touché(s)</font>', normal),
+                Paragraph(f'<font color="#5C0B0B"><b>{item["exploites"]}</b> par une faille exploitée</font>', normal),
+                Paragraph(f'<font color="#A15C00"><b>{item["a_verifier"]}</b> à vérifier</font>', normal),
+                Paragraph(f'<b>{item["postes"] - item["touches"] - item["a_verifier"]}</b> non touché(s)', normal),
+            ]],
+            colWidths=[35 * mm, 35 * mm, 55 * mm, 35 * mm, 40 * mm],
+            hAlign="LEFT",
         )
-        data = [[Paragraph(label, header_cell) for label in ("Poste", "État", "Logiciel", "Version installée", "À installer", "Bulletins CERT-FR", "Remarque")]]
-        style = [
-            ("BACKGROUND", (0, 0), (-1, 0), BLEU),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#DDE3EA")),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]
-        for position, row in enumerate(rows, start=1):
-            count = len(row["references"])
-            bulletins = f"<b>{count} bulletin{'s' if count > 1 else ''}</b>"
-            if row["exploitees"]:
-                bulletins += f' dont <font color="#5C0B0B"><b>{row["exploitees"]} EXPLOITÉ{"S" if row["exploitees"] > 1 else ""}</b></font>'
-            shown = row["references"][:4]
-            bulletins += "<br/>" + "<br/>".join(_text(reference) for reference in shown)
-            if count > len(shown):
-                bulletins += f"<br/>et {count - len(shown)} autre(s)"
-            target = row["target"]
-            data.append(
+        chips.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), GRIS),
+            ("BOX", (0, 0), (-1, -1), 0.3, colors.HexColor("#DDE3EA")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(chips)
+        story.append(Spacer(1, 4 * mm))
+        for block in blocks:
+            summary = []
+            if block["touches"]:
+                summary.append(f"{block['touches']} logiciel(s) à mettre à jour")
+            if block["exploitees"]:
+                summary.append(f"dont {block['exploitees']} avec faille exploitée")
+            if block["a_verifier"]:
+                summary.append(f"{block['a_verifier']} à vérifier")
+            header_color = EXPLOITEE if block["exploitees"] else (ROUGE if block["touches"] else colors.HexColor("#A15C00"))
+            data = [
                 [
-                    Paragraph(_text(row["poste"]), normal),
-                    Paragraph(_text(row["etat"]), normal),
+                    Paragraph(_text(block["poste"]), poste_title), "", "",
+                    Paragraph(_text(f"{block['os']}  ·  " if block["os"] else "") + _text(", ".join(summary)), poste_info), "", "",
+                ],
+                [Paragraph(label, column) for label in ("État", "Logiciel", "Version installée", "À installer", "Bulletins CERT-FR", "Remarque")],
+            ]
+            style = [
+                ("SPAN", (0, 0), (2, 0)),
+                ("SPAN", (3, 0), (5, 0)),
+                ("BACKGROUND", (0, 0), (-1, 0), header_color),
+                ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#E8EEF6")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("VALIGN", (0, 0), (-1, 0), "MIDDLE"),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.3, colors.HexColor("#DDE3EA")),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#C9D3DF")),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("TOPPADDING", (0, 0), (-1, 0), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
+            ]
+            for position, row in enumerate(block["lines"], start=2):
+                count = len(row["references"])
+                bulletins = f"<b>{count} bulletin{'s' if count > 1 else ''}</b>"
+                if row["exploitees"]:
+                    bulletins += f' dont <font color="#5C0B0B"><b>{row["exploitees"]} exploité{"s" if row["exploitees"] > 1 else ""}</b></font>'
+                shown = row["references"][:3]
+                bulletins += "<br/>" + ", ".join(_text(reference) for reference in shown)
+                if count > len(shown):
+                    bulletins += f" et {count - len(shown)} autre(s)"
+                target = row["target"]
+                target_text = (
+                    f'<font color="#1A7F37"><b>{_text(target)}{"" if target.startswith("Windows") or "(KB" in target else " ou plus"}</b></font>'
+                    if target else '<font color="#5F6B7A">voir le bulletin</font>'
+                )
+                data.append([
+                    Paragraph(
+                        f'<b>{_text(row["etat"])}</b>'
+                        + ('<br/><font color="#5C0B0B" size="6.5"><b>EXPLOITÉ</b></font>' if row["exploitees"] and row["status"] == "touche" else ""),
+                        normal,
+                    ),
                     Paragraph(_text(row["software"]), normal),
                     Paragraph(_text(row["version"] or "-"), normal),
-                    Paragraph(f'<font color="#1A7F37"><b>{_text(target)}{"" if target.startswith("Windows") else " ou plus"}</b></font>' if target else "-", normal),
+                    Paragraph(target_text, normal),
                     Paragraph(bulletins, small),
                     Paragraph(_text(" ; ".join(row["reasons"])), small),
-                ]
-            )
-            style.append(("BACKGROUND", (1, position), (1, position), ROUGE_CLAIR if row["status"] == "touche" else ORANGE_CLAIR))
-            if row["exploitees"] and row["status"] == "touche":
-                style.append(("LINEBEFORE", (0, position), (0, position), 2, EXPLOITEE))
-        table = Table(data, colWidths=widths, repeatRows=1)
-        table.setStyle(TableStyle(style))
-        story.append(table)
+                ])
+                tint = ROUGE_CLAIR if row["status"] == "touche" else ORANGE_CLAIR
+                style.append(("BACKGROUND", (0, position), (0, position), tint))
+                if row["exploitees"] and row["status"] == "touche":
+                    style.append(("LINEBEFORE", (0, position), (0, position), 2.5, EXPLOITEE))
+            table = Table(data, colWidths=widths, repeatRows=2, hAlign="LEFT")
+            table.setStyle(TableStyle(style))
+            story.append(KeepTogether([table, Spacer(1, 3.5 * mm)]))
     if not any_detail:
         story.append(Spacer(1, 6 * mm))
         story.append(KeepTogether(Paragraph("Aucun poste touché ni à vérifier.", normal)))

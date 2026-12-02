@@ -354,7 +354,8 @@ def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
     exploited_postes: dict[str, set[int]] = {}
     groups: dict[str, list[dict]] = {}
     for row in connection.execute(
-        "SELECT results.*, postes.name, postes.grp, bulletins.title, bulletins.kind, bulletins.revised, bulletins.url "
+        "SELECT results.*, postes.name, postes.grp, postes.os_name, postes.os_version, postes.os_build, "
+        "bulletins.title, bulletins.kind, bulletins.revised, bulletins.url "
         "FROM results JOIN postes ON postes.glpi_id = results.glpi_id "
         "JOIN bulletins ON bulletins.reference = results.reference"
     ):
@@ -367,6 +368,7 @@ def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
         groups.setdefault(name, []).append(
             {
                 "poste": row["name"],
+                "os": " ".join(part for part in (row["os_name"], row["os_version"]) if part),
                 "glpi_id": row["glpi_id"],
                 "status": row["status"],
                 "etat": STATUS_LABELS.get(row["status"], row["status"]),
@@ -420,6 +422,7 @@ def consolidate(rows: list[dict]) -> list[dict]:
                 "glpi_id": row["glpi_id"],
                 "status": row["status"],
                 "etat": row["etat"],
+                "os": row.get("os", ""),
                 "software": row["software"],
                 "version": row["version"],
                 "target": "",
@@ -445,6 +448,25 @@ def consolidate(rows: list[dict]) -> list[dict]:
         item["references"] = sorted(set(item["references"]), reverse=True)
     found.sort(key=lambda item: (item["poste"].lower(), item["status"] != TOUCHE, -item["exploitees"], item["software"].lower()))
     return found
+
+
+def by_poste(rows: list[dict]) -> list[dict]:
+    """Lignes regroupées (consolidate) rangées par poste : un bloc par poste, le plus exposé d'abord."""
+    blocks: dict[int, dict] = {}
+    for row in consolidate(rows):
+        block = blocks.setdefault(
+            row["glpi_id"],
+            {"poste": row["poste"], "glpi_id": row["glpi_id"], "os": row.get("os", ""), "lines": [], "touches": 0, "exploitees": 0, "a_verifier": 0},
+        )
+        block["lines"].append(row)
+        if row["status"] == TOUCHE:
+            block["touches"] += 1
+            block["exploitees"] += 1 if row["exploitees"] else 0
+        else:
+            block["a_verifier"] += 1
+    for block in blocks.values():
+        block["status"] = TOUCHE if block["touches"] else A_VERIFIER
+    return sorted(blocks.values(), key=lambda block: (-block["exploitees"], -block["touches"], block["poste"].lower()))
 
 
 def last_changes(connection: sqlite3.Connection, limit: int = 8) -> dict:
