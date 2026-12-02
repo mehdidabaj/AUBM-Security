@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -11,6 +12,7 @@ from app.auth.service import AuthError, authenticate, create_user, destroy_sessi
 from app.web.deps import current_user, enforce_csrf, get_db, require_user
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _templates(request: Request):
@@ -208,21 +210,47 @@ async def confirmer_totp(request: Request, db: Session = Depends(get_db)) -> HTM
     if user is None or not (verifier_totp(user.totp_secret, code) or consommer_code_secours(db, user, code)):
         secret = "" if user is None or user.totp_confirmed else user.totp_secret
         return _page_totp(request, secret=secret, error="Code incorrect.", status_code=401)
-    premiere = not user.totp_confirmed
-    if premiere:
-        confirmer(db, user)
-    row.pending = 0
-    hours = request.app.state.settings.session_hours
-    row.expires_at = utcnow() + timedelta(hours=hours)
-    row.last_seen = utcnow()
-    db.commit()
-    cible = "/compte/securite" if premiere else "/"
+    try:
+        premiere = not user.totp_confirmed
+        if premiere:
+            confirmer(db, user)
+        row.pending = 0
+        hours = request.app.state.settings.session_hours
+        row.expires_at = utcnow() + timedelta(hours=hours)
+        row.last_seen = utcnow()
+        db.commit()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        return _echec_totp(request, db, user, exc)
+    codes_en_attente = bool((user.totp_codes_vue or "").strip())
+    cible = "/compte/securite" if premiere or codes_en_attente else "/"
     response = RedirectResponse(cible, status_code=303)
     lifetime = hours * 3600
     response.set_cookie(SESSION_COOKIE, row.id, **_cookie_kwargs(request, lifetime))
     response.set_cookie(CSRF_COOKIE, row.csrf_token, **_cookie_kwargs(request, lifetime))
     response.delete_cookie(ATTENTE_COOKIE, path="/", secure=_cookie_kwargs(request, 0)["secure"], httponly=True, samesite="strict")
     return response
+
+
+def _echec_totp(request: Request, db: Session, user, exc: Exception) -> HTMLResponse:
+    logger.exception("Confirmation du code TOTP impossible")
+    try:
+        db.rollback()
+    except Exception:
+        logger.exception("Annulation de la confirmation TOTP impossible")
+    secret = ""
+    try:
+        if user is not None and not user.totp_confirmed:
+            secret = user.totp_secret or ""
+    except Exception:
+        secret = ""
+    return _page_totp(
+        request,
+        secret=secret,
+        error=f"La vérification n'a pas abouti ({type(exc).__name__}). Réessayez.",
+        status_code=500,
+    )
 
 
 @router.post("/deconnexion")

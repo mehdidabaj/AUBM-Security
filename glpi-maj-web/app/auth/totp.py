@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -29,13 +30,22 @@ def code_actuel(secret: str, moment: float | None = None) -> str:
 
 
 def verifier_totp(secret: str, saisi: str, moment: float | None = None) -> bool:
-    propre = "".join(ch for ch in (saisi or "") if ch.isdigit())
+    # isdigit() accepte des chiffres non ASCII. compare_digest lève alors TypeError
+    # et la page devenait une erreur interne.
+    propre = "".join(ch for ch in (saisi or "") if "0" <= ch <= "9")
     if len(propre) != _DIGITS or not secret:
         return False
     maintenant = int(moment if moment is not None else time.time())
-    for decalage in (-_STEP, 0, _STEP):
-        if hmac.compare_digest(_code(secret, maintenant + decalage), propre):
-            return True
+    try:
+        attendus = [_code(secret, maintenant + decalage) for decalage in (-_STEP, 0, _STEP)]
+    except binascii.Error:
+        return False
+    for attendu in attendus:
+        try:
+            if hmac.compare_digest(attendu, propre):
+                return True
+        except TypeError:
+            return False
     return False
 
 
@@ -48,10 +58,10 @@ def preparer_secret(db: Session, user: User) -> str:
 
 
 def confirmer(db: Session, user: User) -> list[str]:
+    """Prépare la confirmation. L'appelant valide la transaction."""
     user.totp_confirmed = 1
     codes = regenerer_codes(db, user)
     user.totp_codes_vue = "\n".join(codes)
-    db.commit()
     return codes
 
 
@@ -89,9 +99,16 @@ def totp_requis(user: User) -> bool:
     return user.role == "admin" or bool(user.totp_confirmed)
 
 
+def _sha1():
+    # TOTP est défini avec HMAC-SHA1. usedforsecurity=False le laisse calculable
+    # quand OpenSSL réserve SHA-1 aux emplois non sécurisés : sinon la confirmation
+    # lève ValueError et le navigateur n'affiche qu'une erreur interne.
+    return hashlib.sha1(usedforsecurity=False)
+
+
 def _code(secret: str, moment: int) -> str:
     compteur = int(moment // _STEP)
-    digest = hmac.new(_secret_bytes(secret), struct.pack(">Q", compteur), hashlib.sha1).digest()
+    digest = hmac.new(_secret_bytes(secret), struct.pack(">Q", compteur), _sha1).digest()
     offset = digest[-1] & 0x0F
     morceau = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
     return str(morceau % (10**_DIGITS)).zfill(_DIGITS)

@@ -60,4 +60,7 @@ def new_token(nbytes: int = 32) -> str:
 def tokens_equal(left: str, right: str) -> bool:
     if not left or not right:
         return False
-    return secrets.compare_digest(left, right)
+    try:
+        return secrets.compare_digest(left, right)
+    except (TypeError, ValueError):
+        return False

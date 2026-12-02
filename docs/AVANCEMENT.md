@@ -40,6 +40,7 @@ Décision de départ : la pull request #8 était déjà fusionnée dans `feature
 
 ## Décisions
 
+- Correctif du 2 décembre 2026, après le déploiement de `cf4b4af` : la confirmation du code TOTP répondait « Internal Server Error » et laissait l'adresse sur `/connexion/totp`. Un code qui n'est pas six chiffres ASCII, ou une clé illisible, est maintenant refusé sur la même page. HMAC-SHA1 est calculé avec `usedforsecurity=False`, parce que TOTP est défini ainsi et qu'une politique OpenSSL qui réserve SHA-1 aux signatures levait `ValueError` avant la redirection. Si l'enregistrement échoue encore, la page de saisie revient avec le type de l'exception, la clé déjà montrée n'est pas changée, et le détail est dans le journal du service. Le tag `version-finale` n'est pas redéplacé.
 - Un build plus ancien que le plus ancien cumul exigé de sa branche est critique (« retard supérieur à l'historique connu »). Pendant le délai de grâce, le dernier cumul publié n'est pas encore exigé.
 - `MSRC_HISTORY_MONTHS` vaut 12. Un échec de l'API MSRC est journalisé et n'interrompt pas la vérification.
 - Aucune modification du serveur de production.
