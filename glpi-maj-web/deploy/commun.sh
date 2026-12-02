@@ -83,6 +83,10 @@ donner_les_droits() {
 
 copier_application() {
     local source="$1"
+    # Les caches Python ne sont pas copiés : on les supprime pour que rsync puisse retirer les anciens dossiers.
+    if [ -d "$OPT" ]; then
+        find "$OPT" -path "$OPT/.venv" -prune -o -type d -name '__pycache__' -prune -exec rm -rf {} +
+    fi
     rsync -a --delete \
         --exclude '.venv' \
         --exclude '__pycache__' \
