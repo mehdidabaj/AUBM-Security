@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.actions.mapping import resolve_match, seed_mappings
 from app.actions.ranges import version_in_ranges
@@ -77,6 +80,12 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     from app.actions.risque import enregistrer_risque
 
     enregistrer_risque(db, run, computers, created)
+    try:
+        from app.notifications import publier_evenements
+
+        publier_evenements(db, run, computers, created, previous)
+    except Exception:
+        logger.exception("Les notifications n'ont pas été publiées")
     db.commit()
     return created
 

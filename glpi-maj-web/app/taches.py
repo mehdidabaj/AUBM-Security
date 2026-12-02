@@ -135,7 +135,7 @@ def executer_suivante(db: Session, settings: Settings) -> bool:
         return True
     if tache.etat == "en_cours":
         tache.etat = "terminee"
-    if tache.terminee_at is None:
+    if tache.etat != "en_attente" and tache.terminee_at is None:
         tache.terminee_at = utcnow()
     db.commit()
     return True
@@ -253,6 +253,8 @@ def _faire(db: Session, settings: Settings, tache: Tache) -> None:
         tache.message = "Export enregistré. Le téléchargement direct reste disponible."
         return
     if tache.genre == "courriel":
-        tache.message = "Envoi d'e-mails désactivé."
+        from app.courriel import traiter
+
+        traiter(db, settings, tache)
         return
     raise ValueError(f"Genre de tâche inconnu : {tache.genre}")

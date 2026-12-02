@@ -3,6 +3,26 @@
 {% block content %}
 <section class="card">
   <h1>Notifications</h1>
-  <p class="empty">Aucune notification. Le compteur reste à zéro tant qu'aucun événement du parc n'est signalé.</p>
+  {% if lignes %}
+  <form method="post" action="/notifications/lu">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" hx-post="/notifications/lu" hx-target="#liste-notifs" hx-swap="innerHTML">Tout marquer lu</button>
+  </form>
+  {% endif %}
+  <div id="liste-notifs">
+    {% include "notifications_liste.html" %}
+  </div>
+</section>
+<section class="card">
+  <h2>Courriel</h2>
+  <p class="muted">Sans serveur SMTP, le centre de notifications suffit. Le message ne contient que le poste, le service, le logiciel, la CVE et un lien interne.</p>
+  <form method="post" action="/notifications/preferences" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Adresse <input type="email" name="email" value="{{ preference.email }}" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="immediat" {% if preference.immediat %}checked{% endif %}> Alertes immédiates</label>
+    <label class="check"><input type="checkbox" name="synthese" {% if preference.synthese %}checked{% endif %}> Synthèse quotidienne</label>
+    <label class="check"><input type="checkbox" name="rapport" {% if preference.rapport %}checked{% endif %}> Rapport de direction</label>
+    <button type="submit">Enregistrer mes préférences</button>
+  </form>
 </section>
 {% endblock %}

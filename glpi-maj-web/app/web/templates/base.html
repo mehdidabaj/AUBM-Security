@@ -25,6 +25,9 @@
   <p class="notice notice-quiet banner">Connexion non chiffrée</p>
   {% endif %}
   {% if user %}
+  {% if crise %}
+  <p class="crise-bandeau"><a href="/crise">Mode crise{% if crise.nombre > 1 %} : {{ crise.nombre }} failles{% else %} : {{ crise.titre }}{% endif %}</a></p>
+  {% endif %}
   <div class="shell">
     <aside class="sidebar" id="navigation">
       <p class="brand">Mises à jour</p>
@@ -38,6 +41,7 @@
           <a href="/retards" {% if request.url.path.startswith("/retards") %}class="active" aria-current="page"{% endif %}>En retard</a>
           <a href="/mes-actions" {% if request.url.path.startswith("/mes-actions") %}class="active" aria-current="page"{% endif %}>Mes actions</a>
           <a href="/campagnes" {% if request.url.path.startswith("/campagnes") %}class="active" aria-current="page"{% endif %}>Campagnes</a>
+          <a href="/crise" {% if request.url.path.startswith("/crise") %}class="active" aria-current="page"{% endif %}>Crise</a>
         </details>
         <details open>
           <summary>Sécurité</summary>
@@ -78,10 +82,7 @@
           <button type="submit" class="compact" hx-post="/verification" hx-target="#verif-lancement" hx-swap="outerHTML" hx-disabled-elt="this" hx-indicator="this"{% if verif_en_cours %} disabled{% endif %}>Lancer une vérification</button>
         </form>
         {% endif %}
-        <a class="cloche" href="/notifications" aria-label="Notifications, aucune non lue">
-          <span aria-hidden="true">🔔</span>
-          <span class="compteur">0</span>
-        </a>
+        {% include "cloche.html" %}
         <details class="compte">
           <summary>{{ user.username }} <span class="role">{{ user.role }}</span></summary>
           <form method="post" action="/deconnexion">

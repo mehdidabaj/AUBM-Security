@@ -37,6 +37,8 @@ def _no_store(response: HTMLResponse) -> HTMLResponse:
 def render(request: Request, name: str, status_code: int = 200, **context) -> HTMLResponse:
     db = request.app.state.SessionLocal()
     verif_en_cours = False
+    non_lues = 0
+    crise = None
     try:
         user = current_user(request, db)
         from app.settings_store import get_setting
@@ -54,6 +56,14 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
 
             courant = visible_run(db)
             verif_en_cours = courant is not None and courant.status == "running"
+            try:
+                from app.notifications import compteur, crise_bandeau
+
+                non_lues = compteur(db, user)
+                crise = crise_bandeau(db)
+            except Exception:
+                non_lues = 0
+                crise = None
     finally:
         db.close()
     from app.presentation import ICONES
@@ -74,6 +84,8 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
         "donnees_exemple": _donnees_exemple(request),
         "verification_automatique": verification_automatique,
         "https_actif": bool(request.app.state.settings.https_enabled),
+        "non_lues": non_lues,
+        "crise": crise,
     }
     payload.update(context)
     response = _templates(request).TemplateResponse(request, name, payload, status_code=status_code)
