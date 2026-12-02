@@ -13,6 +13,7 @@ HEADERS = [
     "Titre",
     "Date (GMT)",
     "Type",
+    "Exploitée (KEV)",
     "CVE",
     "État",
     "Poste",
@@ -23,7 +24,7 @@ HEADERS = [
     "Remarque",
     "Lien CERT-FR",
 ]
-WIDTHS = [24, 50, 12, 8, 30, 12, 22, 22, 32, 18, 50, 40, 45]
+WIDTHS = [24, 50, 12, 8, 14, 30, 12, 22, 22, 32, 18, 50, 40, 45]
 FILLS = {"Touché": "F8D7DA", "À vérifier": "FFF3CD"}
 
 
@@ -46,9 +47,9 @@ def workbook(rows: list[list[str]]) -> bytes:
         cell.alignment = Alignment(vertical="center")
     for row in rows:
         sheet.append([_safe(value) for value in row])
-        fill = FILLS.get(row[5])
+        fill = FILLS.get(row[6])
         if fill:
-            sheet.cell(row=sheet.max_row, column=6).fill = PatternFill("solid", fgColor=fill)
+            sheet.cell(row=sheet.max_row, column=7).fill = PatternFill("solid", fgColor=fill)
     for index, width in enumerate(WIDTHS, start=1):
         sheet.column_dimensions[get_column_letter(index)].width = width
     sheet.freeze_panes = "A2"

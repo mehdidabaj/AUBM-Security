@@ -3,7 +3,7 @@ description: Règles du projet glpi-maj-web (version simple)
 alwaysApply: true
 ---
 
-- L'application reste SIMPLE : GLPI (lecture seule) + bulletins CERT-FR, vérification lancée à la main, 4 écrans
+- L'application reste SIMPLE : GLPI (lecture seule) + bulletins CERT-FR (+ catalogue CISA KEV pour signaler les failles exploitées), vérification lancée à la main, 4 écrans
   (tableau de bord, bulletins, postes, paramètres) et un export Excel. N'ajoutez aucune source, aucune tâche
   automatique ni aucun service sans demande explicite.
 - Jamais « non touché » par défaut : version illisible, plage non lue ou correspondance douteuse = « à vérifier ».

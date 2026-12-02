@@ -14,7 +14,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import certfr
+from app import certfr, kev
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
@@ -102,6 +102,8 @@ def run(settings: Settings, verification_id: int) -> None:
     try:
         notes = []
         notes.append(_step_certfr(settings, connection, progress))
+        progress.check()
+        notes.append(_step_kev(settings, connection, progress))
         progress.check()
         _step_glpi(settings, connection, progress)
         progress.check()
@@ -228,7 +230,7 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if settings.demo:
         _replace_bulletins(connection, demo_bulletins(now))
-        progress.update("Bulletins CERT-FR (démonstration)", 1, 1, 0, 45)
+        progress.update("Bulletins CERT-FR (démonstration)", 1, 1, 0, 40)
         return ""
     known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins")}
     try:
@@ -236,7 +238,7 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
             known,
             months=settings.certfr_months,
             now=now,
-            on_progress=lambda done, total: progress.update("Lecture des bulletins CERT-FR", done, total, 2, 45),
+            on_progress=lambda done, total: progress.update("Lecture des bulletins CERT-FR", done, total, 2, 40),
             should_stop=progress.stop_requested,
         )
     except certfr.CertfrError as error:
@@ -247,6 +249,48 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
     _replace_bulletins(connection, bulletins)
     if stats["echecs"]:
         return f"{stats['echecs']} bulletins CERT-FR n'ont pas pu être lus et seront relus à la prochaine vérification."
+    return ""
+
+
+# --- Étape 1 bis : failles exploitées (CISA KEV) ----------------------------------------
+
+DEMO_KEV = {
+    "CVE-2026-0001": {"date_added": "2026-11-30", "ransomware": False, "name": "Démonstration : faille Edge exploitée"},
+    "CVE-2026-0002": {"date_added": "2026-11-29", "ransomware": True, "name": "Démonstration : faille Chrome exploitée"},
+}
+
+
+def _replace_kev(connection: sqlite3.Connection, entries: dict[str, dict]) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM kev")
+        connection.executemany(
+            "INSERT INTO kev(cve, date_added, ransomware, name) VALUES (?, ?, ?, ?)",
+            [(cve, item["date_added"], 1 if item["ransomware"] else 0, item["name"]) for cve, item in entries.items()],
+        )
+        set_meta(connection, "kev_mis_a_jour", now_text())
+        set_meta(connection, "kev_erreur", "")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _step_kev(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
+    if not settings.kev_enabled:
+        return ""
+    progress.update("Lecture du catalogue des failles exploitées (CISA KEV)", 0, 0, 40, 45)
+    if settings.demo:
+        _replace_kev(connection, DEMO_KEV)
+        return ""
+    try:
+        entries = kev.fetch()
+    except kev.KevError as error:
+        set_meta(connection, "kev_erreur", str(error))
+        connection.commit()
+        return f"CISA KEV non actualisé ({error})."
+    _replace_kev(connection, entries)
+    progress.update("Catalogue des failles exploitées lu", 1, 1, 40, 45)
     return ""
 
 

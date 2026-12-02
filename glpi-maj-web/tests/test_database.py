@@ -124,3 +124,32 @@ def test_settings_ignore_old_keys(tmp_path, monkeypatch):
     assert settings.certfr_months == 6
     assert settings.demo is False
     assert read_env_file(tmp_path / "absent") == {}
+
+
+def test_kev_failure_keeps_previous_catalogue(tmp_path, monkeypatch):
+    import app.certfr as certfr
+    import app.kev as kev
+    from app.verification import _step_kev
+
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    start(settings, "test", background=False)
+    connection = connect(settings.database_path)
+    before = connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
+    assert before == 2
+
+    class Progress:
+        def update(self, *args):
+            pass
+
+    real = make_settings(tmp_path, glpi_app_token="a", glpi_user_token="b")
+
+    def offline(get=None):
+        raise kev.KevError("hors ligne")
+
+    monkeypatch.setattr(kev, "fetch", offline)
+    note = _step_kev(real, connection, Progress())
+    assert "hors ligne" in note
+    assert connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0] == before
+    assert connection.execute("SELECT value FROM meta WHERE key = 'kev_erreur'").fetchone()[0] == "hors ligne"
+    connection.close()

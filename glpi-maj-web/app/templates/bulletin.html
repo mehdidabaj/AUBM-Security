@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% from "_bulletin.html" import details, kind_badge with context %}
+{% from "_bulletin.html" import details, kind_badge, kev_badge with context %}
 {% block title %}{{ item.reference }} · Suivi des mises à jour du parc{% endblock %}
 {% block content %}
 <p><a href="/bulletins">← Bulletins</a></p>
-<h1>{{ item.reference }} {{ kind_badge(item.kind) }}</h1>
+<h1>{{ item.reference }} {{ kind_badge(item.kind) }} {{ kev_badge(item) }}</h1>
 <p class="titre-bulletin">{{ item.title }}</p>
 <section class="carte">
   {{ details(item, item.postes) }}
