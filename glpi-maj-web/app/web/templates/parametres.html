@@ -33,6 +33,21 @@
 </section>
 
 <section class="card">
+  <h2>Score et délais</h2>
+  <p class="muted">Les poids sont des points, plafonnés à 100 au total. Les délais sont en jours. Un poste vital ou accessible depuis l'extérieur a un délai divisé par deux.</p>
+  <form method="post" action="/parametres/risque" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for cle, libelle in poids_libelles %}
+    <label>{{ libelle }} <input type="number" min="0" max="100" name="poids_{{ cle }}" value="{{ poids[cle] }}"></label>
+    {% endfor %}
+    {% for cle, libelle in [("kev", "KEV ou alerte"), ("critique", "Critique"), ("important", "Important"), ("faible", "Faible")] %}
+    <label>Délai {{ libelle }} <input type="number" min="1" max="365" name="delai_{{ cle }}" value="{{ delais[cle] }}"></label>
+    {% endfor %}
+    <button type="submit">Enregistrer le score</button>
+  </form>
+</section>
+
+<section class="card">
   <h2>Service web</h2>
   <p>Processus Uvicorn : {{ web_workers }}. Le réglage <code>WEB_WORKERS</code> (défaut 2) est lu au démarrage du service. Les tâches longues sont prises par <code>glpi-maj-web-taches</code> lorsque <code>TACHES_EXTERNE</code> vaut oui.</p>
 </section>

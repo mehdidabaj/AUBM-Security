@@ -19,7 +19,8 @@ def test_chrome_recherche_et_fiche(client, admin):
     assert "Lancer une vérification" in page.text
     assert "heure GMT" in page.text
     assert "Postes les plus à risque" in page.text
-    assert "Aucun délai n'est calculé" in page.text
+    assert "action(s) en retard" in page.text
+    assert "Voir les délais" in page.text
     recherche = client.get("/recherche?q=chrome")
     assert recherche.status_code == 200
     assert "Chrome" in recherche.text or "chrome" in recherche.text.lower()

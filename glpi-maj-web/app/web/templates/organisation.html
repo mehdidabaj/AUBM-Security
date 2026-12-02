@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Organisation{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Organisation</h1>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  <p class="muted">Un serveur est Haute par défaut, les autres postes sont Normaux, et l'exposition est Interne. Le réglage du poste l'emporte sur celui du service.</p>
+  <table>
+    <thead><tr><th>Service</th><th>Criticité</th><th>Exposition</th><th>Responsable</th><th></th></tr></thead>
+    <tbody>
+      {% for service in services %}
+      <tr>
+        <td>{{ service.nom }}</td>
+        <td colspan="4">
+          <form method="post" action="/organisation" class="filters">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="genre" value="service">
+            <input type="hidden" name="cle" value="{{ service.nom }}">
+            <select name="criticite">
+              <option value="">Par défaut</option>
+              {% for cle, libelle in criticites %}
+              <option value="{{ cle }}" {% if service.criticite == cle %}selected{% endif %}>{{ libelle }}</option>
+              {% endfor %}
+            </select>
+            <select name="exposition">
+              <option value="">Par défaut</option>
+              {% for cle, libelle in expositions %}
+              <option value="{{ cle }}" {% if service.exposition == cle %}selected{% endif %}>{{ libelle }}</option>
+              {% endfor %}
+            </select>
+            <input name="responsable" value="{{ service.responsable }}" placeholder="Responsable">
+            <button type="submit">Enregistrer</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.settings_store import get_setting, set_setting
@@ -306,6 +306,8 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     from app.sources.service import enabled_sources
 
     enabled = enabled_sources(db)
+    from app.actions.risque import POIDS, _LIBELLES_POINTS, delais_de, poids_de
+
     return render(
         request,
         "parametres.html",
@@ -313,6 +315,9 @@ def parametres(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         sources=[{"cle": key, "libelle": label, "actif": key in enabled} for key, label in SOURCE_LABELS],
         message=request.query_params.get("message", ""),
         web_workers=request.app.state.settings.web_workers,
+        poids=poids_de(db),
+        delais=delais_de(db),
+        poids_libelles=[(cle, _LIBELLES_POINTS[cle]) for cle in POIDS],
     )
 
 
@@ -644,6 +649,300 @@ def audit(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
 
     events = list(db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(200)))
     return render(request, "audit.html", events=events)
+
+
+@router.post("/parametres/risque")
+async def sauver_risque(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.actions.risque import DELAIS, POIDS, delais_de_dict, enregistrer_reglages, poids_de_dict
+    from app.auditlog import record_audit
+    from app.glpi.service import latest_successful
+    from app.actions.risque import assurer_risque
+
+    try:
+        poids = poids_de_dict({cle: form.get(f"poids_{cle}") for cle in POIDS})
+        delais = delais_de_dict({cle: form.get(f"delai_{cle}") for cle in DELAIS})
+    except (TypeError, ValueError):
+        return _retour("Les poids et les délais doivent être des nombres.")
+    enregistrer_reglages(db, poids, delais)
+    record_audit(db, category="parametre", account=user.username, summary="Score et délais enregistrés")
+    db.commit()
+    run = latest_successful(db)
+    if run is not None:
+        from app.models.risque import ScorePoste
+
+        db.execute(delete(ScorePoste))
+        db.commit()
+        assurer_risque(db, run)
+    return _retour("Score et délais enregistrés.")
+
+
+@router.get("/retards", response_class=HTMLResponse)
+def retards(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    from app.actions.risque import assurer_risque, lister_echeances
+    from app.glpi.service import visible_run
+
+    run = visible_run(db)
+    if run is None:
+        return render(request, "retards.html", lignes=[])
+    assurer_risque(db, run)
+    return render(request, "retards.html", lignes=lister_echeances(db, run.id))
+
+
+@router.get("/mes-actions", response_class=HTMLResponse)
+def mes_actions(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    user = require_user(request, db)
+    from app.actions.risque import assurer_risque
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.models.risque import Assignation, Portee
+    from app.web.queries import actions_by_computer
+
+    run = visible_run(db)
+    if run is None:
+        return render(request, "mes_actions.html", lignes=[])
+    assurer_risque(db, run)
+    grouped = actions_by_computer(db, run)
+    postes = list(db.scalars(select(ComputerRecord).where(ComputerRecord.check_run_id == run.id)))
+    services = {
+        ligne.cle
+        for ligne in db.scalars(select(Portee).where(Portee.genre == "service", Portee.responsable == user.username))
+    }
+    postes_responsable = {
+        int(ligne.cle)
+        for ligne in db.scalars(select(Portee).where(Portee.genre == "poste", Portee.responsable == user.username))
+        if ligne.cle.isdigit()
+    }
+    postes_assignes = {
+        int(ligne.cle)
+        for ligne in db.scalars(select(Assignation).where(Assignation.genre == "poste", Assignation.assignee == user.username))
+        if ligne.cle.isdigit()
+    }
+    actions_assignees = {
+        ligne.cle
+        for ligne in db.scalars(select(Assignation).where(Assignation.genre == "action", Assignation.assignee == user.username))
+    }
+    lignes = []
+    for poste in postes:
+        for action in grouped.get(poste.glpi_id, []):
+            raisons = []
+            if poste.group_name in services or poste.glpi_id in postes_responsable:
+                raisons.append("responsable")
+            if poste.glpi_id in postes_assignes:
+                raisons.append("poste assigné")
+            if action.action_key in actions_assignees:
+                raisons.append("action assignée")
+            if raisons:
+                lignes.append(
+                    {"glpi_id": poste.glpi_id, "nom": poste.name, "titre": action.title, "raison": ", ".join(raisons)}
+                )
+    lignes.sort(key=lambda ligne: (ligne["nom"].lower(), ligne["titre"].lower()))
+    return render(request, "mes_actions.html", lignes=lignes)
+
+
+@router.get("/campagnes", response_class=HTMLResponse)
+def campagnes(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db)
+    return render(request, "campagnes.html", **_contexte_campagnes(request, db))
+
+
+@router.post("/campagnes")
+async def creer_une_campagne(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    form = await request.form()
+    from datetime import datetime
+
+    from app.actions.risque import creer_campagne
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.web.queries import actions_by_computer
+
+    run = visible_run(db)
+    if run is None:
+        return RedirectResponse("/campagnes", status_code=303)
+    service = str(form.get("service") or "").strip()
+    grouped = actions_by_computer(db, run)
+    cles = []
+    for poste in db.scalars(select(ComputerRecord).where(ComputerRecord.check_run_id == run.id)):
+        if service and poste.group_name != service:
+            continue
+        cles.extend(action.action_key for action in grouped.get(poste.glpi_id, []))
+    texte = str(form.get("date_cible") or "").strip()
+    date_cible = None
+    if texte:
+        try:
+            date_cible = datetime.strptime(texte, "%Y-%m-%d")
+        except ValueError:
+            date_cible = None
+    creer_campagne(db, str(form.get("titre") or ""), str(form.get("responsable") or ""), date_cible, cles, user.username)
+    db.commit()
+    return RedirectResponse("/campagnes?message=Campagne créée.", status_code=303)
+
+
+@router.post("/campagnes/{campagne_id}/cloture")
+async def cloturer_campagne(campagne_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    from app.auditlog import record_audit
+    from app.models.risque import Campagne
+
+    ligne = db.get(Campagne, campagne_id)
+    if ligne is None:
+        raise HTTPException(status_code=404, detail="Campagne introuvable.")
+    ligne.cloturee = 1
+    record_audit(db, category="campagne", account=user.username, summary=f"Campagne clôturée : {ligne.titre}")
+    db.commit()
+    return RedirectResponse("/campagnes?message=Campagne clôturée.", status_code=303)
+
+
+@router.get("/organisation", response_class=HTMLResponse)
+def organisation(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    require_user(request, db, "admin")
+    return render(request, "organisation.html", **_contexte_organisation(db, request.query_params.get("message", "")))
+
+
+@router.post("/organisation")
+async def sauver_organisation(request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.actions.risque import sauver_portee
+    from app.auditlog import record_audit
+    from app.glpi.service import latest_successful
+    from app.models.risque import ScorePoste
+
+    try:
+        sauver_portee(
+            db,
+            str(form.get("genre") or ""),
+            str(form.get("cle") or ""),
+            str(form.get("criticite") or ""),
+            str(form.get("exposition") or ""),
+            str(form.get("responsable") or ""),
+        )
+    except ValueError as exc:
+        return RedirectResponse(f"/organisation?message={exc}", status_code=303)
+    record_audit(db, category="organisation", account=user.username, summary=f"Portée {form.get('genre')} {form.get('cle')}")
+    db.execute(delete(ScorePoste))
+    db.commit()
+    run = latest_successful(db)
+    if run is not None:
+        from app.actions.risque import assurer_risque
+
+        assurer_risque(db, run)
+    return RedirectResponse("/organisation?message=Portée enregistrée.", status_code=303)
+
+
+@router.post("/postes/{glpi_id}/portee")
+async def sauver_portee_poste(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "admin")
+    form = await request.form()
+    from app.actions.risque import sauver_portee
+    from app.auditlog import record_audit
+    from app.models.risque import ScorePoste
+
+    sauver_portee(db, "poste", str(glpi_id), str(form.get("criticite") or ""), str(form.get("exposition") or ""), "")
+    record_audit(db, category="organisation", account=user.username, summary=f"Portée du poste {glpi_id}")
+    db.execute(delete(ScorePoste))
+    db.commit()
+    return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
+
+
+@router.post("/postes/{glpi_id}/assignation")
+async def assigner(glpi_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    await enforce_csrf(request, db)
+    user = require_user(request, db, "technicien")
+    form = await request.form()
+    from app.actions.risque import sauver_assignation
+    from app.auditlog import record_audit
+
+    genre = str(form.get("genre") or "action")
+    cle = str(form.get("cle") or glpi_id)
+    sauver_assignation(db, genre, cle, str(form.get("assignee") or ""))
+    record_audit(db, category="assignation", account=user.username, summary=f"Assignation {genre} {cle}")
+    db.commit()
+    return RedirectResponse(f"/postes/{glpi_id}", status_code=303)
+
+
+def _contexte_campagnes(request: Request, db: Session) -> dict:
+    from app.actions.risque import assurer_risque, progression
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.models.risque import Campagne
+    from app.web.queries import actions_by_computer
+
+    run = visible_run(db)
+    services = []
+    ouvertes: set[str] = set()
+    if run is not None:
+        assurer_risque(db, run)
+        services = list(
+            db.scalars(
+                select(ComputerRecord.group_name)
+                .where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name != "")
+                .distinct()
+                .order_by(ComputerRecord.group_name)
+            )
+        )
+        for actions in actions_by_computer(db, run).values():
+            ouvertes.update(action.action_key for action in actions)
+    lignes = []
+    for campagne in db.scalars(select(Campagne).order_by(Campagne.id.desc())):
+        etat = progression(campagne, ouvertes)
+        lignes.append(
+            {
+                "id": campagne.id,
+                "titre": campagne.titre,
+                "origine": campagne.origine,
+                "responsable": campagne.responsable,
+                "date_cible": campagne.date_cible,
+                "cloturee": bool(campagne.cloturee),
+                **etat,
+            }
+        )
+    return {"campagnes": lignes, "services": services, "message": request.query_params.get("message", "")}
+
+
+def _contexte_organisation(db: Session, message: str) -> dict:
+    from app.actions.risque import CRITICITES, EXPOSITIONS, LIBELLES_CRITICITE, LIBELLES_EXPOSITION
+    from app.glpi.service import visible_run
+    from app.models.inventory import ComputerRecord
+    from app.models.risque import Portee
+
+    run = visible_run(db)
+    noms = []
+    if run is not None:
+        noms = list(
+            db.scalars(
+                select(ComputerRecord.group_name)
+                .where(ComputerRecord.check_run_id == run.id, ComputerRecord.group_name != "")
+                .distinct()
+                .order_by(ComputerRecord.group_name)
+            )
+        )
+    portees = {(ligne.genre, ligne.cle): ligne for ligne in db.scalars(select(Portee))}
+    services = []
+    for nom in noms:
+        ligne = portees.get(("service", nom))
+        services.append(
+            {
+                "nom": nom,
+                "criticite": ligne.criticite if ligne else "",
+                "exposition": ligne.exposition if ligne else "",
+                "responsable": ligne.responsable if ligne else "",
+            }
+        )
+    return {
+        "services": services,
+        "message": message,
+        "criticites": [(cle, LIBELLES_CRITICITE[cle]) for cle in CRITICITES],
+        "expositions": [(cle, LIBELLES_EXPOSITION[cle]) for cle in EXPOSITIONS],
+    }
 
 
 def _retour(message: str) -> RedirectResponse:

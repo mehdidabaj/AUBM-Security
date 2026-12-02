@@ -74,6 +74,9 @@ def compute_check(db: Session, run: CheckRun, previous: CheckRun | None = None) 
     from app.history import constater_corrections
 
     constater_corrections(db, run, previous, created, computers)
+    from app.actions.risque import enregistrer_risque
+
+    enregistrer_risque(db, run, computers, created)
     db.commit()
     return created
 

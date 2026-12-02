@@ -35,6 +35,9 @@
           <a href="/" {% if request.url.path == "/" %}class="active" aria-current="page"{% endif %}>Tableau de bord</a>
           <a href="/postes" {% if request.url.path.startswith("/postes") %}class="active" aria-current="page"{% endif %}>Postes</a>
           <a href="/mises-a-jour" {% if request.url.path.startswith("/mises-a-jour") %}class="active" aria-current="page"{% endif %}>Par logiciel</a>
+          <a href="/retards" {% if request.url.path.startswith("/retards") %}class="active" aria-current="page"{% endif %}>En retard</a>
+          <a href="/mes-actions" {% if request.url.path.startswith("/mes-actions") %}class="active" aria-current="page"{% endif %}>Mes actions</a>
+          <a href="/campagnes" {% if request.url.path.startswith("/campagnes") %}class="active" aria-current="page"{% endif %}>Campagnes</a>
         </details>
         <details open>
           <summary>Sécurité</summary>
@@ -48,6 +51,7 @@
           <summary>Administration</summary>
           <a href="/parametres" {% if request.url.path.startswith("/parametres") %}class="active" aria-current="page"{% endif %}>Paramètres</a>
           <a href="/guides" {% if request.url.path.startswith("/guides") %}class="active" aria-current="page"{% endif %}>Guides</a>
+          <a href="/organisation" {% if request.url.path.startswith("/organisation") %}class="active" aria-current="page"{% endif %}>Organisation</a>
           <a href="/audit" {% if request.url.path.startswith("/audit") %}class="active" aria-current="page"{% endif %}>Journal d'audit</a>
         </details>
         {% endif %}

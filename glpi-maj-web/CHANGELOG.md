@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Score de risque 0-100, délais, criticité et exposition par service ou par poste, assignation et campagnes.
 - Une version corrigée constatée dans GLPI sort du plan. L'historique distingue « Corrigé automatiquement » et « Corrigé et confirmé ». Un retour de version rouvre l'action.
 - Plan d'action par poste : commande à copier, durée, redémarrage, lien officiel. Guides surchargeables par l'administrateur. Script à relire, jamais exécuté. Fiches PDF. « Marquer comme fait » attend le prochain inventaire.
 - Les tâches longues vont dans une file lue par `glpi-maj-web-taches`. Uvicorn a 2 processus. Les pages restent sous les objectifs de `docs/PERFORMANCE.md`, y compris pendant une vérification.

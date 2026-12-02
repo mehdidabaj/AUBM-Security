@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Mes actions{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Mes actions</h1>
+  <p class="muted">Actions des services dont vous êtes responsable, et celles qui vous sont assignées.</p>
+  {% if lignes %}
+  <table>
+    <thead><tr><th>Poste</th><th>Action</th><th>Pourquoi</th></tr></thead>
+    <tbody>
+      {% for ligne in lignes %}
+      <tr>
+        <td><a href="/postes/{{ ligne.glpi_id }}">{{ ligne.nom }}</a></td>
+        <td>{{ ligne.titre }}</td>
+        <td>{{ ligne.raison }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Aucune action ne vous est assignée.</p>
+  {% endif %}
+</section>
+{% endblock %}

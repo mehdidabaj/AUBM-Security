@@ -83,11 +83,11 @@
   </article>
   <article class="card">
     <h2>Postes les plus à risque</h2>
-    <p class="muted">Classés par priorité, en attendant le score de 0 à 100.</p>
+    <p class="muted">Classés par le score de 0 à 100.</p>
     {% if data.top_postes %}
     <ol class="liste">
       {% for poste in data.top_postes %}
-      <li><a href="/postes/{{ poste.glpi_id }}">{{ poste.nom }}</a> {% with cle=poste.priorite %}{% include "badge.html" %}{% endwith %} <span class="muted">{{ poste.service }}</span></li>
+      <li><a href="/postes/{{ poste.glpi_id }}">{{ poste.nom }}</a> {% with cle=poste.priorite %}{% include "badge.html" %}{% endwith %} <strong>{{ poste.score }}</strong> <span class="muted">{{ poste.service }}</span></li>
       {% endfor %}
     </ol>
     {% else %}
@@ -130,7 +130,16 @@
     <p class="empty">Aucune faille KEV sur le parc.</p>
     {% endif %}
     <h2>Actions en retard</h2>
-    <p class="empty">Aucun délai n'est calculé pour l'instant.</p>
+    <p>{{ data.retards }} action(s) en retard. <a href="/retards">Voir les délais</a></p>
+    {% if data.echeances %}
+    <ul class="liste">
+      {% for ligne in data.echeances %}
+      <li><a href="/postes/{{ ligne.glpi_id }}">{{ ligne.nom }}</a> — {{ ligne.titre }} <span class="muted">{{ ligne.libelle }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Aucune action en retard.</p>
+    {% endif %}
   </article>
 </section>
 
