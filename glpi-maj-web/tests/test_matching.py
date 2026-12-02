@@ -339,6 +339,6 @@ def test_windows_10_touched_asks_for_migration():
     poste = {"os_name": "Microsoft Windows 10 Professionnel", "os_version": "22H2", "software": []}
     late = matcher.evaluate(dict(poste, os_build="19045.6456"))["W"][0]
     assert late.status == TOUCHE and late.target == "Windows 11 (migration)"
-    assert "ESU" in late.reason and "19045.7846" in late.reason
+    assert "ESU" in late.reason and "19045.7846" in late.ranges
     # Poste inscrit à ESU et à jour : non touché.
     assert matcher.evaluate(dict(poste, os_build="19045.7846"))["W"][0].status == NON_TOUCHE
