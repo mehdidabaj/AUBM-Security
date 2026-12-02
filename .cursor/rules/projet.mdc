@@ -4,10 +4,10 @@ alwaysApply: true
 ---
 
 - L'application reste SIMPLE : GLPI (lecture seule) + bulletins CERT-FR (+ catalogue CISA KEV pour signaler les failles exploitées), vérification lancée à la main, 4 écrans
-  (tableau de bord, bulletins, postes, paramètres) et un export Excel. N'ajoutez aucune source, aucune tâche
+  (tableau de bord, bulletins, postes, paramètres), un export Excel par bulletin et des rapports PDF / Excel par service. N'ajoutez aucune source, aucune tâche
   automatique ni aucun service sans demande explicite.
 - Jamais « non touché » par défaut : version illisible, plage non lue ou correspondance douteuse = « à vérifier ».
-- Dépendances limitées à uvicorn, jinja2, openpyxl (et bcrypt pour relire les anciens mots de passe).
+- Dépendances limitées à uvicorn, jinja2, openpyxl, reportlab (et bcrypt pour relire les anciens mots de passe).
   Base SQLite via la bibliothèque standard. Pas de CDN, pas de script ni de style en ligne (CSP stricte).
 - Toute modification passe par une branche et une pull request ; `python3 -m pytest` doit réussir avant la fusion.
 - `deploy/update.sh` doit rester rejouable, sauvegarder la base avant tout, ne jamais modifier

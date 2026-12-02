@@ -58,3 +58,85 @@ def workbook(rows: list[list[str]]) -> bytes:
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+SERVICE_HEADERS = [
+    "Service",
+    "Poste",
+    "État",
+    "Exploitée (KEV)",
+    "Bulletin",
+    "Type",
+    "Date",
+    "Titre",
+    "Logiciel",
+    "Version installée",
+    "Versions vulnérables",
+    "Remarque",
+    "Lien CERT-FR",
+]
+SERVICE_WIDTHS = [22, 22, 12, 14, 24, 8, 12, 50, 32, 18, 50, 40, 45]
+
+
+def _header(sheet, labels: list[str]) -> None:
+    sheet.append(labels)
+    for cell in sheet[sheet.max_row]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F3A5F")
+
+
+def workbook_by_service(report: dict) -> bytes:
+    """Classeur par service : une feuille de résumé, puis le détail poste / bulletin trié par service."""
+    book = Workbook()
+    summary = book.active
+    summary.title = "Résumé par service"
+    _header(summary, ["Service", "Postes", "Touchés", "Touchés par une faille exploitée", "À vérifier"])
+    for item in report["services"]:
+        summary.append([_safe(item["service"]), item["postes"], item["touches"], item["exploites"], item["a_verifier"]])
+    totals = report["totals"]
+    summary.append(["Total", totals["postes"], totals["touches"], totals["exploites"], totals["a_verifier"]])
+    for cell in summary[summary.max_row]:
+        cell.font = Font(bold=True)
+    for letter, width in zip("ABCDE", (30, 10, 10, 30, 12)):
+        summary.column_dimensions[letter].width = width
+    summary.freeze_panes = "A2"
+
+    detail = book.create_sheet("Détail par service")
+    _header(detail, SERVICE_HEADERS)
+    count = 0
+    for item in report["services"]:
+        for row in report["groups"].get(item["service"], []):
+            detail.append(
+                [
+                    _safe(value)
+                    for value in (
+                        item["service"],
+                        row["poste"],
+                        row["etat"],
+                        "Oui" if row["exploitee"] else "",
+                        row["reference"],
+                        row["kind"],
+                        row["date"],
+                        row["title"],
+                        row["software"],
+                        row["version"],
+                        row["ranges"],
+                        row["reason"],
+                        row["url"],
+                    )
+                ]
+            )
+            count += 1
+            fill = FILLS.get(row["etat"])
+            if fill:
+                detail.cell(row=detail.max_row, column=3).fill = PatternFill("solid", fgColor=fill)
+            if row["exploitee"]:
+                detail.cell(row=detail.max_row, column=4).font = Font(bold=True, color="5C0B0B")
+    for index, width in enumerate(SERVICE_WIDTHS, start=1):
+        detail.column_dimensions[get_column_letter(index)].width = width
+    detail.freeze_panes = "C2"
+    if count:
+        detail.auto_filter.ref = f"A1:{get_column_letter(len(SERVICE_HEADERS))}{count + 1}"
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()

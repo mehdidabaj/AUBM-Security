@@ -213,3 +213,35 @@ def test_kev_can_be_disabled(tmp_path):
     assert connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0] == 0
     connection.close()
     assert "Exploitée ·" not in client.get("/bulletins").text
+
+
+def test_service_reports(client, settings):
+    from pypdf import PdfReader
+
+    client.login("lecteur", "MotDePasseLecteur-2026")
+    run_check_as_admin(client, settings)
+    pdf = client.get("/export/services.pdf")
+    assert pdf.status == 200 and pdf.body.startswith(b"%PDF")
+    assert "rapport-par-service" in pdf.header("content-disposition")
+    text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.body)).pages).replace("-\n", "-")
+    assert "Résumé par service" in text and "Comptabilité" in text and "PC-COMPTA-01" in text
+    assert "EXPLOITÉE" in text and "CERTFR-DEMO-ALE-0001" in text
+    one = client.get("/export/services.pdf?service=Comptabilit%C3%A9")
+    one_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(one.body)).pages)
+    assert "PC-COMPTA-01" in one_text and "PC-LAB-01" not in one_text
+    xlsx = client.get("/export/services.xlsx")
+    book = load_workbook(io.BytesIO(xlsx.body))
+    assert book.sheetnames == ["Résumé par service", "Détail par service"]
+    summary = list(book["Résumé par service"].iter_rows(values_only=True))
+    assert summary[-1][0] == "Total" and summary[-1][1] == 20
+    detail = list(book["Détail par service"].iter_rows(values_only=True))
+    services = [row[0] for row in detail[1:]]
+    assert services == sorted(services, key=lambda name: [s[0] for s in summary[1:-1]].index(name))
+    assert any(row[1] == "PC-COMPTA-01" and row[3] == "Oui" for row in detail[1:])
+    assert client.get("/postes?service=Comptabilit%C3%A9").text.count("/export/services.pdf?service=Comptabilit%C3%A9") == 1
+
+
+def run_check_as_admin(client, settings):
+    admin = Client(client.app)
+    admin.login("admin", "MotDePasseAdmin-2026")
+    run_check(admin, settings)
