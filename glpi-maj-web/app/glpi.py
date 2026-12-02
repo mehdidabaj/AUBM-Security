@@ -75,19 +75,23 @@ def _error_code(text: str) -> str | None:
 
 
 def windows_build(kernel: object, service_pack: object) -> str:
-    """Build Windows complet : « 26300.9711 ».
+    """Build Windows complet : « 26300.10075 ».
 
-    L'agent GLPI met le numéro de build dans la version du noyau (10.0.26300) et, depuis la
-    version 1.5, la révision du correctif (UBR) dans le champ « service pack » de GLPI.
+    L'agent GLPI met le numéro de build dans la version du noyau (10.0.26300) et la révision du
+    correctif (UBR) dans le champ « service pack » de GLPI, sous la forme « 26300.10075 »,
+    « 10.0.26300.10075 », « 10075 » ou « UBR 10075 » selon les versions de l'agent.
     """
     build = extract_build(kernel)
     if not build or "." in build or not build.isdigit():
         return build
     pack = _label(service_pack)
-    if pack and "service pack" not in pack.lower():
-        digits = re.fullmatch(r"(?:UBR\s*)?(\d{1,6})", pack.strip(), flags=re.IGNORECASE)
-        if digits:
-            return f"{build}.{int(digits.group(1))}"
+    if not pack or "service pack" in pack.lower():
+        return build
+    numbers = [int(value) for value in re.findall(r"\d+", pack)]
+    if len(numbers) == 1 and re.fullmatch(r"(?:UBR\s*)?\d{1,6}", pack.strip(), flags=re.IGNORECASE):
+        return f"{build}.{numbers[0]}"
+    if len(numbers) >= 2 and numbers[-2] == int(build):
+        return f"{build}.{numbers[-1]}"
     return build
 
 
