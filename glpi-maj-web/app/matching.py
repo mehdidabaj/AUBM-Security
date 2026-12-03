@@ -550,6 +550,17 @@ def select_versions(catalog: Catalog, software: list[dict], identity=None) -> Ve
             kept.extend(packaged)
             items = [item for item in items if item not in packaged]
             readable = [item for item in readable if item not in packaged]
+        # Même logiciel remonté deux fois avec la même version (« PowerShell 7-x64 » et
+        # « PowerShell 7.6.9.0-x64 ») : une seule ligne suffit.
+        seen: set = set()
+        unique_items = []
+        for item in items:
+            mark = version_key(item.get("version")) or ("texte", clean(item.get("version")))
+            if mark not in seen:
+                seen.add(mark)
+                unique_items.append(item)
+        items = unique_items
+        readable = [item for item in readable if item in items]
         versions = {version_key(item.get("version")) for item in readable}
         if len(items) < 2 or not readable or (len(versions) < 2 and len(readable) == len(items)):
             kept.extend(items)

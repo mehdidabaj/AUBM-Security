@@ -483,3 +483,11 @@ def test_real_report_december():
     # Paquet Debian « onedrive » : n'est pas Microsoft OneDrive.
     debian = {"os_name": "Debian GNU/Linux 12 (bookworm)", "software": [{"name": "onedrive", "version": "2.4.23-1"}]}
     assert evaluate_poste(catalog, debian, [{"vendor": "Microsoft", "product": "OneDrive", "description": "OneDrive versions antérieures à 26.095.0519.0003"}]) == []
+
+
+def test_same_version_twice_gives_one_line():
+    catalog = load_catalog()
+    software = [{"name": "PowerShell 7-x64", "version": "7.6.9.0"}, {"name": "PowerShell 7.6.9.0-x64", "version": "7.6.9.0"}]
+    bulletin = [{"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell 7.6 versions antérieures à 7.6.10"}]
+    found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": software}, bulletin)
+    assert len(found) == 1 and found[0].target == "7.6.10"
