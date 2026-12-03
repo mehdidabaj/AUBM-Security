@@ -418,3 +418,38 @@ Monthly Enterprise Channel: Version 2608 (Build 20326.20232)</p>"""
     assert found.status == TOUCHE and found.target == "16.0.17932.21200"
     # Microsoft 365 Apps n'est pas cité par cette ligne LTSC.
     assert matcher.evaluate({"software": [{"name": "Microsoft 365 Apps for enterprise", "version": "16.0.20527.20100"}]}) == {}
+
+
+def test_eset_lines():
+    catalog = load_catalog()
+    windows = {"os_name": "Microsoft Windows 11 Professionnel"}
+
+    def check(systems, name, version):
+        found = evaluate_poste(catalog, {**windows, "software": [{"name": name, "version": version}]}, systems)
+        return found[0] if found else None
+
+    # Une ligne par branche : 12.0 et 11.1 ont chacune leur version corrigée.
+    branches = [
+        {"vendor": "ESET", "product": "Endpoint Security", "description": "Endpoint Security versions antérieures à 12.0.2045.0"},
+        {"vendor": "ESET", "product": "Endpoint Security", "description": "Endpoint Security versions antérieures à 11.1.2059.0"},
+        {"vendor": "ESET", "product": "Endpoint Antivirus", "description": "Endpoint Antivirus versions antérieures à 12.0.2045.0"},
+    ]
+    assert check(branches, "ESET Endpoint Security", "11.1.2050.0").target == "11.1.2059.0"
+    assert check(branches, "ESET Endpoint Security", "12.0.2045.0").status == NON_TOUCHE
+    assert check(branches, "ESET Endpoint Security", "12.0.2030.0").target == "12.0.2045.0"
+    assert check(branches, "ESET Management Agent", "11.0.503.0") is None
+    # Produit « N/A » : noms lus dans la description, branche « 11.0.x.x ».
+    na = [{"vendor": "ESET", "product": "N/A", "description": "ESET Endpoint Antivirus pour Windows et ESET Endpoint Security pour Windows versions 11.0.x.x antérieures à 11.0.2032.0"}]
+    found = check(na, "ESET Endpoint Security", "11.0.2000.0")
+    assert found.status == TOUCHE and found.target == "11.0.2032.0"
+    assert check(na, "ESET Endpoint Antivirus", "11.0.2032.0").status == NON_TOUCHE
+    # Plusieurs versions corrigées dans une même ligne : une par branche.
+    listed = [{"vendor": "ESET", "product": "Server Security", "description": "Server Security versions antérieures à 11.1.12009.0, 11.0.12012.0 et 10.0.12020.0 pour Windows Server"}]
+    assert check(listed, "ESET Server Security", "11.0.12015.0").status == NON_TOUCHE
+    assert check(listed, "ESET Server Security", "11.0.12010.0").target == "11.0.12012.0"
+    # Les lignes Linux ne s'appliquent pas à un poste Windows.
+    linux = [
+        {"vendor": "ESET", "product": "Endpoint Antivirus", "description": "ESET Endpoint Antivirus pour Linux versions antérieures à 12.0.10.0"},
+        {"vendor": "ESET", "product": "Endpoint Antivirus", "description": "ESET Endpoint Antivirus pour Windows versions antérieures à 12.0.2058.0"},
+    ]
+    assert check(linux, "ESET Endpoint Antivirus", "12.0.2058.0").status == NON_TOUCHE
