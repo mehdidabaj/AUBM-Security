@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import certfr, kev, msrc
+from app import certfr, kev, msrc, office
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
@@ -338,10 +338,12 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
     if not settings.msrc_enabled:
         connection.execute("DELETE FROM msrc")
         connection.execute("DELETE FROM msrc_months")
+        connection.execute("DELETE FROM office_builds")
         connection.commit()
         return ""
-    progress.update("Lecture des correctifs Windows (Microsoft)", 0, 0, 45, 46)
+    progress.update("Lecture des correctifs Windows et Office (Microsoft)", 0, 0, 45, 46)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    office_note = _step_office(settings, connection, now)
     if settings.demo:
         for item, fixes in demo_msrc(now):
             _store_month(connection, item, fixes)
@@ -354,7 +356,7 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
     except msrc.MsrcError as error:
         set_meta(connection, "msrc_erreur", str(error))
         connection.commit()
-        return f"Correctifs Microsoft non actualisés ({error})."
+        return " ".join(note for note in (f"Correctifs Microsoft non actualisés ({error}).", office_note) if note)
     oldest = now - timedelta(days=31 * settings.certfr_months + 31)
     wanted = [item for item in available if item["released"] >= oldest]
     known = {row["month"]: row["revised"] for row in connection.execute("SELECT month, revised FROM msrc_months")}
@@ -379,8 +381,72 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
     set_meta(connection, "msrc_erreur", " ".join(errors))
     connection.commit()
     if errors:
-        return f"Correctifs Microsoft partiellement lus ({len(errors)} mois en échec, relus à la prochaine vérification)."
+        return " ".join(
+            note for note in (f"Correctifs Microsoft partiellement lus ({len(errors)} mois en échec, relus à la prochaine vérification).", office_note) if note
+        )
+    return office_note
+
+
+def demo_office(now: datetime) -> list[dict]:
+    released = (now - timedelta(days=11)).date()
+    return [
+        {
+            "date": released,
+            "builds": [
+                ("Current Channel", "2610", 20527, 20196),
+                ("Monthly Enterprise Channel", "2609", 20430, 20264),
+                ("Office LTSC 2024 Volume Licensed", "2408", 17932, 21140),
+            ],
+        }
+    ]
+
+
+def _store_office(connection: sqlite3.Connection, releases: list[dict]) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("DELETE FROM office_builds")
+        connection.executemany(
+            "INSERT OR REPLACE INTO office_builds(released, channel, version, major, minor) VALUES (?, ?, ?, ?, ?)",
+            [
+                (release["date"].isoformat(), channel, version, major, minor)
+                for release in releases
+                for channel, version, major, minor in release["builds"]
+            ],
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def _step_office(settings: Settings, connection: sqlite3.Connection, now: datetime) -> str:
+    """Builds Office corrigés (page publique Microsoft), lus avec les correctifs Windows."""
+    if settings.demo:
+        _store_office(connection, demo_office(now))
+        set_meta(connection, "office_mis_a_jour", now_text())
+        set_meta(connection, "office_erreur", "")
+        connection.commit()
+        return ""
+    try:
+        releases = office.fetch()
+    except office.OfficeError as error:
+        set_meta(connection, "office_erreur", str(error))
+        connection.commit()
+        return f"Correctifs Office non actualisés ({error})."
+    oldest = (now - timedelta(days=31 * settings.certfr_months + 62)).date()
+    _store_office(connection, [release for release in releases if release["date"] >= oldest])
+    set_meta(connection, "office_mis_a_jour", now_text())
+    set_meta(connection, "office_erreur", "")
+    connection.commit()
     return ""
+
+
+def office_releases(connection: sqlite3.Connection) -> list[dict]:
+    releases: dict[str, dict] = {}
+    for row in connection.execute("SELECT released, channel, version, major, minor FROM office_builds"):
+        release = releases.setdefault(row["released"], {"date": office.as_date(row["released"]), "builds": []})
+        release["builds"].append((row["channel"], row["version"], row["major"], row["minor"]))
+    return sorted((release for release in releases.values() if release["date"]), key=lambda release: release["date"], reverse=True)
 
 
 def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
@@ -579,10 +645,10 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
 def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
     progress.update("Comparaison des versions", 0, 0, 90, 91)
     bulletins = [
-        {"reference": row["reference"], "systems": loads(row["systems_json"], [])}
-        for row in connection.execute("SELECT reference, systems_json FROM bulletins WHERE detail_ok = 1")
+        {"reference": row["reference"], "systems": loads(row["systems_json"], []), "published": row["published"]}
+        for row in connection.execute("SELECT reference, systems_json, published FROM bulletins WHERE detail_ok = 1")
     ]
-    matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection))
+    matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection), office_releases(connection))
     postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
     rows: list[tuple] = []
     total = len(postes)

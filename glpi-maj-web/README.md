@@ -26,6 +26,7 @@ Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la sourc
 - Plages lues : « antérieures à X », « X.x antérieures à Y », « antérieures ou égales à X », « X et antérieures », « de X à Y », « jusqu'à X », « toutes versions ». Plusieurs « antérieures à » d'un même produit sont traitées comme des branches (exemple : Firefox ESR 115, 128, 140).
 - Jamais « non touché » par défaut : une version illisible, une plage non lue ou une branche plus ancienne que celles citées donnent **À vérifier**.
 - Windows : quand un bulletin cite la version de Windows d'un poste (« Windows » seul ne suffit pas), le build remonté par GLPI (ex. 26100.4061) est comparé au build corrigé du bulletin mensuel Microsoft (MSRC) du même mois : **touché** si le correctif manque (avec le build et le KB à installer), **non touché** sinon. « À vérifier » seulement si GLPI ne remonte pas la révision du build, si Microsoft ne publie pas de correctif pour ce build (version plus maintenue), ou si les correctifs Microsoft n'ont pas pu être lus.
+- Office : pour un bulletin CERT-FR sur Microsoft Office, l'édition installée (Microsoft 365 Apps, Office LTSC 2024…) est reconnue d'après le nom GLPI (les composants comme les outils de vérification linguistique sont ignorés). Le build remonté (ex. 16.0.20527.20100) est comparé au build corrigé publié par Microsoft pour le Patch Tuesday du bulletin (page publique « Microsoft 365 Apps security updates », lue avec les correctifs Windows) : **touché** avec le build à installer, ou **non touché**. Une version qui ne reçoit plus de correctifs est touchée (mettre à jour). Office 2016, 2019 et 2021 / LTSC 2021 ne sont plus supportés : touchés avec la recommandation de migrer. Office installé en MSI : « à vérifier » (Windows Update).
 - Windows 10 (fin de support le 14/10/2025) : un poste en retard de correctif est « touché » avec « Windows 11 (migration) » comme action, et le build corrigé n'est indiqué que pour les postes inscrits à l'abonnement ESU.
 - Le tableau de bord résume **pourquoi** des postes sont « à vérifier », avec ce qu'il faut faire ; un clic affiche les postes concernés.
 - Les entrées pour iOS ou Android sont ignorées. Les lignes propres à une plateforme (« pour Mac », « pour Linux », « pour Windows ») ne s'appliquent qu'aux postes de cette plateforme.
@@ -73,7 +74,7 @@ Après modification, relancez une vérification.
 | `GLPI_BASE_URL` | vide | Adresse de GLPI pour le lien vers la fiche d'un poste |
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
 | `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
-| `MSRC` | `oui` | Compare le build Windows de chaque poste au correctif mensuel Microsoft |
+| `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |
 | `HTTPS_PROXY` | vide | Proxy sortant pour joindre CERT-FR |
