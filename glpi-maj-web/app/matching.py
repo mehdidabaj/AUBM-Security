@@ -266,6 +266,10 @@ def parse_bounds(description: object) -> list[Bound]:
         inclusive = "ou egales" in match.group(0)
         found.append(Bound("le" if inclusive else "lt", high=match.group(2), branch=match.group(1)))
         take(match)
+    for match in re.finditer(rf"\b(\d+\.\d+) versions? (?:anterieures|inferieures) a {_TOKEN}", text):
+        if free(match) and match.group(2).startswith(match.group(1) + "."):
+            found.append(Bound("lt", high=match.group(2), branch=match.group(1)))
+            take(match)
     for match in re.finditer(rf"(?:anterieures|inferieures) ou egales a {_TOKEN}", text):
         if free(match):
             found.append(Bound("le", high=match.group(1)))
@@ -378,14 +382,26 @@ def fixed_version(installed: object, bounds: list[Bound]) -> str:
     highs = [bound.high for bound in bounds if bound.kind == "lt" and not bound.branch and version_key(bound.high) is not None]
     if not highs:
         return ""
-    installed_major = major(installed)
-    same_branch = [high for high in highs if major(high) == installed_major]
-    candidates = same_branch or highs
+    candidates = _same_branch(installed, highs) or highs
     best = candidates[0]
     for high in candidates[1:]:
         if (compare_versions(high, best) or 0) > 0:
             best = high
     return best if (compare_versions(installed, best) or 0) < 0 else ""
+
+
+def _same_branch(installed: object, highs: list[str]) -> list[str]:
+    """Bornes de la même branche que la version installée : même « majeur.mineur » si le bulletin
+    en donne (PowerShell 7.6.11 et 7.7.0 : 7.6.10 relève de 7.6.11), sinon même majeur."""
+    key = version_key(installed)
+    if key is None or not key[0]:
+        return []
+    same_major = [high for high in highs if major(high) == key[0][0]]
+    if len(key[0]) >= 2:
+        same_minor = [high for high in same_major if (version_key(high) or ((),))[0][:2] == key[0][:2]]
+        if same_minor:
+            return same_minor
+    return same_major
 
 
 def _below_plain_bounds(installed: object, highs: list[str]) -> bool:
@@ -394,8 +410,7 @@ def _below_plain_bounds(installed: object, highs: list[str]) -> bool:
     Si une borne a la même version majeure que la version installée, c'est elle qui compte.
     Sinon, la version est vulnérable si elle est sous la borne la plus haute.
     """
-    installed_major = major(installed)
-    same_branch = [high for high in highs if major(high) == installed_major]
+    same_branch = _same_branch(installed, highs)
     if same_branch:
         best = same_branch[0]
         for high in same_branch[1:]:
@@ -529,6 +544,12 @@ def select_versions(catalog: Catalog, software: list[dict], identity=None) -> Ve
     doubtful: dict[tuple[str, str], str] = {}
     for key, items in groups.items():
         readable = [item for item in items if version_key(item.get("version")) is not None]
+        # « 1000.26100.8737.0 » : numérotation des applications intégrées à Windows, pas celle du logiciel.
+        packaged = [item for item in readable if clean(item.get("version")).startswith("1000.")]
+        if packaged and len(packaged) < len(readable):
+            kept.extend(packaged)
+            items = [item for item in items if item not in packaged]
+            readable = [item for item in readable if item not in packaged]
         versions = {version_key(item.get("version")) for item in readable}
         if len(items) < 2 or not readable or (len(versions) < 2 and len(readable) == len(items)):
             kept.extend(items)
@@ -680,6 +701,16 @@ class Matcher:
                     systems = self.systems[reference]
                     kept = for_platform([systems[position] for position in positions], platform)
                     positions = [position for position in positions if systems[position] in kept]
+                    if platform == "linux" and (distribution_package(version) is not None or re.search(r"-\d+(?:ubuntu\S*)?$", version)):
+                        # Paquet de la distribution (« onedrive 2.4.23-1 ») : une ligne Microsoft qui ne cite
+                        # pas Linux parle du logiciel Microsoft pour Windows/Mac, pas de ce paquet.
+                        positions = [
+                            position for position in positions
+                            if "microsoft" not in normalize_name(systems[position].get("vendor"))
+                            or "linux" in normalize_name(systems[position].get("description"))
+                        ]
+                    if not positions:
+                        continue
                 results[reference].append(self._finding(name, version, reference, tuple(positions)))
         if choice.doubtful:
             for reference, findings in results.items():
