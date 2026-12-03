@@ -223,6 +223,16 @@ def create_app(settings: Settings | None = None) -> App:
             filtre = "parc"
         return filtre, request.arg("q")
 
+    @app.route("GET", "/actions")
+    def action_list(request: Request) -> Response:
+        def handler(request: Request) -> Response:
+            with database() as connection:
+                items = queries.actions(connection)
+                ends = queries.end_of_support(connection)
+            return render("actions.html", request, page="actions", items=items, ends=ends)
+
+        return with_user(handler)(request)
+
     @app.route("GET", "/bulletins")
     def bulletin_list(request: Request) -> Response:
         def handler(request: Request) -> Response:

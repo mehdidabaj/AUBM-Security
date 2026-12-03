@@ -166,3 +166,16 @@ progress { width: 100%; height: 1.1rem; }
   .filtres input[type="search"] { min-width: 0; width: 100%; }
   .droite { margin-left: 0; }
 }
+
+/* Actions prioritaires */
+.tableau.actions, .tableau.fin-support { width: 100%; }
+.tableau.actions td { vertical-align: top; }
+.tableau.fin-support { table-layout: fixed; }
+.tableau.fin-support th:nth-child(1) { width: 25%; }
+.tableau.fin-support th:nth-child(2) { width: 30%; }
+.tableau.actions tr.exploitee td:first-child { border-left: 4px solid #5c0b0b; }
+.texte-vert { color: var(--vert); }
+.puce { display: inline-block; padding: .05rem .45rem; margin: 0 .15rem .25rem 0; border-radius: 999px; background: var(--bleu-clair); font-size: .85em; text-decoration: none; }
+.puce.exploitee { background: #f3dcdc; color: #5c0b0b; font-weight: 600; }
+.tableau.actions details { display: inline; }
+.tableau.actions summary { cursor: pointer; display: inline; color: var(--bleu, inherit); font-size: .85em; }
