@@ -15,7 +15,7 @@
   {% if raison %}<input type="hidden" name="raison" value="{{ raison }}">{% endif %}
   <button type="submit" class="bouton">Filtrer</button>
   {% if service or etat or q %}<a href="/postes">Effacer</a>{% endif %}
-  <span class="droite exports">
+  <span class="exports">
     <a class="bouton" href="/export/services.pdf{{ '?service=' ~ (service | urlencode) if service }}">PDF par service</a>
     <a class="bouton" href="/export/services.xlsx{{ '?service=' ~ (service | urlencode) if service }}">Excel par service</a>
   </span>

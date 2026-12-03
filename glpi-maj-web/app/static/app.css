@@ -108,9 +108,7 @@ small.discret { font-size: .85em; }
 .changement.rouge { background: var(--rouge-clair); }
 .changement.orange { background: var(--orange-clair); }
 .tableau td.nombre, .tableau th.nombre { text-align: right; }
-.ref { white-space: nowrap; }
-.tableau a[href^="/postes/"] { white-space: nowrap; }
-.actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+td.actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 
 .bouton {
   display: inline-block; padding: .45rem .9rem; border-radius: 7px; border: 1px solid var(--bordure);
@@ -168,14 +166,63 @@ progress { width: 100%; height: 1.1rem; }
 }
 
 /* Actions prioritaires */
-.tableau.actions, .tableau.fin-support { width: 100%; }
-.tableau.actions td { vertical-align: top; }
+.tableau.plan, .tableau.fin-support { width: 100%; }
+.tableau.plan td { vertical-align: top; }
 .tableau.fin-support { table-layout: fixed; }
 .tableau.fin-support th:nth-child(1) { width: 25%; }
 .tableau.fin-support th:nth-child(2) { width: 30%; }
-.tableau.actions tr.exploitee td:first-child { border-left: 4px solid #5c0b0b; }
+.tableau.plan tr.exploitee td:first-child { border-left: 4px solid #5c0b0b; }
 .texte-vert { color: var(--vert); }
 .puce { display: inline-block; padding: .05rem .45rem; margin: 0 .15rem .25rem 0; border-radius: 999px; background: var(--bleu-clair); font-size: .85em; text-decoration: none; }
 .puce.exploitee { background: #f3dcdc; color: #5c0b0b; font-weight: 600; }
-.tableau.actions details { display: inline; }
-.tableau.actions summary { cursor: pointer; display: inline; color: var(--bleu, inherit); font-size: .85em; }
+.tableau.plan details { display: inline; }
+.tableau.plan summary { cursor: pointer; display: inline; color: var(--bleu, inherit); font-size: .85em; }
+
+/* --- Finitions de mise en page ------------------------------------------------------- */
+.tableau th { white-space: nowrap; font-size: .92rem; }
+.tableau.comptes td { vertical-align: middle; }
+.titre-bulletin { margin: -.5rem 0 1rem; font-size: 1.05rem; }
+.carte > .fiche-bulletin { padding: 0; }
+.carte > h2:first-child { margin-top: 0; }
+.carte > :last-child { margin-bottom: 0; }
+.sources { list-style: none; margin: .9rem 0 0; padding: .75rem 0 0; border-top: 1px solid var(--bordure);
+  display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; font-size: .9rem; color: var(--discret); }
+.sources dt { font-weight: 600; color: var(--texte); }
+.sources dd { margin: 0; }
+.reglages { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.2rem; margin: 1rem 0; }
+.reglages dt { color: var(--discret); }
+.reglages dd { margin: 0; word-break: break-word; }
+.filtres .exports { margin-left: auto; }
+.defile { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+h1 { line-height: 1.25; }
+
+/* --- Écrans étroits (téléphone, petite tablette) --------------------------------------- */
+@media (max-width: 760px) {
+  body { font-size: 14px; }
+  .entete { padding: .5rem .75rem; gap: .4rem .75rem; }
+  .marque { flex: 1; }
+  .menu { order: 3; flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -.25rem; }
+  .menu::-webkit-scrollbar { display: none; }
+  .menu a { white-space: nowrap; }
+  .contenu { padding: 1rem .75rem; }
+  h1 { font-size: 1.3rem; }
+  .carte { padding: .9rem; border-radius: 8px; }
+  .indicateurs { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
+  .indicateur { padding: .7rem .8rem; }
+  .indicateur .valeur { font-size: 1.6rem; }
+  /* Les tableaux défilent horizontalement au lieu d'être coupés. */
+  .tableau { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tableau td { min-width: 6rem; }
+  .tableau td.nombre { min-width: 0; }
+  .filtres { gap: .4rem; }
+  .filtres select, .filtres input, .filtres input[type="search"] { flex: 1 1 100%; min-width: 0; width: 100%; }
+  .filtres .bouton { flex: 1 1 auto; text-align: center; }
+  .filtres .exports, .droite { margin-left: 0; }
+  .exports { width: 100%; }
+  .sources, .reglages { grid-template-columns: 1fr; gap: .1rem; }
+  .sources dd, .reglages dd { margin-bottom: .5rem; }
+  .onglets { flex-wrap: nowrap; overflow-x: auto; }
+  .onglets a { white-space: nowrap; }
+  td.actions { flex-direction: column; align-items: stretch; }
+  td.actions input { width: 100%; }
+}
