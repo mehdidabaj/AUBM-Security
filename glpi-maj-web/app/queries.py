@@ -580,3 +580,118 @@ def history_report(rows) -> dict:
         for kind in CHANGE_LABELS:
             totals[kind] += service[kind]
     return {"services": result, "totals": totals}
+
+
+MIGRATION_MARK = "(migration)"
+
+
+def _action_label(catalog, name: str) -> str:
+    """Nom du logiciel pour regrouper les postes : libellé du catalogue, sinon nom GLPI sans numéro de version."""
+    import re
+
+    from app import office
+
+    edition = office.edition(name, "16.0.0.0")
+    if edition:
+        return office.LABELS.get(edition, "Microsoft Office")
+    kind, value = catalog.installed_identity(name)
+    if kind == "cle":
+        product = catalog._by_key.get(value)
+        if product is not None:
+            return product.label
+    label = re.sub(r"\s*[\(\[]?(?:x64|x86|64[- ]?bits?|32[- ]?bits?)[\)\]]?\s*$", "", name, flags=re.I)
+    label = re.sub(r"[\s-]+v?\d+(?:\.\d+){1,}[\w.-]*$", "", label).strip(" -")
+    return label or name
+
+
+def actions(connection: sqlite3.Connection) -> list[dict]:
+    """Une ligne par logiciel et version à installer : les postes qu'une même mise à jour corrige.
+    Les migrations (fin de support) sont listées à part."""
+    from app.matching import load_catalog
+
+    catalog = load_catalog()
+    report = service_report(connection)
+    services = {row["glpi_id"]: row["grp"] or SANS_SERVICE for row in connection.execute("SELECT glpi_id, grp FROM postes")}
+    found: dict[tuple, dict] = {}
+    for rows in report["groups"].values():
+        for line in consolidate(rows):
+            if line["status"] != TOUCHE or MIGRATION_MARK in (line["target"] or ""):
+                continue
+            label = line["software"] if line["software"].startswith("Windows") else _action_label(catalog, line["software"])
+            target = line["target"] or ""
+            action = found.setdefault(
+                (label.lower(), target),
+                {"software": label, "target": target, "postes": {}, "exploites": set(), "references": set(), "services": set()},
+            )
+            action["postes"][line["glpi_id"]] = {"glpi_id": line["glpi_id"], "name": line["poste"], "version": line["version"], "exploitee": bool(line["exploitees"])}
+            action["references"].update(line["references"])
+            action["services"].add(services.get(line["glpi_id"], SANS_SERVICE))
+            if line["exploitees"]:
+                action["exploites"].add(line["glpi_id"])
+    result = []
+    for action in found.values():
+        postes = sorted(action["postes"].values(), key=lambda item: (not item["exploitee"], item["name"].lower()))
+        result.append(
+            {
+                "software": action["software"],
+                "target": action["target"],
+                "postes": postes,
+                "count": len(postes),
+                "exploites": len(action["exploites"]),
+                "references": sorted(action["references"], reverse=True),
+                "services": sorted(action["services"], key=str.lower),
+            }
+        )
+    result.sort(key=lambda item: (-item["exploites"], -item["count"], item["software"].lower()))
+    return result
+
+
+def end_of_support(connection: sqlite3.Connection) -> list[dict]:
+    """Postes sous un Windows ou un Office qui ne reçoit plus de correctifs : à remplacer, pas à mettre à jour.
+    Calculé d'après l'inventaire GLPI, qu'un bulletin les cite ou non."""
+    import re
+    from datetime import date, datetime, timezone
+
+    from app import office
+    from app.matching import select_versions, load_catalog
+
+    windows_end = {
+        "Windows 10": date(2025, 10, 14),
+        "Windows 8.1": date(2023, 1, 10),
+        "Windows 8": date(2016, 1, 12),
+        "Windows 7": date(2020, 1, 14),
+    }
+    today = datetime.now(timezone.utc).date()
+    catalog = load_catalog()
+    groups: dict[str, dict] = {}
+
+    def add(label: str, end: date, replacement: str, row, detail: str) -> None:
+        group = groups.setdefault(label, {"label": label, "end": end, "replacement": replacement, "postes": []})
+        group["postes"].append({"glpi_id": row["glpi_id"], "name": row["name"], "grp": row["grp"] or SANS_SERVICE, "detail": detail})
+
+    for row in connection.execute("SELECT glpi_id, name, grp, os_name, os_version, software_json FROM postes"):
+        system = f"{row['os_name']} {row['os_version']}".strip()
+        if "server" not in system.lower():
+            for label, end in windows_end.items():
+                if re.search(rf"\b{re.escape(label)}\b(?!\.)", system) and end < today:
+                    add(label, end, "Windows 11", row, system)
+                    break
+        software = loads(row["software_json"], [])
+        choice = select_versions(catalog, software)
+        seen: set[str] = set()
+        for item in software:
+            name, version = str(item.get("name", "")).strip(), str(item.get("version", "")).strip()
+            if (name, version) in choice.ignored:
+                continue
+            edition = office.edition(name, version)
+            end = office.END_OF_SUPPORT.get(edition or "")
+            if end and end < today and edition not in seen:
+                seen.add(edition)
+                add(office.LABELS[edition], end, "Microsoft 365 Apps ou Office LTSC 2024", row, f"{name} {version}".strip())
+    found = sorted(groups.values(), key=lambda group: (not group["label"].startswith("Windows"), group["label"]))
+    for group in found:
+        group["postes"].sort(key=lambda poste: (poste["grp"].lower(), poste["name"].lower()))
+        group["services"] = {}
+        for poste in group["postes"]:
+            group["services"][poste["grp"]] = group["services"].get(poste["grp"], 0) + 1
+    return found

@@ -298,3 +298,42 @@ def test_windows_and_reasons_on_dashboard(client, settings):
     assert "PC-JUR-02" in filtered and "PC-ACCUEIL-01" not in filtered
     windows = client.get("/bulletins/CERTFR-DEMO-AVI-0004").text
     assert "26300.9974 (KB5099001) ou plus" in windows and "PC-COMPTA-02" in windows
+
+
+def test_actions_page(client, settings):
+    from app import queries
+
+    client.login("lecteur", "MotDePasseLecteur-2026")
+    run_check_as_admin(client, settings)
+    page = client.get("/actions")
+    assert page.status == 200 and "Actions prioritaires" in page.text and "Fin de support" in page.text
+    with connect(settings.database_path) as connection:
+        items = queries.actions(connection)
+        ends = queries.end_of_support(connection)
+    assert items and all(item["count"] >= 1 for item in items)
+    # Les failles exploitées d'abord, puis le plus de postes.
+    keys = [(-item["exploites"], -item["count"]) for item in items]
+    assert keys == sorted(keys)
+    # Une seule ligne par logiciel et version à installer.
+    assert len({(item["software"], item["target"]) for item in items}) == len(items)
+    assert all("(migration)" not in item["target"] for item in items)
+    assert isinstance(ends, list)
+
+
+def test_end_of_support_from_inventory(tmp_path):
+    from app import queries
+    from app.db import connect as open_db, upgrade
+
+    path = tmp_path / "base.db"
+    upgrade(path)
+    connection = open_db(path)
+    rows = [
+        (1, "PC-A", "Compta", "Microsoft Windows 10 Professionnel", "22H2", '[{"name": "Microsoft Office Professionnel Plus 2016", "version": "16.0.4266.1001"}]'),
+        (2, "PC-B", "RH", "Microsoft Windows 11 Professionnel", "24H2", '[{"name": "Microsoft 365 Apps for enterprise - fr-fr", "version": "16.0.20527.20196"}]'),
+        (3, "SRV", "", "Microsoft Windows Server 2016", "", "[]"),
+    ]
+    connection.executemany(
+        "INSERT INTO postes(glpi_id, name, grp, os_name, os_version, software_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, '2026-12-03')", rows
+    )
+    found = {group["label"]: [poste["name"] for poste in group["postes"]] for group in queries.end_of_support(connection)}
+    assert found == {"Windows 10": ["PC-A"], "Office 2016": ["PC-A"]}
