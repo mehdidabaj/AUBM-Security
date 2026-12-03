@@ -39,7 +39,6 @@ CREATE TABLE IF NOT EXISTS postes (
     os_version TEXT NOT NULL DEFAULT '',
     os_build TEXT NOT NULL DEFAULT '',
     date_mod TEXT NOT NULL DEFAULT '',
-    last_inventory TEXT NOT NULL DEFAULT '',
     software_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL
 );
@@ -218,9 +217,6 @@ def upgrade(path: Path) -> list[str]:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(results)")}
         if "target" not in columns:
             connection.execute("ALTER TABLE results ADD COLUMN target TEXT NOT NULL DEFAULT ''")
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(postes)")}
-        if "last_inventory" not in columns:
-            connection.execute("ALTER TABLE postes ADD COLUMN last_inventory TEXT NOT NULL DEFAULT ''")
         set_meta(connection, "schema_version", SCHEMA_VERSION)
         for username, password_hash, role in users:
             connection.execute(

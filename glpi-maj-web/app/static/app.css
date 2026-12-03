@@ -66,8 +66,6 @@ small.discret { font-size: .85em; }
 .bandeau.succes { background: var(--vert-clair); color: var(--vert); }
 .bandeau.exploitee { background: #5c0b0b; color: #fff; }
 .bandeau.erreur { background: var(--rouge-clair); color: var(--rouge); }
-.bandeau.attention { background: var(--orange-clair, #fff1db); color: var(--orange, #a15c00); }
-.filtres .case { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 
 .indicateurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
 .indicateur {
