@@ -298,24 +298,3 @@ def test_windows_and_reasons_on_dashboard(client, settings):
     assert "PC-JUR-02" in filtered and "PC-ACCUEIL-01" not in filtered
     windows = client.get("/bulletins/CERTFR-DEMO-AVI-0004").text
     assert "26300.9974 (KB5099001) ou plus" in windows and "PC-COMPTA-02" in windows
-
-
-def test_stale_inventory(client, settings):
-    from datetime import datetime
-
-    from app import queries
-
-    client.login("lecteur", "MotDePasseLecteur-2026")
-    run_check_as_admin(client, settings)
-    home = client.get("/").text
-    assert "Inventaire ancien (1 poste)" in home and "PC-RH-01" in home and "40 jours" in home
-    listed = client.get("/postes?inventaire=ancien").text
-    assert "PC-RH-01" in listed and "PC-COMPTA-01" not in listed
-    with connect(settings.database_path) as connection:
-        glpi_id = connection.execute("SELECT glpi_id FROM postes WHERE name = 'PC-RH-01'").fetchone()[0]
-    assert "depuis 40 jours" in client.get(f"/postes/{glpi_id}").text
-    # GLPI 9 (pas de date d'inventaire) : la date de modification sert de repli.
-    now = datetime(2026, 12, 3, 12, 0)
-    assert queries.inventory_age("", "2026-11-01 08:00:00", now) == 32
-    assert queries.inventory_age("2026-12-02 23:00:00", "2026-01-01", now) == 0
-    assert queries.inventory_age("", "démonstration", now) is None

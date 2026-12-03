@@ -389,7 +389,6 @@ def create_app(settings: Settings | None = None) -> App:
                 etat = ""
             query = request.arg("q")
             raison = request.arg("raison")
-            ancien = request.arg("inventaire") == "ancien"
             labels = {key: label for key, _, label, _ in queries.REASONS}
             if raison not in labels and raison != "autre":
                 raison = ""
@@ -398,12 +397,12 @@ def create_app(settings: Settings | None = None) -> App:
             except ValueError:
                 page_number = 1
             with database() as connection:
-                items = queries.postes(connection, service, etat, query, raison, ancien)
+                items = queries.postes(connection, service, etat, query, raison)
                 groups = queries.services(connection)
             pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
             page_number = min(page_number, pages)
             shown = items[(page_number - 1) * PAGE_SIZE : page_number * PAGE_SIZE]
-            base = urllib.parse.urlencode({"service": service, "etat": etat, "q": query, "raison": raison, "inventaire": "ancien" if ancien else ""})
+            base = urllib.parse.urlencode({"service": service, "etat": etat, "q": query, "raison": raison})
             return render(
                 "postes.html",
                 request,
