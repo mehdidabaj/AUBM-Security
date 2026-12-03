@@ -100,7 +100,6 @@ small.discret { font-size: .85em; }
 .nombre { text-align: right; }
 .ref { white-space: nowrap; }
 .tableau tr.ignore td:first-child, .tableau tr.ignore td:nth-child(2) { color: var(--discret); text-decoration: line-through; }
-.tableau a[href^="/postes/"] { white-space: nowrap; }
 .changements { display: flex; gap: .75rem; flex-wrap: wrap; margin-bottom: .8rem; }
 .changement { padding: .5rem .9rem; border-radius: 8px; text-decoration: none; color: var(--texte); border: 1px solid var(--bordure); }
 .changement strong { font-size: 1.3rem; margin-right: .25rem; }
@@ -169,8 +168,8 @@ progress { width: 100%; height: 1.1rem; }
 .tableau.plan, .tableau.fin-support { width: 100%; }
 .tableau.plan td { vertical-align: top; }
 .tableau.fin-support { table-layout: fixed; }
-.tableau.fin-support th:nth-child(1) { width: 25%; }
-.tableau.fin-support th:nth-child(2) { width: 30%; }
+.tableau.fin-support th:nth-child(1) { width: 45%; }
+.tableau.fin-support th:nth-child(2) { width: 15%; }
 .tableau.plan tr.exploitee td:first-child { border-left: 4px solid #5c0b0b; }
 .texte-vert { color: var(--vert); }
 .puce { display: inline-block; padding: .05rem .45rem; margin: 0 .15rem .25rem 0; border-radius: 999px; background: var(--bleu-clair); font-size: .85em; text-decoration: none; }
@@ -269,3 +268,9 @@ th.nombre button.tri { flex-direction: row-reverse; }
 @media (max-width: 760px) {
   .indicateurs { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Noms de postes GLPI longs (« 2012 | 60 | Scanner | HP Compaq 6200 Pro SFF PC ») : retour à la ligne
+   dans la cellule au lieu de déborder sur la colonne voisine. */
+.tableau td { overflow-wrap: break-word; }
+.tableau td a[href^="/postes/"] { white-space: normal; }
+.puce { white-space: normal; max-width: 100%; }
