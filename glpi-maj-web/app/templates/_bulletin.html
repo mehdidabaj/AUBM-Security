@@ -28,6 +28,7 @@
   {% set checks = rows | selectattr('status', 'equalto', A_VERIFIER) | list %}
   {% if touched %}
   <h4>Postes touchés ({{ touched | map(attribute='glpi_id') | unique | list | length }})</h4>
+  <div class="defile">
   <table class="tableau compact">
     <thead><tr><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version installée</th><th>Version à installer</th><th>Versions vulnérables</th></tr></thead>
     <tbody>
@@ -43,9 +44,11 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
   {% if checks %}
   <h4>À vérifier ({{ checks | map(attribute='glpi_id') | unique | list | length }})</h4>
+  <div class="defile">
   <table class="tableau compact">
     <thead><tr><th>Poste</th><th>Service</th><th>Logiciel ou système</th><th>Version</th><th>Pourquoi</th></tr></thead>
     <tbody>
@@ -60,6 +63,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
   {% if not touched and not checks %}
   <p class="discret">Aucun poste du parc n'est touché par ce bulletin.</p>

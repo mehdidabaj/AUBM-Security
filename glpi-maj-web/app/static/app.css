@@ -67,7 +67,7 @@ small.discret { font-size: .85em; }
 .bandeau.exploitee { background: #5c0b0b; color: #fff; }
 .bandeau.erreur { background: var(--rouge-clair); color: var(--rouge); }
 
-.indicateurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.indicateurs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin-bottom: 1.25rem; }
 .indicateur {
   display: flex; flex-direction: column; gap: .2rem;
   background: var(--carte); border: 1px solid var(--bordure); border-left: 5px solid var(--bleu);
@@ -210,10 +210,11 @@ h1 { line-height: 1.25; }
   .indicateurs { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
   .indicateur { padding: .7rem .8rem; }
   .indicateur .valeur { font-size: 1.6rem; }
-  /* Les tableaux défilent horizontalement au lieu d'être coupés. */
-  .tableau { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .tableau td { min-width: 6rem; }
-  .tableau td.nombre { min-width: 0; }
+  /* Les tableaux gardent une largeur lisible et défilent horizontalement dans leur cadre. */
+  .defile .tableau { min-width: 760px; }
+  .defile .tableau.compact { min-width: 600px; }
+  .defile .tableau.plan { min-width: 860px; }
+  .defile { margin: 0 -.9rem; padding: 0 .9rem; }
   .filtres { gap: .4rem; }
   .filtres select, .filtres input, .filtres input[type="search"] { flex: 1 1 100%; min-width: 0; width: 100%; }
   .filtres .bouton { flex: 1 1 auto; text-align: center; }
@@ -225,4 +226,46 @@ h1 { line-height: 1.25; }
   .onglets a { white-space: nowrap; }
   td.actions { flex-direction: column; align-items: stretch; }
   td.actions input { width: 100%; }
+}
+
+/* --- Tableaux : cadre, colonnes, tri ---------------------------------------------------- */
+.defile { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: .25rem; }
+.defile > .tableau { margin: 0; }
+.tableau { font-variant-numeric: tabular-nums; }
+.tableau thead th { border-bottom: 2px solid var(--bordure); }
+.tableau th, .tableau td { padding: .55rem .7rem; }
+.tableau.compact th, .tableau.compact td { padding: .4rem .55rem; }
+.tableau tbody tr:nth-child(even) { background: #fbfcfd; }
+.tableau tbody tr:hover { background: #f2f6fb; }
+.tableau tbody tr:last-child td { border-bottom: none; }
+.tableau td .etiquette { margin: .05rem 0; }
+.tableau td:has(> .etiquette:only-child) { white-space: nowrap; }
+.compteur { margin: 0 0 .6rem; font-size: .9rem; }
+button.tri {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem;
+  font: inherit; font-weight: 600; color: inherit; white-space: nowrap;
+}
+button.tri::after { content: "↕"; font-size: .8em; color: #9aa5b1; }
+th[aria-sort="ascending"] button.tri::after { content: "▲"; color: var(--bleu); }
+th[aria-sort="descending"] button.tri::after { content: "▼"; color: var(--bleu); }
+button.tri:hover { color: var(--bleu); }
+button.tri:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 3px; }
+th.nombre button.tri { flex-direction: row-reverse; }
+
+.nowrap, a.ref, .ref { white-space: nowrap; }
+.col-bulletin { min-width: 15rem; }
+.col-bulletin small { display: inline-block; margin-top: .15rem; line-height: 1.3; }
+.version { word-break: break-word; }
+
+/* --- Largeur moyenne (petit portable, tablette) ----------------------------------------- */
+@media (max-width: 1180px) {
+  .indicateurs { grid-template-columns: repeat(3, 1fr); }
+  .entete { flex-wrap: wrap; row-gap: .3rem; }
+  .marque { flex: 1; }
+  .menu { order: 3; flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .menu::-webkit-scrollbar { display: none; }
+  .menu a { white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .indicateurs { grid-template-columns: repeat(2, 1fr); }
 }
