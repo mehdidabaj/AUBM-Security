@@ -67,6 +67,12 @@
   <p class="discret">
     Correctifs Windows (Microsoft) : {% if data.msrc_mois %}{{ data.msrc_mois | length }} mois ({{ data.msrc_mois | first }} le plus récent), données du {{ data.msrc_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}.
   </p>
+  <p class="discret">
+    Correctifs Office (Microsoft 365 Apps, Office LTSC) : {% if data.office_correctifs %}dernier Patch Tuesday lu le {{ data.office_correctifs[8:10] }}/{{ data.office_correctifs[5:7] }}/{{ data.office_correctifs[:4] }}, données du {{ data.office_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}.
+  </p>
+  {% if data.office_erreur %}
+  <p class="bandeau erreur">Correctifs Office non actualisés : {{ data.office_erreur }}</p>
+  {% endif %}
   {% if data.msrc_erreur %}
   <p class="bandeau erreur">Correctifs Microsoft non actualisés : {{ data.msrc_erreur }}</p>
   {% endif %}

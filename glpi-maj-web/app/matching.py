@@ -13,6 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from app import office
 from app.versions import clean, compare_versions, major, starts_with, version_key
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -532,11 +533,21 @@ class Finding:
 class Matcher:
     """Index des produits cités par les bulletins, pour évaluer chaque poste rapidement."""
 
-    def __init__(self, catalog: Catalog, bulletins: list[dict], windows_fixes: dict[str, dict] | None = None):
+    def __init__(
+        self,
+        catalog: Catalog,
+        bulletins: list[dict],
+        windows_fixes: dict[str, dict] | None = None,
+        office_releases: list[dict] | None = None,
+    ):
         """windows_fixes : pour chaque bulletin qui cite Windows, le correctif Microsoft du mois
         ({"month": "2026-Nov", "fixes": {build: (révision, KB)}}). None : pas de données Microsoft."""
         self.catalog = catalog
         self.windows_fixes = windows_fixes
+        # Office : lignes de bulletin par référence, date de publication, builds corrigés publiés par Microsoft.
+        self.office: dict[str, list[int]] = defaultdict(list)
+        self.published: dict[str, object] = {}
+        self.office_releases = office_releases
         self.systems: dict[str, list[dict]] = {}
         self.bounds: dict[tuple[str, int], list[Bound]] = {}
         self.by_key: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -549,6 +560,7 @@ class Matcher:
             reference = bulletin["reference"]
             systems = bulletin.get("systems") or []
             self.systems[reference] = systems
+            self.published[reference] = bulletin.get("published")
             for position, system in enumerate(systems):
                 vendor = system.get("vendor", "")
                 product = system.get("product", "")
@@ -556,6 +568,10 @@ class Matcher:
                 if _MOBILE.search(normalize_name(f"{product} {description}")):
                     continue
                 self.bounds[(reference, position)] = parse_bounds(description)
+                if office.is_office_system(vendor, product, description):
+                    # Office est comparé à part (édition, canal, build corrigé Microsoft).
+                    self.office[reference].append(position)
+                    continue
                 text = normalize_name(f"{vendor} {product} {description}")
                 features = frozenset(_FEATURE.findall(text))
                 for label in {match.group(0) for match in _WINDOWS.finditer(text)}:
@@ -655,7 +671,85 @@ class Matcher:
                 finding = self._windows_finding(reference, system_label, poste, systems)
                 if finding is not None:
                     results[reference].append(finding)
+        self._office_findings(poste, results)
         return dict(results)
+
+    # --- Office ---------------------------------------------------------------------------
+
+    def _office_findings(self, poste: dict, results: dict[str, list[Finding]]) -> None:
+        if not self.office:
+            return
+        installs: dict[str, tuple[str, str]] = {}
+        for software in poste.get("software") or []:
+            name, version = clean(software.get("name")), clean(software.get("version"))
+            found = office.edition(name, version)
+            if found is None:
+                continue
+            kept = installs.get(found)
+            if kept is None or (version_key(version) or ((), 0, 0)) > (version_key(kept[1]) or ((), 0, 0)):
+                installs[found] = (name, version)
+        for found, (name, version) in installs.items():
+            for reference, positions in self.office.items():
+                systems = [self.systems[reference][position] for position in positions]
+                finding = self._office_finding(reference, found, name, version, systems)
+                if finding is not None:
+                    results[reference].append(finding)
+
+    def _office_finding(self, reference: str, found: str, name: str, version: str, systems: list[dict]) -> Finding | None:
+        published = office.as_date(self.published.get(reference))
+        desktop = [system for system in systems if office.cited_editions(system.get("description", ""))]
+        if not desktop:
+            return None
+        label = office.LABELS.get(found, "Office")
+        end = office.END_OF_SUPPORT.get(found)
+        if end and published and published > end:
+            return Finding(
+                TOUCHE, name, version, "Office", _ranges_text(desktop),
+                f"{label} n'est plus supporté depuis le {end:%d/%m/%Y} : plus aucun correctif de sécurité. "
+                "Migrer vers Microsoft 365 Apps ou Office LTSC 2024.",
+                target=office.MIGRATION,
+            )
+        cited = [system for system in desktop if found in office.cited_editions(system.get("description", ""))]
+        if not cited:
+            return None
+        ranges = _ranges_text(cited)
+        bounds = [bound for system in cited for bound in parse_bounds(system.get("description", ""))]
+        if any(bound.kind in {"lt", "le", "between"} and clean(bound.high).startswith("16.0.") for bound in bounds):
+            return _finding(name, version, cited, bounds)
+        build = office.installed_build(version)
+        if build is None or build[0] < 10000:
+            return Finding(
+                A_VERIFIER, name, version, "Office", ranges,
+                f"Office installé en MSI ({label}) : la version remontée par GLPI ne change pas avec les correctifs, "
+                "vérifiez Windows Update sur le poste",
+            )
+        releases = self.office_releases or []
+        release = office.release_for(published, releases) if published else None
+        if release is None:
+            return Finding(
+                A_VERIFIER, name, version, "Office", ranges,
+                "Correctifs Office publiés par Microsoft pas encore lus : relancer une vérification",
+            )
+        newer = sorted((item for item in releases if item["date"] >= release["date"]), key=lambda item: item["date"])
+        for item in newer:
+            minors = [minor for _, _, major, minor in item["builds"] if major == build[0]]
+            if minors:
+                fixed = min(minors)
+                details = f"{ranges} · correctif Microsoft du {item['date']:%d/%m/%Y} : build {build[0]}.{fixed}"
+                if build[1] < fixed:
+                    return Finding(TOUCHE, name, version, "Office", details, target=f"16.0.{build[0]}.{fixed}")
+                return Finding(NON_TOUCHE, name, version, "Office", details)
+        if build[0] > max(major for _, _, major, _ in release["builds"]):
+            return Finding(NON_TOUCHE, name, version, "Office", ranges)
+        latest = releases[0]
+        wanted = {"ltsc2024": "ltsc 2024", "ltsc2021": "ltsc 2021", "2019": "2019"}.get(found, "current channel")
+        lines = [line for line in latest["builds"] if wanted in line[0].lower()] or latest["builds"]
+        channel, office_version, major, minor = lines[0]
+        return Finding(
+            TOUCHE, name, version, "Office", ranges,
+            f"Version d'Office (build {build[0]}) plus maintenue par Microsoft : mettre à jour vers la version {office_version} ou plus récente",
+            target=f"16.0.{major}.{minor}",
+        )
 
     def _windows_finding(self, reference: str, system_label: str, poste: dict, systems: list[dict]) -> Finding | None:
         finding = self._windows_finding_raw(reference, system_label, poste, systems)

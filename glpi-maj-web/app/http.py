@@ -71,3 +71,26 @@ def _decode(raw: bytes) -> object:
         return json.loads(text)
     except ValueError as error:
         raise HttpError("Réponse JSON illisible.", body=text[:300]) from error
+
+
+def request_text(url: str, *, timeout: float = 60.0, attempts: int = 2, pause: float = 1.0) -> str:
+    """Page web publique en texte (HTML). Mêmes règles de proxy et de nouvel essai que request_json."""
+    last_error: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"}, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as error:
+            if error.code in {502, 503, 504} and attempt + 1 < attempts:
+                last_error = error
+                time.sleep(pause * (attempt + 1))
+                continue
+            raise HttpError(f"HTTP {error.code}", status=error.code) from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            last_error = error
+            if attempt + 1 < attempts:
+                time.sleep(pause * (attempt + 1))
+                continue
+    reason = getattr(last_error, "reason", last_error)
+    raise HttpError(f"Connexion impossible : {reason}")

@@ -573,6 +573,13 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"Microsoft (MSRC) : joignable (dernier bulletin {available[0]['month'] if available else 'inconnu'}).")
                 except msrc.MsrcError as error:
                     results.append(f"Microsoft (MSRC) : injoignable. {error}")
+                from app import office
+
+                try:
+                    releases = office.fetch()
+                    results.append(f"Correctifs Office (Microsoft) : joignable (dernier Patch Tuesday {releases[0]['date']:%d/%m/%Y}).")
+                except office.OfficeError as error:
+                    results.append(f"Correctifs Office (Microsoft) : injoignable. {error}")
             failed = any("échec" in line or "injoignable" in line for line in results)
             return back("/parametres", **({"erreur": " ".join(results)} if failed else {"ok": " ".join(results)}))
 

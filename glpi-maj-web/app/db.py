@@ -117,6 +117,14 @@ CREATE TABLE IF NOT EXISTS msrc (
     kb TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (month, build)
 );
+CREATE TABLE IF NOT EXISTS office_builds (
+    released TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    version TEXT NOT NULL,
+    major INTEGER NOT NULL,
+    minor INTEGER NOT NULL,
+    PRIMARY KEY (released, channel, major)
+);
 CREATE INDEX IF NOT EXISTS results_reference ON results(reference);
 CREATE INDEX IF NOT EXISTS results_poste ON results(glpi_id);
 CREATE INDEX IF NOT EXISTS results_status ON results(status);

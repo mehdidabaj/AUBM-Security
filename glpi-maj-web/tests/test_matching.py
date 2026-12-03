@@ -357,3 +357,64 @@ def test_windows_10_touched_asks_for_migration():
     assert "ESU" in late.reason and "19045.7846" in late.ranges
     # Poste inscrit à ESU et à jour : non touché.
     assert matcher.evaluate(dict(poste, os_build="19045.7846"))["W"][0].status == NON_TOUCHE
+
+
+def test_office_editions_and_microsoft_builds():
+    from datetime import date
+
+    from app import office
+    from app.matching import Matcher
+
+    page = """<h2 id="november-10-2026">November 10, 2026</h2>
+<p>Current Channel: Version 2610 (Build 20527.20196)<br>
+Monthly Enterprise Channel: Version 2609 (Build 20430.20264)<br>
+Semi-Annual Enterprise Channel (receives Monthly Enterprise Channel builds): Version 2609 (Build 20430.20262)<br>
+Office LTSC 2024 Volume Licensed: Version 2408 (Build 17932.21140)</p>
+<h2 id="october-13-2026">October 13, 2026</h2>
+<p>Current Channel: Version 2609 (Build 20430.20182)<br>
+Monthly Enterprise Channel: Version 2608 (Build 20326.20232)</p>"""
+    releases = office.parse(page)
+    assert [release["date"] for release in releases] == [date(2026, 11, 10), date(2026, 10, 13)]
+    assert ("Current Channel", "2610", 20527, 20196) in releases[0]["builds"]
+    assert releases[0]["builds"][2][2:] == (20430, 20262)
+
+    assert office.edition("Microsoft 365 Apps for enterprise - fr-fr", "16.0.20527.20100") == "m365"
+    assert office.edition("Microsoft Office LTSC Professionnel Plus 2024 - fr-fr", "16.0.17932.21000") == "ltsc2024"
+    assert office.edition("Microsoft Office Professionnel Plus 2016", "16.0.4266.1001") == "2016"
+    assert office.edition("Office 16 Click-to-Run Extensibility Component", "16.0.20527.20196") is None
+    assert office.edition("Microsoft Office Proofing Tools 2016 - Français", "16.0.4266.1001") is None
+    assert office.edition("LibreOffice", "25.2") is None
+
+    systems = [
+        {"vendor": "Microsoft", "product": "Office", "description": "Microsoft 365 Apps pour Enterprise pour systèmes 64 bits"},
+        {"vendor": "Microsoft", "product": "Office", "description": "Microsoft Office LTSC 2024 pour éditions 64 bits"},
+        {"vendor": "Microsoft", "product": "Office", "description": "Microsoft Office LTSC pour Mac 2024"},
+    ]
+    matcher = Matcher(load_catalog(), [{"reference": "AVI-OFFICE", "systems": systems, "published": "2026-11-11"}], None, releases)
+
+    def check(name, version):
+        found = matcher.evaluate({"os_name": "Windows 11", "software": [{"name": name, "version": version}]}).get("AVI-OFFICE", [])
+        return found[0] if found else None
+
+    old = check("Microsoft 365 Apps for enterprise - fr-fr", "16.0.20527.20100")
+    assert old.status == TOUCHE and old.target == "16.0.20527.20196"
+    assert check("Microsoft 365 Apps for enterprise - fr-fr", "16.0.20527.20196").status == NON_TOUCHE
+    # Canal Entreprise semestriel : son propre build corrigé.
+    assert check("Microsoft 365 Apps for enterprise - fr-fr", "16.0.20430.20262").status == NON_TOUCHE
+    # Version plus récente que le Patch Tuesday du bulletin.
+    assert check("Microsoft 365 Apps for enterprise - fr-fr", "16.0.20600.20010").status == NON_TOUCHE
+    # Version qui ne reçoit plus de correctifs.
+    gone = check("Microsoft 365 Apps for enterprise - fr-fr", "16.0.19127.20264")
+    assert gone.status == TOUCHE and gone.target == "16.0.20527.20196" and "plus maintenue" in gone.reason
+    lts = check("Microsoft Office LTSC Professionnel Plus 2024 - fr-fr", "16.0.17932.21056")
+    assert lts.status == TOUCHE and lts.target == "16.0.17932.21140"
+    # Office 2016 : fin de support le 14/10/2025, plus aucun correctif.
+    eol = check("Microsoft Office Professionnel Plus 2016", "16.0.4266.1001")
+    assert eol.status == TOUCHE and "migration" in eol.target and "14/10/2025" in eol.reason
+    # Ligne avec version explicite (bulletin hors Patch Tuesday).
+    explicit = [{"vendor": "Microsoft", "product": "Office", "description": "Microsoft Office LTSC 2024 pour éditions 64 bits versions antérieures à 16.0.17932.21200"}]
+    matcher = Matcher(load_catalog(), [{"reference": "OOB", "systems": explicit, "published": "2026-11-23"}], None, releases)
+    found = matcher.evaluate({"software": [{"name": "Microsoft Office LTSC Professionnel Plus 2024", "version": "16.0.17932.21140"}]})["OOB"][0]
+    assert found.status == TOUCHE and found.target == "16.0.17932.21200"
+    # Microsoft 365 Apps n'est pas cité par cette ligne LTSC.
+    assert matcher.evaluate({"software": [{"name": "Microsoft 365 Apps for enterprise", "version": "16.0.20527.20100"}]}) == {}
