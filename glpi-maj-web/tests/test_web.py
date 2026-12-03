@@ -270,7 +270,7 @@ def test_history_screens(client, settings):
     page = client.get("/")
     assert "1</strong> corrigé" in page.text and "158.0.1" in page.text
     history = client.get("/historique?type=corrige&jours=7")
-    assert history.status == 200 and "PC-COMPTA-01" in history.text and "157.0.8103.50 → 158.0.1" in history.text
+    assert history.status == 200 and "PC-COMPTA-01" in history.text and "157.0.8103.50 → <strong>158.0.1</strong>" in history.text
     assert "PC-COMPTA-01" not in client.get("/historique?type=nouveau").text
     assert "Nouvelle version remontée" in client.get("/postes/1").text
     book = load_workbook(io.BytesIO(client.get("/historique/export.xlsx").body))

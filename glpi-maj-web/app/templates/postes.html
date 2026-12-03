@@ -21,8 +21,10 @@
   </span>
 </form>
 {% if raison %}<p class="bandeau info">Postes à vérifier pour la raison : <strong>{{ raison_label }}</strong>. <a href="/postes?etat=a_verifier">Voir tous les postes à vérifier</a></p>{% endif %}
-<p class="discret">{{ total }} poste{{ 's' if total > 1 }}</p>
 {% if items %}
+<section class="carte">
+<p class="discret compteur">{{ total }} poste{{ 's' if total > 1 }} · cliquez sur un titre de colonne pour trier</p>
+<div class="defile">
 <table class="tableau">
   <thead><tr><th>Poste</th><th>Service</th><th>Système</th><th>État</th><th class="nombre">Bulletins qui le touchent</th></tr></thead>
   <tbody>
@@ -31,12 +33,14 @@
       <td><a href="/postes/{{ item.glpi_id }}">{{ item.name }}</a></td>
       <td>{{ item.grp }}</td>
       <td>{{ item.os }}</td>
-      <td><span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></td>
+      <td data-tri="{{ {'touche': 1, 'a_verifier': 2, 'non_touche': 3}[item.status] }}"><span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></td>
       <td class="nombre">{{ item.bulletins or '—' }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
+</section>
 {% if pages > 1 %}
 <nav class="pagination">
   {% if numero > 1 %}<a href="/postes?{{ base }}&amp;p={{ numero - 1 }}">← Précédente</a>{% endif %}

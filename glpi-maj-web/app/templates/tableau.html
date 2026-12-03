@@ -81,8 +81,9 @@
 {% if data.raisons %}
 <section class="carte">
   <h2>Pourquoi des postes sont « à vérifier »</h2>
+  <div class="defile">
   <table class="tableau compact">
-    <thead><tr><th>Raison</th><th class="nombre">Postes</th><th>Que faire</th></tr></thead>
+    <thead><tr><th>Raison</th><th class="nombre">Postes</th><th class="sans-tri">Que faire</th></tr></thead>
     <tbody>
     {% for item in data.raisons %}
       <tr>
@@ -93,6 +94,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 
@@ -106,6 +108,7 @@
   </div>
   {% set listed = changes.lignes.corrige + changes.lignes.insuffisant + changes.lignes.nouveau %}
   {% if listed %}
+  <div class="defile">
   <table class="tableau compact">
     <thead><tr><th>Changement</th><th>Poste</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
     <tbody>
@@ -121,6 +124,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
   <p class="discret">Comparaison avec la vérification précédente, enregistrée le {{ changes.verification.finished_at | gmt }}. <a href="/historique">Tout l'historique</a></p>
   {% else %}
@@ -141,6 +145,7 @@
 <section class="carte">
   <h2>Bulletins qui touchent le plus de postes</h2>
   {% if data.top %}
+  <div class="defile">
   <table class="tableau">
     <thead><tr><th>Bulletin</th><th>Type</th><th>Date</th><th>Titre</th><th class="nombre">Postes touchés</th></tr></thead>
     <tbody>
@@ -155,6 +160,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p>Aucun poste n'est touché par un bulletin CERT-FR{% if not verif %} : lancez une première vérification{% endif %}.</p>
   {% endif %}

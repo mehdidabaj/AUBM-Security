@@ -17,14 +17,14 @@
 <section class="carte">
   <h2>Bulletins qui touchent ce poste ({{ touched | map(attribute='reference') | unique | list | length }})</h2>
   {% if touched %}
+  <div class="defile">
   <table class="tableau">
-    <thead><tr><th>Bulletin</th><th>Date</th><th>Titre</th><th>Logiciel</th><th>Version installée</th><th>Version à installer</th><th>Versions vulnérables</th></tr></thead>
+    <thead><tr><th>Bulletin</th><th>Date</th><th>Logiciel</th><th>Installée</th><th>À installer</th><th>Versions vulnérables</th></tr></thead>
     <tbody>
     {% for row in touched %}
       <tr>
-        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %}<br><span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
-        <td>{{ row.revised | jour }}</td>
-        <td>{{ row.title }}</td>
+        <td class="col-bulletin" data-tri="{{ row.reference }}"><a class="ref" href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %} <span class="etiquette exploitee">Exploitée</span>{% endif %}<br><small class="discret">{{ row.title }}</small></td>
+        <td class="nowrap">{{ row.revised | jour }}</td>
         <td>{{ row.software }}</td>
         <td><span class="etiquette rouge">{{ row.version }}</span></td>
         <td>{% if row.target %}<span class="etiquette vert">{{ row.target }}{% if not row.target.startswith('Windows') %} ou plus{% endif %}</span>{% else %}<span class="discret">voir le bulletin</span>{% endif %}</td>
@@ -33,6 +33,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p>Aucun bulletin CERT-FR suivi ne touche ce poste.</p>
   {% endif %}
@@ -41,13 +42,13 @@
 {% if checks %}
 <section class="carte">
   <h2>À vérifier ({{ checks | length }})</h2>
+  <div class="defile">
   <table class="tableau">
-    <thead><tr><th>Bulletin</th><th>Titre</th><th>Logiciel ou système</th><th>Version</th><th>Pourquoi</th></tr></thead>
+    <thead><tr><th>Bulletin</th><th>Logiciel ou système</th><th>Version</th><th>Pourquoi</th></tr></thead>
     <tbody>
     {% for row in checks %}
       <tr>
-        <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
-        <td>{{ row.title }}</td>
+        <td class="col-bulletin" data-tri="{{ row.reference }}"><a class="ref" href="/bulletins/{{ row.reference }}">{{ row.reference }}</a><br><small class="discret">{{ row.title }}</small></td>
         <td>{{ row.software }}</td>
         <td>{{ row.version or '—' }}</td>
         <td>{{ row.reason }}{% if row.ranges %}<br><small class="discret">{{ row.ranges }}</small>{% endif %}</td>
@@ -55,33 +56,36 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 
 {% if changes %}
 <section class="carte">
   <h2>Historique de ce poste</h2>
+  <div class="defile">
   <table class="tableau compact">
-    <thead><tr><th>Date</th><th>Changement</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
+    <thead><tr><th>Date</th><th>Changement</th><th>Logiciel et version</th><th>Bulletin</th><th>Détail</th></tr></thead>
     <tbody>
     {% for row in changes %}
       <tr>
-        <td>{{ row.at | gmt }}</td>
+        <td class="nowrap" data-tri="{{ row.at }}">{{ row.at | jour }}<br><small class="discret">{{ row.at[11:16] }}</small></td>
         <td><span class="etiquette {{ {'corrige': 'vert', 'nouveau': 'rouge', 'insuffisant': 'orange'}[row.kind] }}">{{ labels[row.kind] }}</span></td>
-        <td>{{ row.software }}</td>
-        <td>{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{{ row.new_version }}</td>
+        <td>{{ row.software }}<br><small class="discret version">{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{% if row.new_version %}<strong>{{ row.new_version }}</strong>{% endif %}</small></td>
         <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
         <td>{{ row.detail }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endif %}
 
 <section class="carte">
   <h2>Logiciels installés ({{ item.software | length }})</h2>
   {% if item.software %}
+  <div class="defile">
   <table class="tableau compact">
     <thead><tr><th>Logiciel</th><th>Version</th><th>Éditeur</th><th>Remarque</th></tr></thead>
     <tbody>
@@ -90,6 +94,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p>Aucun logiciel remonté par GLPI pour ce poste.</p>
   {% endif %}

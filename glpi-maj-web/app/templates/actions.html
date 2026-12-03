@@ -10,13 +10,14 @@
     Les failles exploitées (catalogue CISA KEV) passent en premier, puis les mises à jour qui corrigent le plus de postes.
   </p>
   {% if items %}
+  <div class="defile">
   <table class="tableau plan">
-    <thead><tr><th class="nombre">#</th><th>Logiciel</th><th>À installer</th><th class="nombre">Postes</th><th>Postes concernés</th><th>Bulletins</th></tr></thead>
+    <thead><tr><th class="nombre">#</th><th>Logiciel</th><th>À installer</th><th class="nombre">Postes</th><th class="sans-tri">Postes concernés</th><th>Bulletins</th></tr></thead>
     <tbody>
     {% for item in items %}
       <tr class="{{ 'exploitee' if item.exploites }}">
         <td class="nombre">{{ loop.index }}</td>
-        <td><strong>{{ item.software }}</strong>{% if item.exploites %}<br><span class="etiquette exploitee">faille exploitée</span>{% endif %}</td>
+        <td data-tri="{{ item.software }}"><strong>{{ item.software }}</strong>{% if item.exploites %}<br><span class="etiquette exploitee">faille exploitée</span>{% endif %}</td>
         <td>{% if item.target %}<strong class="texte-vert">{{ item.target }}{% if not item.target.startswith('Windows') and '(KB' not in item.target %} ou plus{% endif %}</strong>{% else %}<span class="discret">voir les bulletins</span>{% endif %}</td>
         <td class="nombre"><strong>{{ item.count }}</strong>{% if item.exploites %}<br><small>dont {{ item.exploites }} exploité{{ 's' if item.exploites > 1 }}</small>{% endif %}</td>
         <td>
@@ -24,11 +25,12 @@
           {% if item.postes | length > 8 %}<details><summary>et {{ item.postes | length - 8 }} autre{{ 's' if item.postes | length - 8 > 1 }}</summary>{% for poste in item.postes[8:] %}<a href="/postes/{{ poste.glpi_id }}" class="puce{{ ' exploitee' if poste.exploitee }}" title="Version installée : {{ poste.version }}">{{ poste.name }}</a> {% endfor %}</details>{% endif %}
           <br><small class="discret">{{ item.services | join(', ') }}</small>
         </td>
-        <td><small>{% for reference in item.references[:3] %}<a href="/bulletins/{{ reference }}">{{ reference }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if item.references | length > 3 %} et {{ item.references | length - 3 }} autre{{ 's' if item.references | length - 3 > 1 }}{% endif %}</small></td>
+        <td><small>{% for reference in item.references[:3] %}<a class="ref" href="/bulletins/{{ reference }}">{{ reference }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}{% if item.references | length > 3 %} et {{ item.references | length - 3 }} autre{{ 's' if item.references | length - 3 > 1 }}{% endif %}</small></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p>Aucune mise à jour à déployer{% if not ends %} : lancez une vérification depuis le tableau de bord si ce n'est pas encore fait{% endif %}.</p>
   {% endif %}
@@ -44,6 +46,7 @@
   {% for group in ends %}
   <h3>{{ group.label }} <span class="etiquette rouge">{{ group.postes | length }} poste{{ 's' if group.postes | length > 1 }}</span></h3>
   <p class="discret">Plus de correctifs depuis le {{ group.end.strftime('%d/%m/%Y') }} · remplacer par <strong>{{ group.replacement }}</strong> · par service : {% for service, count in group.services.items() %}{{ service }} ({{ count }}){{ ', ' if not loop.last }}{% endfor %}</p>
+  <div class="defile">
   <table class="tableau compact fin-support">
     <thead><tr><th>Poste</th><th>Service</th><th>Installé</th></tr></thead>
     <tbody>
@@ -52,6 +55,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endfor %}
   {% else %}
   <p>Aucun poste sous un Windows ou un Office hors support.</p>

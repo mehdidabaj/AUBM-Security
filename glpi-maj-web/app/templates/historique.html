@@ -22,25 +22,28 @@
     <a class="bouton" href="/historique/export.xlsx?{{ export }}">Excel par service</a>
   </span>
 </form>
-<p class="discret">{{ rows | length }} changement{{ 's' if rows | length > 1 }}</p>
 {% if rows %}
+<section class="carte">
+<p class="discret compteur">{{ rows | length }} changement{{ 's' if rows | length > 1 }} · cliquez sur un titre de colonne pour trier</p>
+<div class="defile">
 <table class="tableau">
-  <thead><tr><th>Date</th><th>Changement</th><th>Poste</th><th>Service</th><th>Logiciel</th><th>Version</th><th>Bulletin</th><th>Détail</th></tr></thead>
+  <thead><tr><th>Date</th><th>Changement</th><th>Poste</th><th>Service</th><th>Logiciel et version</th><th>Bulletin</th><th>Détail</th></tr></thead>
   <tbody>
   {% for row in rows %}
     <tr>
-      <td>{{ row.at | gmt }}</td>
+      <td class="nowrap" data-tri="{{ row.at }}">{{ row.at | jour }}<br><small class="discret">{{ row.at[11:16] }}</small></td>
       <td><span class="etiquette {{ {'corrige': 'vert', 'nouveau': 'rouge', 'insuffisant': 'orange'}[row.kind] }}">{{ labels[row.kind] }}</span></td>
       <td><a href="/postes/{{ row.glpi_id }}">{{ row.poste }}</a></td>
       <td>{{ row.grp }}</td>
-      <td>{{ row.software }}</td>
-      <td>{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{{ row.new_version }}</td>
+      <td>{{ row.software }}<br><small class="discret version">{% if row.old_version %}{{ row.old_version }}{% endif %}{% if row.old_version and row.new_version %} → {% endif %}{% if row.new_version %}<strong>{{ row.new_version }}</strong>{% endif %}</small></td>
       <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a>{% if row.exploitee %}<br><span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
       <td>{{ row.detail }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
+</section>
 {% else %}
 <p class="carte">Aucun changement sur cette période. Les changements sont enregistrés à partir de la deuxième vérification.</p>
 {% endif %}
