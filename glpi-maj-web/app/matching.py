@@ -31,7 +31,7 @@ _LANG_SUFFIX = re.compile(r"\s+-\s+(?:francais|french|english|anglais|fr|en|fr-f
 _VERSION_IN_NAME = re.compile(r"\bv?\d+(?:\.\d+){1,4}[a-z]*\b", re.IGNORECASE)
 _MOBILE = re.compile(r"\b(?:ios|ipados|android|iphone|ipad|watchos|tvos)\b")
 _TOKEN = r"(\d+(?:\.[0-9a-z]+)*)"
-_BRANCH = r"(\d+(?:\.\d+)*)\.x"
+_BRANCH = r"(\d+(?:\.\d+)*)(?:\.x)+"
 # Mots trop génériques pour rapprocher un logiciel inconnu d'un produit sur ce seul mot.
 _GENERIC = frozenset(
     {
@@ -225,6 +225,27 @@ class Bound:
     branch: str = ""
 
 
+_NO_PRODUCT = {"", "n a", "na", "n.a", "none", "aucun", "divers", "multiples", "produits"}
+
+
+def products_cited(vendor: object, product: object, description: object) -> list[str]:
+    """Noms de produits d'une ligne de bulletin. Quand CERT-FR ne renseigne pas le produit (« N/A »),
+    ils sont lus dans la description : « ESET Endpoint Antivirus pour Windows et ESET Endpoint Security
+    pour Windows versions … » donne « ESET Endpoint Antivirus » et « ESET Endpoint Security »."""
+    name = clean(product)
+    if normalize_name(name) not in _NO_PRODUCT:
+        return [name]
+    text = clean(description)
+    head = re.split(r"\b(?:versions?|ant[ée]rieures?|inf[ée]rieures?|jusqu'|toutes|de la version)\b", text, maxsplit=1, flags=re.I)[0]
+    names = []
+    for part in re.split(r",\s*|\s+et\s+|\s+and\s+", head):
+        part = re.split(r"\s+(?:pour|for|sur|on)\s+", part.strip(), maxsplit=1, flags=re.I)[0]
+        part = re.sub(r"\s+\d+(?:\.[\dx]+)*\s*$", "", part).strip(" -")
+        if part and normalize_name(part) not in _NO_PRODUCT and part not in names:
+            names.append(part)
+    return names
+
+
 def parse_bounds(description: object) -> list[Bound]:
     """Lit les formulations CERT-FR : antérieures à X, X.x antérieures à Y, de X à Y, toutes versions…"""
     text = strip_accents(clean(description)).lower().replace("’", "'")
@@ -249,9 +270,22 @@ def parse_bounds(description: object) -> list[Bound]:
         if free(match):
             found.append(Bound("le", high=match.group(1)))
             take(match)
-    for match in re.finditer(rf"(?:anterieures|inferieures) a {_TOKEN}", text):
+    for match in re.finditer(rf"(?:anterieures|inferieures) a {_TOKEN}((?:(?:, | et )\d+(?:\.[0-9a-z]+)+)*)", text):
         if free(match):
-            found.append(Bound("lt", high=match.group(1)))
+            others = [value for value in re.split(r", | et ", match.group(2)) if value]
+            if others:
+                # « antérieures à 11.1.15003.0, 11.0.15007.0 et 10.0.15008.0 » : une version corrigée par branche.
+                # Plusieurs versions d'une même branche (variantes 32/64 bits…) : la plus basse suffit.
+                lowest: dict[str, str] = {}
+                for value in [match.group(1), *others]:
+                    parts = value.split(".")
+                    branch = ".".join(parts[:2]) if len(parts) > 2 else ""
+                    if branch not in lowest or (compare_versions(value, lowest[branch]) or 0) < 0:
+                        lowest[branch] = value
+                for branch, value in lowest.items():
+                    found.append(Bound("lt", high=value, branch=branch))
+            else:
+                found.append(Bound("lt", high=match.group(1)))
             take(match)
     for match in re.finditer(rf"versions? {_TOKEN} et (?:anterieures|inferieures)", text):
         if free(match):
@@ -576,22 +610,26 @@ class Matcher:
                 features = frozenset(_FEATURE.findall(text))
                 for label in {match.group(0) for match in _WINDOWS.finditer(text)}:
                     self.windows[label].append((reference, position, features))
-                kind, value = catalog.system_identity(vendor, product)
-                if kind == "cle":
-                    if not catalog.names_other_product(value, description):
-                        self.by_key[value].append((reference, position))
-                    continue
-                if not value:
-                    continue
-                self.by_name[value].append((reference, position))
-                with_vendor = normalize_name(f"{vendor} {value}")
-                if with_vendor != value:
-                    self.by_name[with_vendor].append((reference, position))
-                product_tokens = tokens(value)
-                if len(product_tokens) == 1 and product_tokens <= _GENERIC:
-                    continue
-                anchor = sorted(product_tokens)[0]
-                self.by_token[anchor].append((reference, position, product_tokens, tokens(normalize_name(vendor))))
+                for name in products_cited(vendor, product, description):
+                    self._index(reference, position, vendor, name, description)
+
+    def _index(self, reference: str, position: int, vendor: str, product: str, description: str) -> None:
+        kind, value = self.catalog.system_identity(vendor, product)
+        if kind == "cle":
+            if not self.catalog.names_other_product(value, description):
+                self.by_key[value].append((reference, position))
+            return
+        if not value:
+            return
+        self.by_name[value].append((reference, position))
+        with_vendor = normalize_name(f"{vendor} {value}")
+        if with_vendor != value:
+            self.by_name[with_vendor].append((reference, position))
+        product_tokens = tokens(value)
+        if len(product_tokens) == 1 and product_tokens <= _GENERIC:
+            return
+        anchor = sorted(product_tokens)[0]
+        self.by_token[anchor].append((reference, position, product_tokens, tokens(normalize_name(vendor))))
 
     def _identity(self, name: str) -> tuple:
         identity = self._identities.get(name)
