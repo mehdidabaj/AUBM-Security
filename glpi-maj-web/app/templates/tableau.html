@@ -84,6 +84,32 @@
   {% endif %}
 </section>
 
+{% if data.inventaires_anciens %}
+{% set anciens = data.inventaires_anciens %}
+<section class="carte">
+  <h2>Inventaire ancien ({{ anciens | length }} poste{{ 's' if anciens | length > 1 }})</h2>
+  <p class="bandeau attention">
+    GLPI n'a pas reçu d'inventaire de ces postes depuis plus de {{ data.jours_inventaire }} jours : leur résultat n'est pas fiable.
+    Un poste « non touché » peut simplement ne pas avoir été réinventorié. Vérifiez que le poste est allumé et que l'agent GLPI fonctionne.
+  </p>
+  <table class="tableau compact">
+    <thead><tr><th>Poste</th><th>Service</th><th>Dernier inventaire</th><th class="nombre">Depuis</th><th>Résultat actuel</th></tr></thead>
+    <tbody>
+    {% for item in anciens[:10] %}
+      <tr>
+        <td><a href="/postes/{{ item.glpi_id }}">{{ item.name }}</a></td>
+        <td>{{ item.grp or '—' }}</td>
+        <td>{{ item.date.strftime('%d/%m/%Y') }}</td>
+        <td class="nombre">{{ item.days }} jours</td>
+        <td><span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if anciens | length > 10 %}<p><a href="/postes?inventaire=ancien">Voir les {{ anciens | length }} postes</a></p>{% endif %}
+</section>
+{% endif %}
+
 {% if data.raisons %}
 <section class="carte">
   <h2>Pourquoi des postes sont « à vérifier »</h2>

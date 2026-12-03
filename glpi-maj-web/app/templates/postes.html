@@ -13,8 +13,9 @@
   </select>
   <input type="search" name="q" value="{{ q }}" placeholder="Nom du poste" aria-label="Nom du poste">
   {% if raison %}<input type="hidden" name="raison" value="{{ raison }}">{% endif %}
+  <label class="case"><input type="checkbox" name="inventaire" value="ancien" {{ 'checked' if 'inventaire=ancien' in base }}> Inventaire ancien</label>
   <button type="submit" class="bouton">Filtrer</button>
-  {% if service or etat or q %}<a href="/postes">Effacer</a>{% endif %}
+  {% if service or etat or q or 'inventaire=ancien' in base %}<a href="/postes">Effacer</a>{% endif %}
   <span class="droite exports">
     <a class="bouton" href="/export/services.pdf{{ '?service=' ~ (service | urlencode) if service }}">PDF par service</a>
     <a class="bouton" href="/export/services.xlsx{{ '?service=' ~ (service | urlencode) if service }}">Excel par service</a>
@@ -24,7 +25,7 @@
 <p class="discret">{{ total }} poste{{ 's' if total > 1 }}</p>
 {% if items %}
 <table class="tableau">
-  <thead><tr><th>Poste</th><th>Service</th><th>Système</th><th>État</th><th class="nombre">Bulletins qui le touchent</th></tr></thead>
+  <thead><tr><th>Poste</th><th>Service</th><th>Système</th><th>État</th><th>Dernier inventaire</th><th class="nombre">Bulletins qui le touchent</th></tr></thead>
   <tbody>
   {% for item in items %}
     <tr>
@@ -32,6 +33,7 @@
       <td>{{ item.grp }}</td>
       <td>{{ item.os }}</td>
       <td><span class="etiquette {{ {'touche': 'rouge', 'a_verifier': 'orange', 'non_touche': 'vert'}[item.status] }}">{{ STATUS_LABELS[item.status] }}</span></td>
+      <td>{% if item.inventaire %}{{ item.inventaire.strftime('%d/%m/%Y') }}{% if item.inventaire_ancien %} <span class="etiquette orange" title="Pas d'inventaire GLPI depuis {{ item.inventaire_jours }} jours : résultat peu fiable">ancien</span>{% endif %}{% else %}—{% endif %}</td>
       <td class="nombre">{{ item.bulletins or '—' }}</td>
     </tr>
   {% endfor %}

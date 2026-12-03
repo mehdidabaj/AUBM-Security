@@ -325,6 +325,8 @@ class GlpiClient:
                         self._resolve(system.get("operatingsystemservicepacks_id"), "OperatingSystemServicePack"),
                     ),
                     "date_mod": clean(raw.get("date_mod")) or row["date_mod"],
+                    # GLPI 10 : date du dernier inventaire reçu de l'agent (absente avant GLPI 10).
+                    "last_inventory": clean(raw.get("last_inventory_update")),
                     "software": [],
                 }
             )

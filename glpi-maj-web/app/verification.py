@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent / "data"
 _lock = threading.Lock()
 # À augmenter quand la lecture de GLPI change : la vérification suivante relit alors tout le parc.
-COLLECT_VERSION = "2"
+COLLECT_VERSION = "3"
 
 
 class Stopped(Exception):
@@ -488,7 +488,8 @@ def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
 def demo_postes() -> list[dict]:
     raw = json.loads((DATA_DIR / "demo_parc.json").read_text(encoding="utf-8"))
     postes = []
-    for item in raw.get("computers", []):
+    today = datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None)
+    for position, item in enumerate(raw.get("computers", [])):
         postes.append(
             {
                 "glpi_id": int(item["glpi_id"]),
@@ -498,6 +499,8 @@ def demo_postes() -> list[dict]:
                 "os_version": item.get("os_version", ""),
                 "os_build": item.get("os_build", ""),
                 "date_mod": "démonstration",
+                # Démonstration : le troisième poste n'a plus envoyé d'inventaire depuis 40 jours.
+                "last_inventory": (today - timedelta(days=40 if position == 2 else position % 3)).strftime("%Y-%m-%d %H:%M:%S"),
                 "software": [
                     {"name": " ".join(str(soft.get("name", "")).split()), "version": soft.get("version", ""), "publisher": soft.get("publisher", "")}
                     for soft in item.get("software", [])
@@ -511,10 +514,11 @@ def _save_postes(connection: sqlite3.Connection, all_ids: list[int], changed: li
     connection.execute("BEGIN IMMEDIATE")
     try:
         connection.executemany(
-            "INSERT INTO postes(glpi_id, name, grp, os_name, os_version, os_build, date_mod, software_json, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(glpi_id) DO UPDATE SET name = excluded.name, grp = excluded.grp, "
+            "INSERT INTO postes(glpi_id, name, grp, os_name, os_version, os_build, date_mod, last_inventory, software_json, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(glpi_id) DO UPDATE SET name = excluded.name, grp = excluded.grp, "
             "os_name = excluded.os_name, os_version = excluded.os_version, os_build = excluded.os_build, "
-            "date_mod = excluded.date_mod, software_json = excluded.software_json, updated_at = excluded.updated_at",
+            "date_mod = excluded.date_mod, last_inventory = excluded.last_inventory, "
+            "software_json = excluded.software_json, updated_at = excluded.updated_at",
             [
                 (
                     poste["glpi_id"],
@@ -524,6 +528,7 @@ def _save_postes(connection: sqlite3.Connection, all_ids: list[int], changed: li
                     poste.get("os_version", ""),
                     poste.get("os_build", ""),
                     poste.get("date_mod", ""),
+                    poste.get("last_inventory", ""),
                     dumps(poste.get("software") or []),
                     now_text(),
                 )

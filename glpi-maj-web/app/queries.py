@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 
 from app.db import get_meta, loads
 from app.matching import A_VERIFIER, NON_TOUCHE, TOUCHE, strip_accents
@@ -89,6 +90,50 @@ def exploited(connection: sqlite3.Connection) -> dict[str, dict]:
     return found
 
 
+# Au-delà, le résultat d'un poste n'est plus fiable : ses logiciels ont pu changer sans que GLPI le sache.
+STALE_DAYS = 15
+
+
+def inventory_date(last_inventory: object, date_mod: object) -> datetime | None:
+    """Date du dernier inventaire GLPI (GLPI 10), à défaut date de dernière modification du poste."""
+    for value in (last_inventory, date_mod):
+        text = str(value or "").strip().replace("T", " ")
+        for size, pattern in ((19, "%Y-%m-%d %H:%M:%S"), (16, "%Y-%m-%d %H:%M"), (10, "%Y-%m-%d")):
+            try:
+                return datetime.strptime(text[:size], pattern)
+            except ValueError:
+                continue
+    return None
+
+
+def inventory_age(last_inventory: object, date_mod: object, now: datetime | None = None) -> int | None:
+    date = inventory_date(last_inventory, date_mod)
+    if date is None:
+        return None
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    return max(0, (now - date).days)
+
+
+def stale_postes(connection: sqlite3.Connection) -> list[dict]:
+    """Postes sans inventaire GLPI depuis plus de STALE_DAYS jours, les plus anciens d'abord."""
+    statuses = poste_statuses(connection)
+    found = []
+    for row in connection.execute("SELECT glpi_id, name, grp, date_mod, last_inventory FROM postes"):
+        age = inventory_age(row["last_inventory"], row["date_mod"])
+        if age is not None and age > STALE_DAYS:
+            found.append(
+                {
+                    "glpi_id": row["glpi_id"],
+                    "name": row["name"],
+                    "grp": row["grp"],
+                    "date": inventory_date(row["last_inventory"], row["date_mod"]),
+                    "days": age,
+                    "status": statuses.get(row["glpi_id"], NON_TOUCHE),
+                }
+            )
+    return sorted(found, key=lambda item: (-item["days"], item["name"].lower()))
+
+
 def dashboard(connection: sqlite3.Connection) -> dict:
     total = connection.execute("SELECT COUNT(*) FROM postes").fetchone()[0]
     statuses = poste_statuses(connection)
@@ -129,6 +174,8 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "office_erreur": get_meta(connection, "office_erreur"),
         "office_correctifs": connection.execute("SELECT MAX(released) FROM office_builds").fetchone()[0] or "",
         "raisons": reasons_summary(connection),
+        "inventaires_anciens": stale_postes(connection),
+        "jours_inventaire": STALE_DAYS,
         "bulletins_total": connection.execute("SELECT COUNT(*) FROM bulletins").fetchone()[0],
         "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),
         "certfr_erreur": get_meta(connection, "certfr_erreur"),
@@ -231,7 +278,9 @@ def services(connection: sqlite3.Connection) -> list[str]:
     return [row[0] for row in connection.execute("SELECT DISTINCT grp FROM postes WHERE grp != '' ORDER BY grp")]
 
 
-def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", query: str = "", raison: str = "") -> list[dict]:
+def postes(
+    connection: sqlite3.Connection, service: str = "", etat: str = "", query: str = "", raison: str = "", ancien: bool = False
+) -> list[dict]:
     statuses = poste_statuses(connection)
     with_reason: set[int] | None = None
     if raison:
@@ -247,8 +296,11 @@ def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", qu
         counts[row["glpi_id"]] = row["n"]
     needle = _search_key(query)
     found = []
-    for row in connection.execute("SELECT glpi_id, name, grp, os_name, os_version, date_mod FROM postes ORDER BY name"):
+    for row in connection.execute("SELECT glpi_id, name, grp, os_name, os_version, date_mod, last_inventory FROM postes ORDER BY name"):
         status = statuses.get(row["glpi_id"], NON_TOUCHE)
+        age = inventory_age(row["last_inventory"], row["date_mod"])
+        if ancien and not (age is not None and age > STALE_DAYS):
+            continue
         if service and row["grp"] != service:
             continue
         if etat and status != etat:
@@ -264,6 +316,9 @@ def postes(connection: sqlite3.Connection, service: str = "", etat: str = "", qu
                 "grp": row["grp"],
                 "os": " ".join(part for part in (row["os_name"], row["os_version"]) if part),
                 "date_mod": row["date_mod"],
+                "inventaire": inventory_date(row["last_inventory"], row["date_mod"]),
+                "inventaire_ancien": age is not None and age > STALE_DAYS,
+                "inventaire_jours": age,
                 "status": status,
                 "bulletins": counts.get(row["glpi_id"], 0),
             }
@@ -304,6 +359,9 @@ def poste(connection: sqlite3.Connection, glpi_id: int) -> dict | None:
         "os_version": row["os_version"],
         "os_build": row["os_build"],
         "date_mod": row["date_mod"],
+        "inventaire": inventory_date(row["last_inventory"], row["date_mod"]),
+        "inventaire_jours": inventory_age(row["last_inventory"], row["date_mod"]),
+        "jours_inventaire": STALE_DAYS,
         "software": software,
         "findings": findings,
         "status": status,
