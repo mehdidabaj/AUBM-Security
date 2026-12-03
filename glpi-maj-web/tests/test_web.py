@@ -293,7 +293,7 @@ def test_windows_and_reasons_on_dashboard(client, settings):
     dashboard = client.get("/").text
     assert "Pourquoi des postes sont « à vérifier »" in dashboard
     assert "Build Windows incomplet dans GLPI" in dashboard
-    assert "Correctifs Windows (Microsoft) : 1 mois" in dashboard
+    assert "<dt>Correctifs Windows</dt><dd>1 mois" in dashboard
     filtered = client.get("/postes?etat=a_verifier&raison=windows-build").text
     assert "PC-JUR-02" in filtered and "PC-ACCUEIL-01" not in filtered
     windows = client.get("/bulletins/CERTFR-DEMO-AVI-0004").text
