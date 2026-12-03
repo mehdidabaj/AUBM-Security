@@ -7,9 +7,16 @@
 <section class="carte grille-infos">
   <div><span class="discret">Service</span><br>{{ item.grp or '—' }}</div>
   <div><span class="discret">Système</span><br>{{ item.os_name or '—' }} {{ item.os_version }}{% if item.os_build %} (build {{ item.os_build }}){% endif %}</div>
-  <div><span class="discret">Dernière modification dans GLPI</span><br>{{ item.date_mod | gmt if item.date_mod != 'démonstration' else 'démonstration' }}</div>
+  <div><span class="discret">Dernier inventaire GLPI</span><br>{% if item.inventaire %}{{ item.inventaire.strftime('%d/%m/%Y %H:%M') }} ({{ item.inventaire_jours }} jour{{ 's' if item.inventaire_jours > 1 }}){% else %}—{% endif %}</div>
   {% if glpi_link %}<div><a href="{{ glpi_link }}" rel="noopener noreferrer" target="_blank">Ouvrir la fiche dans GLPI</a></div>{% endif %}
 </section>
+
+{% if item.inventaire_jours is not none and item.inventaire_jours > item.jours_inventaire %}
+<p class="bandeau attention">
+  GLPI n'a pas reçu d'inventaire de ce poste depuis {{ item.inventaire_jours }} jours : le résultat ci-dessous peut être dépassé.
+  Vérifiez que le poste est allumé et que l'agent GLPI envoie bien son inventaire.
+</p>
+{% endif %}
 
 {% set touched = item.findings | selectattr('status', 'equalto', TOUCHE) | list %}
 {% set checks = item.findings | selectattr('status', 'equalto', A_VERIFIER) | list %}
