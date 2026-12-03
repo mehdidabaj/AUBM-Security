@@ -54,7 +54,7 @@ MIGRATION = "Microsoft 365 Apps ou Office LTSC 2024 (migration)"
 # Composants installés avec Office : ils ne sont pas Office lui-même.
 _COMPONENTS = re.compile(
     r"\b(proofing|verification|linguistique|mui|shared|partage|composants?|components?|language|langue|pack|"
-    r"click.to.run|copilot|defender|extensibility|licensing|localization|runtime|visio|project|sharepoint|web|online|"
+    r"click.to.run|copilot|defender|companion|extensibility|licensing|localization|runtime|visio|project|sharepoint|web|online|"
     r"deployment|outils|tools|interop|primary|connector|add in|addin|viewer|validation|onenote|skype|lync|teams)\b"
 )
 
@@ -113,6 +113,9 @@ def edition(name: object, version: object) -> str | None:
         return None
     if _COMPONENTS.search(text):
         return None
+    number = clean(version)
+    if number and re.match(r"^\d", number) and not re.match(r"^(12|14|15|16)\.", number):
+        return None  # Office : 16.0 (2016 et plus récents), 15.0 (2013), 14.0 (2010)
     if "365" in text:
         return "m365"
     for year in ("2024", "2021"):

@@ -453,3 +453,33 @@ def test_eset_lines():
         {"vendor": "ESET", "product": "Endpoint Antivirus", "description": "ESET Endpoint Antivirus pour Windows versions antérieures à 12.0.2058.0"},
     ]
     assert check(linux, "ESET Endpoint Antivirus", "12.0.2058.0").status == NON_TOUCHE
+
+
+def test_real_report_december():
+    from app import office
+
+    catalog = load_catalog()
+    windows = {"os_name": "Microsoft Windows 11 Professionnel"}
+    # PowerShell : la branche 7.6 a sa propre version corrigée, 7.7.0 ne concerne que la 7.7.
+    ps = [
+        {"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell 7.6 versions antérieures à 7.6.11"},
+        {"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell versions antérieures à 7.7.0"},
+    ]
+    found = evaluate_poste(catalog, {**windows, "software": [{"name": "PowerShell 7.6.10.0-x64", "version": "7.6.10.0"}]}, ps)[0]
+    assert found.status == TOUCHE and found.target == "7.6.11"
+    plain = [{"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell versions antérieures à 7.6.11 et 7.7.1"}]
+    assert evaluate_poste(catalog, {**windows, "software": [{"name": "PowerShell 7-x64", "version": "7.6.11.0"}]}, plain)[0].status == NON_TOUCHE
+    # Ancienne version restée dans GLPI et version « 1000.x » d'une application intégrée à Windows.
+    software = [
+        {"name": "PowerShell", "version": "7.6.3.0"},
+        {"name": "PowerShell 7.6.10.0-x64", "version": "7.6.10.0"},
+        {"name": "PowerShell", "version": "1000.26100.8737.0"},
+    ]
+    found = evaluate_poste(catalog, {**windows, "software": software}, [{"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell 7.6 versions antérieures à 7.6.9"}])
+    assert [finding.status for finding in found if finding.status != NON_TOUCHE] == []
+    # Les « Microsoft 365 companion apps » ne sont pas Office.
+    assert office.edition("Microsoft 365 companion apps", "1000.26100.8737.0") is None
+    assert office.edition("Microsoft Office Standard 2013", "15.0.4569.1506") == "2013"
+    # Paquet Debian « onedrive » : n'est pas Microsoft OneDrive.
+    debian = {"os_name": "Debian GNU/Linux 12 (bookworm)", "software": [{"name": "onedrive", "version": "2.4.23-1"}]}
+    assert evaluate_poste(catalog, debian, [{"vendor": "Microsoft", "product": "OneDrive", "description": "OneDrive versions antérieures à 26.095.0519.0003"}]) == []

@@ -18,6 +18,8 @@
   {"cle": "libreoffice", "libelle": "LibreOffice", "glpi": ["libreoffice"], "certfr": ["libreoffice"]},
   {"cle": "foxit-reader", "libelle": "Foxit PDF Reader", "glpi": ["foxit pdf reader", "foxit reader"], "certfr": ["foxit pdf reader", "foxit reader"]},
   {"cle": "vscode", "libelle": "Visual Studio Code", "glpi": ["microsoft visual studio code", "visual studio code", "microsoft visual studio code insiders"], "certfr": ["visual studio code", "microsoft visual studio code", "vs code"]},
+  {"cle": "powershell", "libelle": "PowerShell 7", "glpi": ["powershell", "powershell 7", "powershell 7 x64", "powershell 7-x64"], "certfr": ["powershell", "powershell 7"], "certfr_prefixes": ["powershell 7"]},
+  {"cle": "onedrive", "libelle": "Microsoft OneDrive", "glpi": ["onedrive", "microsoft onedrive"], "certfr": ["onedrive", "microsoft onedrive", "onedrive pour windows", "onedrive for business"]},
   {"cle": "teams", "libelle": "Microsoft Teams", "glpi": ["microsoft teams", "teams"], "certfr": ["teams", "microsoft teams"]},
   {"cle": "glpi-agent", "libelle": "GLPI Agent", "glpi": ["glpi agent", "glpi-agent"], "certfr": ["glpi agent", "glpi-agent"]}
 ]
