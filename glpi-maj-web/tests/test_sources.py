@@ -363,3 +363,27 @@ def test_teamviewer_bulletin_built_with_div_blocks():
     empty = {"reference": "TV-2026-1017", "published": datetime(2026, 12, 7), "systems": []}
     again = editeurs.teamviewer({"TV-2026-1017": empty}, datetime(2026, 12, 7), teamviewer_site)
     assert again[0]["systems"]
+
+
+def test_teamviewer_trust_center_layouts():
+    from app import editeurs
+
+    spans = (
+        "<div><div><span>TeamViewer Full Client</span></div><div><span>Windows</span><span>Linux</span><span>macOS</span></div>"
+        "<div><span>15.84.7</span></div><div>Download available</div></div>"
+        "<div><div>TeamViewer Host</div><div><span>Windows</span><span>Linux</span><span>macOS</span></div><div>15.84.7</div></div>"
+        "<div><div>TeamViewer Quick Support Android</div><div>Android</div><div>15.84.325</div></div>"
+        "<div><div>TeamViewer Full Client V15.64</div><div>Windows 7, 8</div><div>15.64.12</div></div>"
+        "<div><div>TeamViewer Host V14.7</div><div>Windows</div><div>14.7.48883</div></div>"
+        "<p>TeamViewer strongly recommends that all users update to the latest version 15.84.7 as soon as possible.</p>"
+    )
+    assert editeurs.teamviewer_lines(spans) == [
+        "TeamViewer Full Client (Windows, Linux, macOS) versions antérieures à 15.84.7",
+        "TeamViewer Host (Windows, Linux, macOS) versions antérieures à 15.84.7",
+        "TeamViewer Full Client (Windows 7, 8) versions antérieures à 15.64.12",
+        "TeamViewer Host (Windows) versions antérieures à 14.7.48883",
+    ]
+    older = "<table><tr><td>TeamViewer Full Client (Windows)</td><td>&lt; 15.82</td></tr></table>"
+    assert editeurs.teamviewer_lines(older) == ["TeamViewer Full Client (Windows) versions antérieures à 15.82"]
+    prose = "<p>TeamViewer Full Client and Host for Linux prior version 15.82 contains an improper path validation vulnerability.</p>"
+    assert editeurs.teamviewer_lines(prose) == []
