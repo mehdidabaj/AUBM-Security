@@ -92,7 +92,9 @@ def advisories(repo: str, product, get_json=None) -> list[dict]:
     return found
 
 
-def refresh(catalog, get_json=None, *, known: dict[str, dict] | None = None, now: datetime | None = None, get_text=None) -> tuple[list[dict], list[str]]:
+def refresh(
+    catalog, get_json=None, *, known: dict[str, dict] | None = None, now: datetime | None = None, get_text=None, github: bool = True
+) -> tuple[list[dict], list[str]]:
     """Avis de tous les éditeurs suivis : dépôts GitHub du catalogue et Trust Center de TeamViewer.
     Renvoie (bulletins, sources en échec)."""
     bulletins: list[dict] = []
@@ -103,7 +105,7 @@ def refresh(catalog, get_json=None, *, known: dict[str, dict] | None = None, now
         failed.append("TeamViewer Trust Center")
         bulletins.extend(item for reference, item in (known or {}).items() if reference.startswith("TV-"))
     for product in catalog.products:
-        if not product.github:
+        if not product.github or not github:
             continue
         try:
             bulletins.extend(advisories(product.github, product, get_json))
