@@ -76,7 +76,7 @@ Après modification, relancez une vérification.
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
 | `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
 | `CCCS` | `oui` | Source complémentaire : bulletins d'éditeurs du Centre canadien pour la cybersécurité (flux RSS public, seuls les bulletins nouveaux sont lus). Utilisée seulement pour les logiciels que CERT-FR ne signale pas déjà, et seulement pour les lignes avec une version précise |
-| `EDITEURS` | `oui` | Source complémentaire : avis de sécurité publiés par les éditeurs sur GitHub, pour les logiciels du catalogue qui ont un champ `github` (Notepad++, GLPI Agent, OBS Studio, Stirling PDF, UniGetUI, WinMerge, NAPS2, QGIS). Une requête par dépôt et par vérification ; utilisée seulement quand CERT-FR ne signale pas déjà le logiciel |
+| `EDITEURS` | `oui` | Source complémentaire : avis de sécurité publiés par les éditeurs sur GitHub, pour les logiciels du catalogue qui ont un champ `github` (Notepad++, GLPI Agent, OBS Studio, Stirling PDF, UniGetUI, WinMerge, NAPS2, QGIS), et bulletins du Trust Center de TeamViewer (seuls les nouveaux sont lus). Utilisée quand CERT-FR ne signale pas déjà le logiciel, ou quand l'éditeur demande une version plus récente |
 | `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |

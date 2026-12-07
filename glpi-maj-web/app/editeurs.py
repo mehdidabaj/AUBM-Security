@@ -92,10 +92,16 @@ def advisories(repo: str, product, get_json=None) -> list[dict]:
     return found
 
 
-def refresh(catalog, get_json=None) -> tuple[list[dict], list[str]]:
-    """Avis de tous les dépôts du catalogue. Renvoie (bulletins, dépôts en échec)."""
+def refresh(catalog, get_json=None, *, known: dict[str, dict] | None = None, now: datetime | None = None, get_text=None) -> tuple[list[dict], list[str]]:
+    """Avis de tous les éditeurs suivis : dépôts GitHub du catalogue et Trust Center de TeamViewer.
+    Renvoie (bulletins, sources en échec)."""
     bulletins: list[dict] = []
     failed: list[str] = []
+    try:
+        bulletins.extend(teamviewer(known or {}, now or datetime.now(), get_text))
+    except HttpError:
+        failed.append("TeamViewer Trust Center")
+        bulletins.extend(item for reference, item in (known or {}).items() if reference.startswith("TV-"))
     for product in catalog.products:
         if not product.github:
             continue
@@ -104,3 +110,93 @@ def refresh(catalog, get_json=None) -> tuple[list[dict], list[str]]:
         except HttpError:
             failed.append(product.github)
     return bulletins, failed
+
+
+# --- TeamViewer : bulletins du Trust Center ---------------------------------------------
+
+TEAMVIEWER_SITE = "https://www.teamviewer.com"
+TEAMVIEWER_LIST = TEAMVIEWER_SITE + "/en/resources/trust-center/security-bulletins/"
+_TV_REFERENCE = re.compile(r"\b(TV-(\d{4})-\d{3,5})\b", re.I)
+_TV_ROW = re.compile(
+    r"(TeamViewer(?:\s+(?!Windows|Linux|macOS|MacOS)[A-Z][\w-]*){1,4}(?:\s+v\d+(?:\.\d+)*)?)\s*(?:\(([^)]*)\))?\s*\|?\s*"
+    r"((?:(?:Windows|Linux|macOS|MacOS|ARM|\d{1,2}(?=[\s,/|]))[\s,/]*(?:and\s+)?)*)\s*\|?\s*(<\s*)?(\d+\.\d+(?:\.\d+)*)"
+)
+
+
+def _strip_tags(fragment: str) -> str:
+    import html as html_module
+
+    fragment = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", fragment)
+    fragment = re.sub(r"(?i)</t[dh]>", " | ", fragment)
+    fragment = re.sub(r"(?i)</tr>|<br\s*/?>|</p>|</li>|</h\d>", "\n", fragment)
+    fragment = re.sub(r"<[^>]+>", " ", fragment)
+    return html_module.unescape(fragment)
+
+
+def teamviewer_lines(page: str) -> list[str]:
+    """Lignes « produit (plateformes) versions antérieures à X » des tableaux d'un bulletin TeamViewer.
+    Les applications mobiles (Android, iOS) sont ignorées."""
+    lines: list[str] = []
+    for raw in _strip_tags(page).splitlines():
+        row = " ".join(raw.split())
+        if not row.startswith("TeamViewer") or re.search(r"(?i)android|ios\b|iphone|smartglasses|sdk", row):
+            continue
+        found = _TV_ROW.search(row)
+        if not found:
+            continue
+        product = re.sub(r"\s+v\d+(?:\.\d+)*$", "", found.group(1)).strip()
+        platforms = ", ".join(part for part in (found.group(2) or "", found.group(3) or "") if part.strip()).strip(" ,")
+        label = f"{product} ({platforms})" if platforms else product
+        line = f"{label} versions antérieures à {found.group(5)}"
+        if line not in lines:
+            lines.append(line)
+    return lines
+
+
+def teamviewer(known: dict[str, dict], now: datetime, get_text=None, years: int = 2) -> list[dict]:
+    """Bulletins TeamViewer récents ; seules les pages des bulletins pas encore connus sont lues."""
+    get_text = get_text or (lambda url: http.request_text(url, timeout=60))
+    listing = get_text(TEAMVIEWER_LIST)
+    references = []
+    for match in _TV_REFERENCE.finditer(listing):
+        reference, year = match.group(1).upper(), int(match.group(2))
+        if year >= now.year - years + 1 and reference not in references:
+            references.append(reference)
+    bulletins = []
+    for reference in references:
+        if reference in known:
+            bulletins.append(known[reference])
+            continue
+        url = f"{TEAMVIEWER_LIST}{reference.lower()}/"
+        try:
+            page = get_text(url)
+        except HttpError:
+            continue
+        text = " ".join(_strip_tags(page).split())
+        title = re.search(r"(?is)<h1[^>]*>(.*?)</h1>", page)
+        title_text = " ".join(_strip_tags(title.group(1)).split()) if title else reference
+        issued = re.search(r"Issue Date\s*:?\s*([A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}|\d{1,2} [A-Z][a-z]{2,8}\.? \d{4})", text)
+        published = None
+        if issued:
+            for pattern in ("%b %d, %Y", "%B %d, %Y", "%d %b %Y", "%d %B %Y"):
+                try:
+                    published = datetime.strptime(issued.group(1).replace(".", ""), pattern)
+                    break
+                except ValueError:
+                    continue
+        bulletins.append(
+            {
+                "reference": reference,
+                "kind": "avis",
+                "title": f"TeamViewer : {title_text}" if not title_text.startswith("TeamViewer") else title_text,
+                "summary": "Bulletin publié par l'éditeur (TeamViewer Trust Center).",
+                "url": url,
+                "published": published or now,
+                "revised": published or now,
+                "closed": None,
+                "cves": sorted(set(re.findall(r"CVE-\d{4}-\d{4,7}", text))),
+                "systems": [{"vendor": "TeamViewer", "product": "N/A", "description": line} for line in teamviewer_lines(page)],
+                "detail_ok": True,
+            }
+        )
+    return bulletins
