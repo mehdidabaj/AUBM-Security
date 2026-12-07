@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import certfr, kev, msrc, office
+from app import cccs, certfr, kev, msrc, office
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
@@ -109,6 +109,8 @@ def run(settings: Settings, verification_id: int) -> None:
         progress.check()
         notes.append(_step_kev(settings, connection, progress))
         progress.check()
+        notes.append(_step_cccs(settings, connection, progress))
+        progress.check()
         notes.append(_step_msrc(settings, connection, progress))
         progress.check()
         _step_glpi(settings, connection, progress)
@@ -176,13 +178,14 @@ def _date_text(value: datetime | None) -> str | None:
     return value.strftime("%Y-%m-%d %H:%M:%S") if value else None
 
 
-def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict]) -> None:
+def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict], source: str = "certfr") -> None:
+    """Remplace les bulletins d'une source (CERT-FR ou CCCS) sans toucher à ceux de l'autre."""
     connection.execute("BEGIN IMMEDIATE")
     try:
-        connection.execute("DELETE FROM bulletins")
+        connection.execute("DELETE FROM bulletins WHERE source = ?", (source,))
         connection.executemany(
             "INSERT OR REPLACE INTO bulletins(reference, kind, title, summary, url, published, revised, index_revised, closed, "
-            "cves_json, systems_json, detail_ok, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "cves_json, systems_json, detail_ok, error, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     item["reference"],
@@ -198,12 +201,13 @@ def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict]) ->
                     dumps(item.get("systems") or []),
                     1 if item.get("detail_ok", True) else 0,
                     item.get("error", ""),
+                    source,
                 )
                 for item in bulletins
             ],
         )
-        set_meta(connection, "certfr_mis_a_jour", now_text())
-        set_meta(connection, "certfr_erreur", "")
+        set_meta(connection, f"{source}_mis_a_jour", now_text())
+        set_meta(connection, f"{source}_erreur", "")
         connection.commit()
     except Exception:
         connection.rollback()
@@ -240,7 +244,7 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
         _replace_bulletins(connection, demo_bulletins(now))
         progress.update("Bulletins CERT-FR (démonstration)", 1, 1, 0, 40)
         return ""
-    known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins")}
+    known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'certfr'")}
     try:
         bulletins, stats = certfr.refresh(
             known,
@@ -257,6 +261,56 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
     _replace_bulletins(connection, bulletins)
     if stats["echecs"]:
         return f"{stats['echecs']} bulletins CERT-FR n'ont pas pu être lus et seront relus à la prochaine vérification."
+    return ""
+
+
+# --- Étape 1 ter : bulletins du Centre canadien pour la cybersécurité (CCCS) -------------
+
+def demo_cccs(now: datetime) -> list[dict]:
+    moment = (now - timedelta(days=4)).replace(microsecond=0)
+    return [
+        {
+            "reference": "AV26-DEMO",
+            "kind": "avis",
+            "title": "[Démonstration] Bulletin de sécurité TeamViewer (AV26-DEMO)",
+            "summary": "",
+            "url": cccs.SITE + "/fr/alertes-avis",
+            "published": moment,
+            "revised": moment,
+            "closed": None,
+            "cves": [],
+            "systems": [
+                {"vendor": "TeamViewer", "product": "N/A", "description": "TeamViewer Full Client & Host (Windows) versions antérieures à 15.83"}
+            ],
+            "detail_ok": True,
+        }
+    ]
+
+
+def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
+    """Source complémentaire : bulletins d'éditeurs publiés par le CCCS (flux RSS, quelques pages par jour)."""
+    if not settings.cccs_enabled:
+        connection.execute("DELETE FROM bulletins WHERE source = 'cccs'")
+        connection.commit()
+        return ""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    progress.update("Lecture des bulletins du Centre canadien pour la cybersécurité", 0, 0, 44, 45)
+    if settings.demo:
+        _replace_bulletins(connection, demo_cccs(now), "cccs")
+        return ""
+    known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'cccs'")}
+    try:
+        bulletins = cccs.refresh(
+            known,
+            months=settings.certfr_months,
+            now=now,
+            on_progress=lambda done, total: progress.update("Lecture des bulletins du Centre canadien pour la cybersécurité", done, total, 44, 45),
+        )
+    except cccs.CccsError as error:
+        set_meta(connection, "cccs_erreur", str(error))
+        connection.commit()
+        return f"Bulletins CCCS non actualisés ({error})."
+    _replace_bulletins(connection, bulletins, "cccs")
     return ""
 
 
@@ -648,6 +702,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         {"reference": row["reference"], "systems": loads(row["systems_json"], []), "published": row["published"]}
         for row in connection.execute("SELECT reference, systems_json, published FROM bulletins WHERE detail_ok = 1")
     ]
+    complementary = {row[0] for row in connection.execute("SELECT reference FROM bulletins WHERE source != 'certfr'")}
     matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection), office_releases(connection))
     postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
     rows: list[tuple] = []
@@ -659,8 +714,19 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
             "os_build": poste["os_build"],
             "software": loads(poste["software_json"], []),
         }
-        for reference, findings in matcher.evaluate(data).items():
+        evaluated = matcher.evaluate(data)
+        # Source complémentaire (CCCS) : ne garde que ce que CERT-FR n'a pas déjà signalé pour ce logiciel.
+        flagged = {
+            finding.software.lower()
+            for reference, findings in evaluated.items()
+            if reference not in complementary
+            for finding in findings
+            if finding.status in (TOUCHE, A_VERIFIER)
+        }
+        for reference, findings in evaluated.items():
             for finding in findings:
+                if reference in complementary and (finding.software.lower() in flagged or finding.status != TOUCHE):
+                    continue
                 if finding.status in (TOUCHE, A_VERIFIER):
                     rows.append(
                         (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason, finding.target)

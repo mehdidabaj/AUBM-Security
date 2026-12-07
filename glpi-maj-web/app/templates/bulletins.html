@@ -2,7 +2,7 @@
 {% from "_bulletin.html" import details, kind_badge, kev_badge with context %}
 {% block title %}Bulletins · Suivi des mises à jour du parc{% endblock %}
 {% block content %}
-<h1>Bulletins de sécurité CERT-FR</h1>
+<h1>Bulletins de sécurité</h1>
 
 <nav class="onglets">
   <a href="/bulletins?filtre=parc&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'parc' }}">Concernant le parc</a>
@@ -32,6 +32,7 @@
 <details class="bulletin {{ 'touche' if item.touches else ('verifier' if item.a_verifier else '') }}">
   <summary>
     <span class="reference">{{ item.reference }}</span>
+    {% if item.source == 'cccs' %}<span class="etiquette gris" title="Centre canadien pour la cybersécurité : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">CCCS</span>{% endif %}
     {{ kind_badge(item.kind) }}
     {{ kev_badge(item) }}
     <span class="date">{{ item.revised | jour }}{% if item.touches %} · publié {{ (item.published or item.revised) | anciennete }}{% endif %}</span>

@@ -337,3 +337,37 @@ def test_end_of_support_from_inventory(tmp_path):
     )
     found = {group["label"]: [poste["name"] for poste in group["postes"]] for group in queries.end_of_support(connection)}
     assert found == {"Windows 10": ["PC-A"], "Office 2016": ["PC-A"]}
+
+
+def test_cccs_complements_certfr(client, settings):
+    import json as _json
+
+    from app import verification
+
+    client.login("lecteur", "MotDePasseLecteur-2026")
+    run_check_as_admin(client, settings)
+    with connect(settings.database_path) as connection:
+        rows = connection.execute(
+            "SELECT p.name, r.software, r.target FROM results r JOIN postes p USING(glpi_id) WHERE r.reference = 'AV26-DEMO'"
+        ).fetchall()
+        # TeamViewer n'est cité par aucun bulletin CERT-FR : la source CCCS le signale.
+        assert [tuple(row) for row in rows] == [("PC-MAINT-02", "TeamViewer Client", "15.83")]
+        chrome_certfr = {
+            row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE software = 'Google Chrome' AND reference LIKE 'CERTFR%'")
+        }
+        assert chrome_certfr
+        # Un bulletin CCCS sur un logiciel déjà signalé par CERT-FR n'ajoute pas de ligne pour ces postes.
+        connection.execute(
+            "INSERT INTO bulletins(reference, kind, title, url, published, revised, systems_json, source) "
+            "VALUES ('AV26-CHROME', 'avis', 'Bulletin de sécurité Google (AV26-CHROME)', 'https://www.cyber.gc.ca', "
+            "'2026-12-01 00:00:00', '2026-12-01 00:00:00', ?, 'cccs')",
+            (_json.dumps([{"vendor": "Google", "product": "N/A", "description": "Google Chrome versions antérieures à 999.0"}]),),
+        )
+        connection.commit()
+        verification._step_compare(connection, verification._Progress(connection, 0))
+        doubled = {
+            row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME'")
+        }
+        assert not (doubled & chrome_certfr)
+    page = client.get("/bulletins?filtre=tous").text
+    assert "AV26-DEMO" in page and "CCCS" in page

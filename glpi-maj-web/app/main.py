@@ -575,6 +575,14 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"CISA KEV : joignable ({count} failles exploitées).")
                 except kev.KevError as error:
                     results.append(f"CISA KEV : injoignable. {error}")
+            if settings.cccs_enabled:
+                from app import cccs, http as http_client
+
+                try:
+                    items = cccs.parse_feed(http_client.request_text(cccs.FEED_URL, timeout=30))
+                    results.append(f"Centre canadien pour la cybersécurité (CCCS) : joignable ({len(items)} bulletins dans le flux).")
+                except Exception as error:  # noqa: BLE001 - test de connexion : on affiche l'erreur telle quelle
+                    results.append(f"Centre canadien pour la cybersécurité (CCCS) : injoignable. {error}")
             if settings.msrc_enabled:
                 from app import msrc
 
