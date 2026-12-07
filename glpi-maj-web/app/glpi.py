@@ -42,6 +42,19 @@ class GlpiError(Exception):
     pass
 
 
+class GlpiNotFound(GlpiError):
+    """GLPI répond 404 sur un élément précis (poste, version… supprimé ou mis à la corbeille entre-temps)."""
+
+    def __init__(self, message: str, resource: str):
+        super().__init__(message)
+        self.resource = resource
+
+
+def _resource_label(resource: str) -> str:
+    """Ressource lisible, sans paramètres ni jetons : « Computer/123 », « getMultipleItems »."""
+    return resource.split("?", 1)[0]
+
+
 def _label(value: object) -> str:
     if isinstance(value, dict):
         return clean(value.get("completename") or value.get("name"))
@@ -135,6 +148,12 @@ class GlpiClient:
                 attempts=2,
             )
         except HttpError as error:
+            if error.status == 404 and not _error_code(error.body or ""):
+                raise GlpiError(
+                    "L'adresse de l'API GLPI ne répond pas (HTTP 404). Vérifiez GLPI_URL dans /etc/glpi-maj-web/config.env "
+                    "(elle doit finir par /apirest.php) et que l'API REST est toujours activée dans GLPI "
+                    "(Configuration > Générale > API), par exemple après une mise à jour de GLPI."
+                ) from error
             raise GlpiError(self._message(error)) from error
         token = body.get("session_token") if isinstance(body, dict) else None
         if not token:
@@ -170,7 +189,10 @@ class GlpiClient:
                 self.session_token = None
                 self.init_session()
                 return self._get(resource, params, renew=False)
-            raise GlpiError(self._message(error)) from error
+            if error.status == 404:
+                label = _resource_label(resource)
+                raise GlpiNotFound(f"GLPI a répondu HTTP 404 sur « {label} » (élément introuvable).", label) from error
+            raise GlpiError(f"{self._message(error)} (requête « {_resource_label(resource)} »)") from error
 
     # --- lectures ---
 
@@ -232,7 +254,18 @@ class GlpiClient:
             for position, item_id in enumerate(ids[offset : offset + BATCH]):
                 params[f"items[{position}][itemtype]"] = itemtype
                 params[f"items[{position}][items_id]"] = str(item_id)
-            body, _ = self._get("getMultipleItems", params)
+            try:
+                body, _ = self._get("getMultipleItems", params)
+            except GlpiNotFound:
+                # Un élément du lot a été supprimé dans GLPI : lecture une par une, en sautant les absents.
+                body = []
+                for item_id in ids[offset : offset + BATCH]:
+                    try:
+                        single, _ = self._get(f"{itemtype}/{item_id}", {"expand_dropdowns": "true"})
+                    except GlpiNotFound:
+                        continue
+                    if isinstance(single, dict):
+                        body.append(single)
             if isinstance(body, dict):
                 body = body.get("data") or [item for item in body.values() if isinstance(item, dict)]
             if isinstance(body, list):
@@ -241,7 +274,11 @@ class GlpiClient:
 
     def subitems(self, computer_id: int, itemtype: str, params: dict | None = None) -> list[dict]:
         kept = []
-        for row in self.paginate(f"Computer/{computer_id}/{itemtype}", params):
+        try:
+            rows = self.paginate(f"Computer/{computer_id}/{itemtype}", params)
+        except GlpiNotFound:
+            return []  # pas d'élément de ce type, ou poste supprimé entre-temps
+        for row in rows:
             if row.get("itemtype") not in (None, "", "Computer"):
                 continue
             linked = _ref_id(row.get("items_id"))
@@ -305,7 +342,12 @@ class GlpiClient:
             if should_stop and should_stop():
                 raise GlpiError("Vérification arrêtée.")
             glpi_id = row["id"]
-            raw = self.computer(glpi_id)
+            try:
+                raw = self.computer(glpi_id)
+            except GlpiNotFound:
+                # Poste supprimé ou mis à la corbeille pendant la lecture : il est simplement ignoré.
+                all_ids.remove(glpi_id)
+                continue
             if str(raw.get("is_template", "0")) == "1":
                 all_ids.remove(glpi_id)
                 continue

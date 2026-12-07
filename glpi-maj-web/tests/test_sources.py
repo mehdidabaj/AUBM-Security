@@ -199,3 +199,32 @@ def test_windows_build_uses_service_pack_revision():
     assert windows_build("10.0.19045", "") == "19045"
     assert windows_build("10.0.19045.7548", "") == "19045.7548"
     assert windows_build("6.1.7601", "Service Pack 1") == "6.1.7601"
+
+
+def test_glpi_item_deleted_during_read_is_skipped():
+    class Deleted(FakeGlpi):
+        def __call__(self, method, url, params=None, headers=None, timeout=30, attempts=3, pause=0.5):
+            resource = url.split("/apirest.php/", 1)[1]
+            if resource == "Computer/2":
+                raise HttpError("HTTP 404", status=404, body='["ERROR_ITEM_NOT_FOUND","x"]')
+            if resource == "getMultipleItems" and params["items[0][itemtype]"] == "SoftwareVersion":
+                raise HttpError("HTTP 404", status=404, body='["ERROR_ITEM_NOT_FOUND","x"]')
+            if resource.startswith("SoftwareVersion/"):
+                number = int(resource.split("/")[1])
+                return {"id": number, "name": f"1.{number}", "softwares_id": "Google Chrome"}, {}
+            return super().__call__(method, url, params, headers, timeout, attempts, pause)
+
+    with GlpiClient("http://glpi/apirest.php", "app", "bon", request=Deleted()) as client:
+        all_ids, postes = client.collect({})
+    assert all_ids == [1] and [poste["glpi_id"] for poste in postes] == [1]
+    assert postes[0]["software"] == [{"name": "Google Chrome", "version": "1.11", "publisher": ""}]
+
+
+def test_glpi_wrong_url_gives_clear_message():
+    def missing(method, url, params=None, headers=None, timeout=30, attempts=3, pause=0.5):
+        raise HttpError("HTTP 404", status=404, body="<html>Not Found</html>")
+
+    with pytest.raises(GlpiError) as error:
+        with GlpiClient("http://glpi/mauvais/apirest.php", "app", "bon", request=missing):
+            pass
+    assert "GLPI_URL" in str(error.value)
