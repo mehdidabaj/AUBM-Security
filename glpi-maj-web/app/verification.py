@@ -17,6 +17,7 @@ from pathlib import Path
 
 from app import cccs, certfr, editeurs, kev, msrc, office
 from app.config import Settings
+from app.versions import compare_versions
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
 from app.matching import normalize_name, A_VERIFIER, TOUCHE, Matcher, load_catalog, select_versions
@@ -326,11 +327,15 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
     if settings.demo:
         _replace_bulletins(connection, [], "editeur")
         return ""
-    bulletins, failed = editeurs.refresh(load_catalog())
+    known = {
+        row["reference"]: _bulletin_from_row(row)
+        for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%'")
+    }
+    bulletins, failed = editeurs.refresh(load_catalog(), known=known, now=datetime.now(timezone.utc).replace(tzinfo=None))
     if failed and not bulletins:
-        set_meta(connection, "editeur_erreur", f"GitHub injoignable ({', '.join(failed[:3])})")
+        set_meta(connection, "editeur_erreur", f"sites des éditeurs injoignables ({', '.join(failed[:3])})")
         connection.commit()
-        return "Avis des éditeurs non actualisés (GitHub injoignable)."
+        return "Avis des éditeurs non actualisés (sites injoignables)."
     _replace_bulletins(connection, bulletins, "editeur")
     if failed:
         set_meta(connection, "editeur_erreur", f"non lus : {', '.join(failed)}")
@@ -743,17 +748,26 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         # Logiciels cités par au moins une source, même non touchés : le reste forme les « non couverts ».
         covered.update(normalize_name(finding.software) for findings in evaluated.values() for finding in findings)
         # Source complémentaire (CCCS) : ne garde que ce que CERT-FR n'a pas déjà signalé pour ce logiciel.
-        flagged = {
-            finding.software.lower()
-            for reference, findings in evaluated.items()
-            if reference not in complementary
-            for finding in findings
-            if finding.status in (TOUCHE, A_VERIFIER)
-        }
+        # … sauf si elle demande une version plus récente que CERT-FR (bulletin d'éditeur plus récent).
+        flagged: dict[str, str] = {}
+        for reference, findings in evaluated.items():
+            if reference in complementary:
+                continue
+            for finding in findings:
+                if finding.status in (TOUCHE, A_VERIFIER):
+                    known = flagged.get(finding.software.lower(), "")
+                    if not known or (finding.target and (compare_versions(finding.target, known) or 0) > 0):
+                        flagged[finding.software.lower()] = finding.target or known or "?"
         for reference, findings in evaluated.items():
             for finding in findings:
-                if reference in complementary and (finding.software.lower() in flagged or finding.status != TOUCHE):
-                    continue
+                if reference in complementary:
+                    if finding.status != TOUCHE:
+                        continue
+                    known = flagged.get(finding.software.lower())
+                    if known is not None and not (
+                        finding.target and known != "?" and (compare_versions(finding.target, known) or 0) > 0
+                    ):
+                        continue
                 if finding.status in (TOUCHE, A_VERIFIER):
                     rows.append(
                         (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason, finding.target)

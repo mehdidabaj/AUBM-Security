@@ -356,19 +356,21 @@ def test_cccs_complements_certfr(client, settings):
             row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE software = 'Google Chrome' AND reference LIKE 'CERTFR%'")
         }
         assert chrome_certfr
-        # Un bulletin CCCS sur un logiciel déjà signalé par CERT-FR n'ajoute pas de ligne pour ces postes.
-        connection.execute(
-            "INSERT INTO bulletins(reference, kind, title, url, published, revised, systems_json, source) "
-            "VALUES ('AV26-CHROME', 'avis', 'Bulletin de sécurité Google (AV26-CHROME)', 'https://www.cyber.gc.ca', "
-            "'2026-12-01 00:00:00', '2026-12-01 00:00:00', ?, 'cccs')",
-            (_json.dumps([{"vendor": "Google", "product": "N/A", "description": "Google Chrome versions antérieures à 999.0"}]),),
-        )
+        # Un bulletin complémentaire qui demande la même version que CERT-FR n'ajoute rien ;
+        # un bulletin qui demande une version plus récente est gardé.
+        for reference, fixed in (("AV26-CHROME", "157.0.8103.60"), ("AV26-CHROME2", "157.0.8200.10")):
+            connection.execute(
+                "INSERT INTO bulletins(reference, kind, title, url, published, revised, systems_json, source) "
+                "VALUES (?, 'avis', 'Bulletin de sécurité Google', 'https://www.cyber.gc.ca', "
+                "'2026-12-01 00:00:00', '2026-12-01 00:00:00', ?, 'cccs')",
+                (reference, _json.dumps([{"vendor": "Google", "product": "N/A", "description": f"Google Chrome versions antérieures à {fixed}"}])),
+            )
         connection.commit()
         verification._step_compare(connection, verification._Progress(connection, 0))
-        doubled = {
-            row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME'")
-        }
-        assert not (doubled & chrome_certfr)
+        same = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME'")}
+        newer = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME2' AND status = 'touche'")}
+        assert not (same & chrome_certfr)
+        assert newer and newer <= {row[0] for row in connection.execute("SELECT glpi_id FROM postes")}
     page = client.get("/bulletins?filtre=tous").text
     assert "AV26-DEMO" in page and "CCCS" in page
 

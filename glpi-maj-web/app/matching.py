@@ -248,6 +248,7 @@ def products_cited(vendor: object, product: object, description: object) -> list
         return [name]
     text = clean(description)
     head = re.split(r"\b(?:versions?|ant[ée]rieures?|inf[ée]rieures?|jusqu'|toutes|de la version)\b", text, maxsplit=1, flags=re.I)[0]
+    head = re.sub(r"\([^)]*\)", " ", head)  # « (Windows, Linux, macOS) » : plateformes, pas des produits
     names = []
     for part in re.split(r",\s*|\s+et\s+|\s+and\s+|\s*&\s*", head):
         part = re.split(r"\s+(?:pour|for|sur|on)\s+", part.strip(), maxsplit=1, flags=re.I)[0]

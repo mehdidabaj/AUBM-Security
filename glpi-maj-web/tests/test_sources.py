@@ -269,6 +269,24 @@ def test_cccs_reads_only_new_bulletins_with_versions():
     assert calls == [cccs.FEED_URL] and len(again) == 2
 
 
+TEAMVIEWER_LIST = '<a href="/en/resources/trust-center/security-bulletins/tv-2026-1017/">TV-2026-1017</a> <a href="x">TV-2023-1001</a>'
+TEAMVIEWER_PAGE = '''<h1>Critical Vulnerability Chain in TeamViewer Clients</h1><p>Issue Date: Dec 7, 2026</p><p>CVE-2026-125690</p>
+<table><tr><th>Product</th><th>Platforms</th><th>Fixed version</th><th>Info</th></tr>
+<tr><td>TeamViewer Full Client</td><td>Windows, Linux, macOS</td><td>15.84.7</td><td>Download available</td></tr>
+<tr><td>TeamViewer Host</td><td>Windows, Linux, macOS</td><td>15.84.7</td><td>Download available</td></tr>
+<tr><td>TeamViewer Host Android</td><td>Android</td><td>15.84.326</td><td></td></tr></table>'''
+
+
+def teamviewer_site(url):
+    from app import editeurs
+
+    if url == editeurs.TEAMVIEWER_LIST:
+        return TEAMVIEWER_LIST
+    if url.endswith("tv-2026-1017/"):
+        return TEAMVIEWER_PAGE
+    raise AssertionError(url)  # bulletins trop anciens : jamais lus
+
+
 def test_vendor_advisories_from_github():
     from app import editeurs
     from app.matching import load_catalog
@@ -296,7 +314,7 @@ def test_vendor_advisories_from_github():
             raise HttpError("HTTP 403", status=403)
         return []
 
-    bulletins, failed = editeurs.refresh(load_catalog(), get_json=get)
+    bulletins, failed = editeurs.refresh(load_catalog(), get_json=get, get_text=teamviewer_site, now=NOW)
     assert failed == ["glpi-project/glpi-agent"]
     advisory = next(item for item in bulletins if item["reference"] == "GHSA-aaaa-bbbb-cccc")
     assert advisory["cves"] == ["CVE-2026-11111"]
@@ -304,3 +322,22 @@ def test_vendor_advisories_from_github():
 
     found = evaluate_poste(load_catalog(), {"os_name": "Windows 11", "software": [{"name": "Notepad++ (64-bit x64)", "version": "8.9.8.1"}]}, advisory["systems"])
     assert found[0].status == "touche" and found[0].target == "8.9.9"
+
+
+def test_teamviewer_trust_center_bulletin():
+    from app import editeurs
+    from app.matching import evaluate_poste, load_catalog
+
+    bulletins = editeurs.teamviewer({}, datetime(2026, 12, 7), teamviewer_site)
+    assert [item["reference"] for item in bulletins] == ["TV-2026-1017"]
+    bulletin = bulletins[0]
+    assert bulletin["cves"] == ["CVE-2026-125690"] and bulletin["published"] == datetime(2026, 12, 7)
+    assert len(bulletin["systems"]) == 2  # Android ignoré
+    catalog = load_catalog()
+    for name, version, status in [("TeamViewer", "15.83.7", "touche"), ("TeamViewer Host", "15.84.6", "touche"), ("TeamViewer Host", "15.84.7", "non_touche")]:
+        found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": name, "version": version}]}, bulletin["systems"])
+        assert found[0].status == status
+    # Déjà connu : la page n'est pas relue.
+    calls = []
+    again = editeurs.teamviewer({"TV-2026-1017": bulletin}, datetime(2026, 12, 8), lambda url: calls.append(url) or TEAMVIEWER_LIST)
+    assert again == [bulletin] and calls == [editeurs.TEAMVIEWER_LIST]
