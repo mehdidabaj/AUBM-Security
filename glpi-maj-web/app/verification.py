@@ -19,7 +19,7 @@ from app import cccs, certfr, kev, msrc, office
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
-from app.matching import A_VERIFIER, TOUCHE, Matcher, load_catalog, select_versions
+from app.matching import normalize_name, A_VERIFIER, TOUCHE, Matcher, load_catalog, select_versions
 from app.versions import version_key
 
 logger = logging.getLogger(__name__)
@@ -706,6 +706,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
     matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection), office_releases(connection))
     postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
     rows: list[tuple] = []
+    covered: set[str] = set()
     total = len(postes)
     for position, poste in enumerate(postes, start=1):
         data = {
@@ -715,6 +716,8 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
             "software": loads(poste["software_json"], []),
         }
         evaluated = matcher.evaluate(data)
+        # Logiciels cités par au moins une source, même non touchés : le reste forme les « non couverts ».
+        covered.update(normalize_name(finding.software) for findings in evaluated.values() for finding in findings)
         # Source complémentaire (CCCS) : ne garde que ce que CERT-FR n'a pas déjà signalé pour ce logiciel.
         flagged = {
             finding.software.lower()
@@ -749,6 +752,7 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
             rows,
         )
         set_meta(connection, "resultats_du", now_text())
+        set_meta(connection, "logiciels_couverts", dumps(sorted(covered)))
         set_meta(connection, "resultats_mode", get_meta(connection, "mode"))
         set_meta(connection, "derniere_comparaison", str(progress.id) if compared is not None else "")
         connection.commit()
