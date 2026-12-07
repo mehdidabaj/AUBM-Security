@@ -130,6 +130,7 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "office_erreur": get_meta(connection, "office_erreur"),
         "office_correctifs": connection.execute("SELECT MAX(released) FROM office_builds").fetchone()[0] or "",
         "raisons": reasons_summary(connection),
+        "sources_en_pause": paused_sources(connection),
         "bulletins_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'certfr'").fetchone()[0],
         "cccs_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'cccs'").fetchone()[0],
         "cccs_mis_a_jour": get_meta(connection, "cccs_mis_a_jour"),
@@ -795,3 +796,16 @@ def uncovered(connection: sqlite3.Connection) -> dict:
         "compare_du": get_meta(connection, "resultats_du"),
         "known": bool(get_meta(connection, "logiciels_couverts")),
     }
+
+
+def paused_sources(connection: sqlite3.Connection) -> list[dict]:
+    """Sources facultatives mises en pause parce qu'injoignables (voir verification.OPTIONAL_SOURCES)."""
+    from app.db import now_text
+    from app.verification import OPTIONAL_SOURCES
+
+    found = []
+    for key, (label, _) in OPTIONAL_SOURCES.items():
+        until = get_meta(connection, f"pause_{key}")
+        if until and until > now_text():
+            found.append({"key": key, "label": label, "until": until})
+    return found

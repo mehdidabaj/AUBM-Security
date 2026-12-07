@@ -66,6 +66,13 @@
     <dt>Correctifs Windows</dt><dd>{% if data.msrc_mois %}{{ data.msrc_mois | length }} mois, le plus récent {{ data.msrc_mois | first }} · {{ data.msrc_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
     <dt>Correctifs Office</dt><dd>{% if data.office_correctifs %}Patch Tuesday du {{ data.office_correctifs[8:10] }}/{{ data.office_correctifs[5:7] }}/{{ data.office_correctifs[:4] }} · {{ data.office_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
   </dl>
+  {% if data.sources_en_pause %}
+  <p class="bandeau attention">
+    Sources injoignables depuis le serveur, mises en pause automatiquement (réessayées à la date indiquée) :
+    {% for item in data.sources_en_pause %}{{ item.label }} jusqu'au {{ item.until | gmt }}{{ ' ; ' if not loop.last }}{% endfor %}.
+    L'application fonctionne sans elles. Pour les retrouver, autorisez leur site sur le proxy (Paramètres > Tester l'accès aux sources).
+  </p>
+  {% endif %}
   {% if data.office_erreur %}
   <p class="bandeau erreur">Correctifs Office non actualisés : {{ data.office_erreur }}</p>
   {% endif %}

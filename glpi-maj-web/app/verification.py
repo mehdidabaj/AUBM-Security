@@ -100,6 +100,54 @@ class _Progress:
             raise Stopped()
 
 
+# --- Sources facultatives : mise en pause automatique quand elles sont injoignables -------
+#
+# CERT-FR et GLPI sont indispensables. Les autres sources (CISA KEV, CCCS, éditeurs, Microsoft,
+# Office) complètent : si l'une échoue 3 vérifications de suite, elle est mise en pause 7 jours
+# (plus d'attente réseau ni de message d'erreur à chaque vérification), puis réessayée seule.
+
+OPTIONAL_SOURCES = {
+    "kev": ("CISA KEV", "CISA KEV non actualisé"),
+    "cccs": ("Centre canadien (CCCS)", "Bulletins CCCS non actualisés"),
+    "editeur": ("Sites des éditeurs", "Avis des éditeurs non actualisés"),
+    "msrc": ("Correctifs Windows (Microsoft)", "Correctifs Microsoft non actualisés"),
+    "office": ("Correctifs Office (Microsoft)", "Correctifs Office non actualisés"),
+}
+FAILURES_BEFORE_PAUSE = 3
+PAUSE_DAYS = 7
+
+
+def source_paused(connection: sqlite3.Connection, key: str) -> bool:
+    until = get_meta(connection, f"pause_{key}")
+    return bool(until) and until > now_text()
+
+
+def _record_source(connection: sqlite3.Connection, key: str, note: str) -> str:
+    """Compte les échecs consécutifs d'une source facultative ; la met en pause au 3e."""
+    label, marker = OPTIONAL_SOURCES[key]
+    if marker not in (note or ""):
+        set_meta(connection, f"echecs_{key}", "0")
+        set_meta(connection, f"pause_{key}", "")
+        connection.commit()
+        return note
+    count = int(get_meta(connection, f"echecs_{key}") or 0) + 1
+    set_meta(connection, f"echecs_{key}", str(count))
+    if count >= FAILURES_BEFORE_PAUSE:
+        until = (datetime.now(timezone.utc) + timedelta(days=PAUSE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+        set_meta(connection, f"pause_{key}", until)
+        set_meta(connection, f"echecs_{key}", "0")
+        note = f"{note} {label} : injoignable {count} fois de suite, mise en pause {PAUSE_DAYS} jours."
+    connection.commit()
+    return note
+
+
+def _optional(settings: Settings, connection: sqlite3.Connection, key: str, step) -> str:
+    if not settings.demo and source_paused(connection, key):
+        return ""
+    note = step()
+    return note if settings.demo else _record_source(connection, key, note)
+
+
 def run(settings: Settings, verification_id: int) -> None:
     connection = connect(settings.database_path)
     progress = _Progress(connection, verification_id)
@@ -108,13 +156,13 @@ def run(settings: Settings, verification_id: int) -> None:
         notes = []
         notes.append(_step_certfr(settings, connection, progress))
         progress.check()
-        notes.append(_step_kev(settings, connection, progress))
+        notes.append(_optional(settings, connection, "kev", lambda: _step_kev(settings, connection, progress)))
         progress.check()
-        notes.append(_step_cccs(settings, connection, progress))
+        notes.append(_optional(settings, connection, "cccs", lambda: _step_cccs(settings, connection, progress)))
         progress.check()
-        notes.append(_step_editeurs(settings, connection, progress))
+        notes.append(_optional(settings, connection, "editeur", lambda: _step_editeurs(settings, connection, progress)))
         progress.check()
-        notes.append(_step_msrc(settings, connection, progress))
+        notes.append(_optional(settings, connection, "msrc", lambda: _step_msrc(settings, connection, progress)))
         progress.check()
         _step_glpi(settings, connection, progress)
         progress.check()
@@ -429,7 +477,7 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         return ""
     progress.update("Lecture des correctifs Windows et Office (Microsoft)", 0, 0, 45, 46)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    office_note = _step_office(settings, connection, now)
+    office_note = _optional(settings, connection, "office", lambda: _step_office(settings, connection, now))
     if settings.demo:
         for item, fixes in demo_msrc(now):
             _store_month(connection, item, fixes)

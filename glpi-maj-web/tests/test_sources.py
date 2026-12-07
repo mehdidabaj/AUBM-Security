@@ -387,3 +387,21 @@ def test_teamviewer_trust_center_layouts():
     assert editeurs.teamviewer_lines(older) == ["TeamViewer Full Client (Windows) versions antérieures à 15.82"]
     prose = "<p>TeamViewer Full Client and Host for Linux prior version 15.82 contains an improper path validation vulnerability.</p>"
     assert editeurs.teamviewer_lines(prose) == []
+
+
+def test_teamviewer_rows_as_on_the_site():
+    """Lignes telles qu'elles apparaissent sur la page TV-2026-1017 (cellules collées)."""
+    from app import editeurs
+
+    rows = [
+        "TeamViewer Full Client Windows, Linux, macOS 15.84.7 Download available",
+        "TeamViewer Full Client v15.64 (Windows 7 & 8) Windows 15.64.12 Download available",
+        "TeamViewer Full Client v14.7 Linux 14.7.48883 In-product update only",
+        "TeamViewer Host Windows, Linux, macOS 15.84.7 Download available",
+        "TeamViewer Portable Windows 15.84.7 Download available",
+    ]
+    lines = editeurs.teamviewer_lines("<div>" + " ".join(rows) + "</div>")
+    assert lines[0] == "TeamViewer Full Client (Windows, Linux, macOS) versions antérieures à 15.84.7"
+    assert "TeamViewer Full Client (Windows) versions antérieures à 15.64.12" in lines
+    assert "TeamViewer Host (Windows, Linux, macOS) versions antérieures à 15.84.7" in lines
+    assert not any("5.64" in line.split("à ")[-1][:4] for line in lines)

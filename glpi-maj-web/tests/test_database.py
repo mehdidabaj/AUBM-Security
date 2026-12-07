@@ -286,3 +286,31 @@ def test_msrc_failure_keeps_previous_months(tmp_path, monkeypatch):
     assert "hors ligne" in note
     assert connection.execute("SELECT COUNT(*) FROM msrc_months").fetchone()[0] == 1
     connection.close()
+
+
+def test_unreachable_optional_source_is_paused(tmp_path):
+    from app import verification
+    from app.db import connect, get_meta, upgrade
+
+    path = tmp_path / "base.db"
+    upgrade(path)
+    connection = connect(path)
+    failing = "CISA KEV non actualisé (connexion impossible)."
+    assert verification._record_source(connection, "kev", failing) == failing
+    assert verification._record_source(connection, "kev", failing) == failing
+    third = verification._record_source(connection, "kev", failing)
+    assert "mise en pause 7 jours" in third and verification.source_paused(connection, "kev")
+    # En pause : la source n'est plus interrogée.
+    calls = []
+
+    class Settings:
+        demo = False
+
+    assert verification._optional(Settings, connection, "kev", lambda: calls.append(1) or "") == "" and calls == []
+    # Une réussite remet tout à zéro.
+    connection.execute("UPDATE meta SET value = '' WHERE key = 'pause_kev'")
+    assert verification._optional(Settings, connection, "kev", lambda: "") == ""
+    assert get_meta(connection, "echecs_kev") == "0" and not verification.source_paused(connection, "kev")
+    # Un échec d'une autre source ne compte pas pour celle-ci.
+    assert verification._record_source(connection, "cccs", failing) == failing
+    assert get_meta(connection, "echecs_cccs") == "0"
