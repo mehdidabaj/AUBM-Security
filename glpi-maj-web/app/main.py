@@ -619,6 +619,14 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"Avis des éditeurs (GitHub) : joignable ({len(repos)} logiciels suivis).")
                 except Exception as error:  # noqa: BLE001 - test de connexion : erreur affichée telle quelle
                     results.append(f"Avis des éditeurs (GitHub) : injoignable. {error}")
+                try:
+                    from app import http as http_client
+
+                    listing = http_client.request_text(editeurs.TEAMVIEWER_LIST, timeout=30)
+                    count = len(set(editeurs._TV_REFERENCE.findall(listing)))
+                    results.append(f"TeamViewer (site officiel, Trust Center) : joignable ({count} bulletins listés).")
+                except Exception as error:  # noqa: BLE001
+                    results.append(f"TeamViewer (site officiel, Trust Center) : injoignable. {error}")
             if settings.msrc_enabled:
                 from app import msrc
 
