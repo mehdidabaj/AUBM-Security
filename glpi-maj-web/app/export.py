@@ -268,3 +268,30 @@ def workbook_history(rows, labels: dict[str, str], report: dict | None = None) -
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+def workbook_coverage(items: list[dict]) -> bytes:
+    """Logiciels non couverts par les sources, pour choisir les sites d'éditeurs à ajouter."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Logiciels non couverts"
+    _header(sheet, ["Logiciel", "Éditeur", "Postes", "Versions installées", "Noms dans GLPI", "Connu du catalogue"])
+    for item in items:
+        sheet.append(
+            [
+                _safe(item["software"]),
+                _safe(item["publisher"]),
+                item["postes"],
+                _safe(", ".join(item["versions"][:10]) + (" …" if len(item["versions"]) > 10 else "")),
+                _safe(" | ".join(item["names"][:5])),
+                "Oui" if item["catalogue"] else "",
+            ]
+        )
+    for index, width in enumerate([34, 26, 9, 40, 50, 18], start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.freeze_panes = "A2"
+    if items:
+        sheet.auto_filter.ref = f"A1:F{len(items) + 1}"
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()

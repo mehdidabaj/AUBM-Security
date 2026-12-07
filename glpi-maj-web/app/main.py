@@ -233,6 +233,32 @@ def create_app(settings: Settings | None = None) -> App:
 
         return with_user(handler)(request)
 
+    @app.route("GET", "/couverture")
+    def coverage(request: Request) -> Response:
+        def handler(request: Request) -> Response:
+            with database() as connection:
+                data = queries.uncovered(connection)
+            return render("couverture.html", request, page="bulletins", data_couverture=data)
+
+        return with_user(handler)(request)
+
+    @app.route("GET", "/couverture/export.xlsx")
+    def coverage_export(request: Request) -> Response:
+        def handler(request: Request) -> Response:
+            from app.export import workbook_coverage
+
+            with database() as connection:
+                data = queries.uncovered(connection)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+            return Response(
+                workbook_coverage(data["items"]),
+                200,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                headers=[("content-disposition", f'attachment; filename="logiciels-non-couverts-{stamp}-GMT.xlsx"')],
+            )
+
+        return with_user(handler)(request)
+
     @app.route("GET", "/bulletins")
     def bulletin_list(request: Request) -> Response:
         def handler(request: Request) -> Response:

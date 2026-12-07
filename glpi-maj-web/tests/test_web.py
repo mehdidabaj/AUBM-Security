@@ -371,3 +371,23 @@ def test_cccs_complements_certfr(client, settings):
         assert not (doubled & chrome_certfr)
     page = client.get("/bulletins?filtre=tous").text
     assert "AV26-DEMO" in page and "CCCS" in page
+
+
+def test_coverage_page(client, settings):
+    from openpyxl import load_workbook
+
+    from app import queries
+
+    client.login("lecteur", "MotDePasseLecteur-2026")
+    assert "Lancez une vérification" in client.get("/couverture").text
+    run_check_as_admin(client, settings)
+    with connect(settings.database_path) as connection:
+        data = queries.uncovered(connection)
+    names = {item["software"] for item in data["items"]}
+    # Chrome et Edge sont cités par des bulletins : ils ne sont pas « non couverts ».
+    assert "Google Chrome" not in names and "Microsoft Edge" not in names
+    assert all(item["postes"] >= 1 for item in data["items"])
+    page = client.get("/couverture")
+    assert page.status == 200 and "Logiciels non couverts" in page.text
+    book = load_workbook(io.BytesIO(client.get("/couverture/export.xlsx").body))
+    assert book.active.title == "Logiciels non couverts"

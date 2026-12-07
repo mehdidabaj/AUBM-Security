@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Logiciels non couverts · Suivi des mises à jour du parc{% endblock %}
+{% block content %}
+<p><a href="/bulletins">← Bulletins</a></p>
+<h1>Logiciels non couverts par les sources</h1>
+{% set data = data_couverture %}
+<section class="carte">
+  <p class="discret">
+    Logiciels installés dans le parc qu'aucune source (CERT-FR, CCCS, correctifs Microsoft) n'a cités lors de la dernière
+    vérification{% if data.compare_du %}, le {{ data.compare_du | gmt }}{% endif %} : l'application ne peut pas dire s'ils sont vulnérables.
+    Les plus installés en premier. Envoyez cette liste (bouton Excel) pour ajouter les sites des éditeurs utiles comme source.
+  </p>
+  <p class="discret">
+    « Connu du catalogue » : logiciel que CERT-FR suit d'habitude, simplement sans bulletin récent (peu préoccupant).
+    Pilotes, redistribuables, packs de langue et paquets Linux ({{ data.linux }} lignes, à suivre avec apt et debsecan) sont écartés.
+  </p>
+  {% if not data.known %}
+  <p class="bandeau attention">Lancez une vérification : la liste se calcule pendant la comparaison des versions.</p>
+  {% elif data['items'] %}
+  <div class="filtres"><span class="compteur">{{ data['items'] | length }} logiciel{{ 's' if data['items'] | length > 1 }} · cliquez sur un titre de colonne pour trier</span>
+  <span class="exports"><a class="bouton" href="/couverture/export.xlsx">Exporter en Excel</a></span></div>
+  <div class="defile">
+  <table class="tableau">
+    <thead><tr><th>Logiciel</th><th>Éditeur</th><th class="nombre">Postes</th><th>Versions installées</th><th>Connu du catalogue</th></tr></thead>
+    <tbody>
+    {% for item in data['items'] %}
+      <tr>
+        <td><strong>{{ item.software }}</strong>{% if item.names | length > 1 or item.names[0] != item.software %}<br><small class="discret">{{ item.names[:3] | join(' · ') }}</small>{% endif %}</td>
+        <td>{{ item.publisher or '—' }}</td>
+        <td class="nombre">{{ item.postes }}</td>
+        <td><small>{{ item.versions[:4] | join(', ') }}{% if item.versions | length > 4 %} et {{ item.versions | length - 4 }} autre{{ 's' if item.versions | length - 4 > 1 }}{% endif %}</small></td>
+        <td data-tri="{{ 1 if item.catalogue else 0 }}">{% if item.catalogue %}<span class="etiquette vert">oui</span>{% else %}—{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p>Tous les logiciels du parc sont cités par au moins une source.</p>
+  {% endif %}
+</section>
+{% endblock %}

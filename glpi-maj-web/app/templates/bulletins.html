@@ -3,6 +3,7 @@
 {% block title %}Bulletins · Suivi des mises à jour du parc{% endblock %}
 {% block content %}
 <h1>Bulletins de sécurité</h1>
+<p class="discret"><a href="/couverture">Logiciels du parc non couverts par les sources</a></p>
 
 <nav class="onglets">
   <a href="/bulletins?filtre=parc&amp;q={{ q | urlencode }}" class="{{ 'actif' if filtre == 'parc' }}">Concernant le parc</a>

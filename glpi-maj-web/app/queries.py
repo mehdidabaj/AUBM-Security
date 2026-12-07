@@ -699,3 +699,77 @@ def end_of_support(connection: sqlite3.Connection) -> list[dict]:
         for poste in group["postes"]:
             group["services"][poste["grp"]] = group["services"].get(poste["grp"], 0) + 1
     return found
+
+
+# Composants et éléments sans intérêt pour la couverture (pilotes, redistribuables, packs de langue…).
+_NOISE = (
+    r"redistributable|redistribuable|language pack|pack de langue|module linguistique|proofing|vérification linguistique|"
+    r"\bupdate for\b|mise à jour pour|hotfix|\bkb\d{6,}|driver|pilote|\bsdk\b|runtime|bootstrapper|"
+    r"\bmui\b|\bshared\b|components?|composants?|click-to-run|extensibility|licensing|"
+    r"\b(intel|realtek|nvidia|amd|synaptics|conexant|dolby|hp|dell|lenovo)\b.*\b(audio|graphics|chipset|wireless|bluetooth|"
+    r"management|software|support|utility|utilities|tools?|assistant|connection|firmware)\b"
+)
+
+
+def uncovered(connection: sqlite3.Connection) -> dict:
+    """Logiciels installés qu'aucune source n'a cités : ni touchés, ni à vérifier, ni comparés.
+    Sert à choisir les sites d'éditeurs à ajouter comme source."""
+    import re
+
+    from app import office
+    from app.matching import distribution_package, load_catalog, normalize_name
+
+    catalog = load_catalog()
+    covered = set(loads(get_meta(connection, "logiciels_couverts"), []))
+    noise = re.compile(_NOISE, re.I)
+    groups: dict[str, dict] = {}
+    linux = 0
+    for row in connection.execute("SELECT glpi_id, name, grp, os_name, software_json FROM postes"):
+        for item in loads(row["software_json"], []):
+            name = str(item.get("name", "")).strip()
+            version = str(item.get("version", "")).strip()
+            if not name or noise.search(name):
+                continue
+            if distribution_package(version) is not None or re.search(r"-\d+(?:ubuntu\S*)?$", version):
+                linux += 1
+                continue
+            if office.edition(name, version):
+                continue  # Office : suivi par les correctifs Microsoft (et la liste « Fin de support »)
+            label = _action_label(catalog, name)
+            group = groups.setdefault(
+                label.lower(),
+                {"software": label, "publisher": "", "names": set(), "versions": set(), "postes": set(), "covered": False, "catalogue": False},
+            )
+            group["names"].add(name)
+            if version:
+                group["versions"].add(version)
+            group["postes"].add(row["glpi_id"])
+            group["publisher"] = group["publisher"] or str(item.get("publisher", "")).strip()
+            if normalize_name(name) in covered:
+                group["covered"] = True
+            if catalog.installed_identity(name)[0] == "cle":
+                group["catalogue"] = True
+    from app.versions import version_key
+
+    found = []
+    for group in groups.values():
+        if group["covered"]:
+            continue
+        versions = sorted(group["versions"], key=lambda value: version_key(value) or ((), 0, 0))
+        found.append(
+            {
+                "software": group["software"],
+                "publisher": group["publisher"],
+                "postes": len(group["postes"]),
+                "versions": versions,
+                "names": sorted(group["names"]),
+                "catalogue": group["catalogue"],
+            }
+        )
+    found.sort(key=lambda item: (-item["postes"], item["software"].lower()))
+    return {
+        "items": found,
+        "linux": linux,
+        "compare_du": get_meta(connection, "resultats_du"),
+        "known": bool(get_meta(connection, "logiciels_couverts")),
+    }
