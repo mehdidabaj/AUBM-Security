@@ -341,3 +341,25 @@ def test_teamviewer_trust_center_bulletin():
     calls = []
     again = editeurs.teamviewer({"TV-2026-1017": bulletin}, datetime(2026, 12, 8), lambda url: calls.append(url) or TEAMVIEWER_LIST)
     assert again == [bulletin] and calls == [editeurs.TEAMVIEWER_LIST]
+
+
+def test_teamviewer_bulletin_built_with_div_blocks():
+    from app import editeurs
+
+    page = (
+        '<div class="row"><div><p>Desktop Clients</p></div><div><p>Platforms</p></div><div><p>Fixed version</p></div></div>'
+        '<div class="row"><div><p>TeamViewer Full Client</p></div><div><p>Windows, Linux, macOS</p></div><div><p>15.84.7</p></div>'
+        '<div><p>Download available</p></div></div>'
+        '<div class="row"><div><p>TeamViewer Host</p></div><div><p>Windows, Linux, macOS</p></div><div><p>15.84.7</p></div></div>'
+        '<div class="row"><div><p>TeamViewer Quick Support Android</p></div><div><p>Android</p></div><div><p>15.84.325</p></div></div>'
+        '<div class="row"><div><p>TeamViewer Full Client v15.64</p></div><div><p>Windows 7, 8</p></div><div><p>15.64.12</p></div></div>'
+    )
+    assert editeurs.teamviewer_lines(page) == [
+        "TeamViewer Full Client (Windows, Linux, macOS) versions antérieures à 15.84.7",
+        "TeamViewer Host (Windows, Linux, macOS) versions antérieures à 15.84.7",
+        "TeamViewer Full Client (Windows 7, 8) versions antérieures à 15.64.12",
+    ]
+    # Un bulletin récent lu sans versions est relu.
+    empty = {"reference": "TV-2026-1017", "published": datetime(2026, 12, 7), "systems": []}
+    again = editeurs.teamviewer({"TV-2026-1017": empty}, datetime(2026, 12, 7), teamviewer_site)
+    assert again[0]["systems"]
