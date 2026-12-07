@@ -331,8 +331,7 @@ def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
         "published": None, "revised": None, "closed": None, "cves": [], "detail_ok": True,
         "systems": [{"vendor": "TeamViewer", "product": "N/A", "description": "TeamViewer Host versions antérieures à 15.84.7"}],
     }
-    repos = [product.github for product in verification.load_catalog().products if product.github]
-    monkeypatch.setattr(editeurs, "refresh", lambda *args, **kwargs: ([bulletin], list(repos)))
+    monkeypatch.setattr(editeurs, "refresh", lambda *args, **kwargs: ([bulletin], []))
 
     class Settings:
         demo = False
@@ -346,6 +345,4 @@ def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
         assert verification._step_editeurs(Settings, connection, Progress()) == ""
     assert connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0] == 1
     assert get_meta(connection, "teamviewer_lecture") == editeurs.TEAMVIEWER_READER
-    # GitHub injoignable 3 fois de suite : mis en pause, TeamViewer continue.
-    assert verification.source_paused(connection, "github")
-    assert "GitHub" in get_meta(connection, "editeur_erreur")
+    assert get_meta(connection, "editeur_erreur") == ""

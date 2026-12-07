@@ -114,7 +114,6 @@ OPTIONAL_SOURCES = {
     "editeur": ("Sites des éditeurs", "Avis des éditeurs non actualisés"),
     "msrc": ("Correctifs Windows (Microsoft)", "Correctifs Microsoft non actualisés"),
     "office": ("Correctifs Office (Microsoft)", "Correctifs Office non actualisés"),
-    "github": ("Avis GitHub des éditeurs", "GitHub injoignable"),
 }
 FAILURES_BEFORE_PAUSE = 3
 PAUSE_DAYS = 7
@@ -371,7 +370,7 @@ def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Pr
 
 
 def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
-    """Avis de sécurité publiés par les éditeurs (GitHub) pour les logiciels libres du catalogue."""
+    """Bulletins publiés par les éditeurs sur leur site officiel (TeamViewer)."""
     if not settings.editeurs_enabled:
         connection.execute("DELETE FROM bulletins WHERE source = 'editeur'")
         connection.commit()
@@ -380,6 +379,8 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
     if settings.demo:
         _replace_bulletins(connection, [], "editeur")
         return ""
+    connection.execute("DELETE FROM bulletins WHERE source = 'editeur' AND reference NOT LIKE 'TV-%'")  # anciens avis GitHub
+    connection.commit()
     known = {
         row["reference"]: _bulletin_from_row(row)
         for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%'")
@@ -387,40 +388,17 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
     reread = get_meta(connection, "teamviewer_lecture") != editeurs.TEAMVIEWER_READER
     if reread:
         known = {}  # lecture des pages améliorée : tout est relu une fois
-    catalog = load_catalog()
-    github_paused = source_paused(connection, "github")
-    bulletins, failed = editeurs.refresh(
-        catalog, known=known, now=datetime.now(timezone.utc).replace(tzinfo=None), github=not github_paused
-    )
-    if github_paused:
-        # GitHub en pause : on garde les avis GitHub déjà connus.
-        bulletins += [
-            _bulletin_from_row(row)
-            for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur' AND reference NOT LIKE 'TV-%'")
-        ]
-    else:
-        repos = [product.github for product in catalog.products if product.github]
-        all_failed = bool(repos) and all(repo in failed for repo in repos)
-        _record_source(connection, "github", "GitHub injoignable" if all_failed else "")
+    bulletins, failed = editeurs.refresh(known=known, now=datetime.now(timezone.utc).replace(tzinfo=None))
     if failed and not bulletins:
-        set_meta(connection, "editeur_erreur", f"sites des éditeurs injoignables ({', '.join(failed[:3])})")
+        set_meta(connection, "editeur_erreur", "site TeamViewer injoignable")
         connection.commit()
-        return "Avis des éditeurs non actualisés (sites injoignables)."
+        return "Avis des éditeurs non actualisés (site TeamViewer injoignable)."
     _replace_bulletins(connection, bulletins, "editeur")
-    if reread and "TeamViewer Trust Center" not in failed:
+    if reread and not failed:
         set_meta(connection, "teamviewer_lecture", editeurs.TEAMVIEWER_READER)
-    shown = [item for item in failed if not (item != "TeamViewer Trust Center" and all_github_failed(failed, catalog))]
-    if all_github_failed(failed, catalog):
-        shown.append("GitHub (tous les dépôts)")
-    if shown:
-        set_meta(connection, "editeur_erreur", f"non lus : {', '.join(shown)}")
+    set_meta(connection, "editeur_erreur", "site TeamViewer injoignable, bulletins précédents gardés" if failed else "")
     connection.commit()
     return ""
-
-
-def all_github_failed(failed: list[str], catalog) -> bool:
-    repos = [product.github for product in catalog.products if product.github]
-    return bool(repos) and all(repo in failed for repo in repos)
 
 
 # --- Étape 1 bis : failles exploitées (CISA KEV) ----------------------------------------

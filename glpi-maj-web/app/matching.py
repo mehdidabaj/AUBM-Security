@@ -84,7 +84,6 @@ class Product:
     glpi_prefixes: tuple[str, ...] = ()
     certfr_prefixes: tuple[str, ...] = ()
     excluded_words: tuple[str, ...] = ()
-    github: str = ""  # dépôt GitHub de l'éditeur (owner/repo) dont les avis de sécurité sont lus
 
 
 @dataclass
@@ -195,7 +194,6 @@ def load_catalog(data_dir: Path | None = None) -> Catalog:
                 glpi_prefixes=tuple(str(name) for name in item.get("glpi_prefixes") or []),
                 certfr_prefixes=tuple(str(name) for name in item.get("certfr_prefixes") or []),
                 excluded_words=tuple(str(name) for name in item.get("mots_exclus") or []),
-                github=str(item.get("github") or ""),
             )
         )
     aliases: dict[str, str] = {}
