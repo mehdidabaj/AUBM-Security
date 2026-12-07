@@ -34,7 +34,7 @@
   <summary>
     <span class="reference">{{ item.reference }}</span>
     {% if item.source == 'cccs' %}<span class="etiquette gris" title="Centre canadien pour la cybersécurité : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">CCCS</span>{% endif %}
-    {% if item.source == 'editeur' %}<span class="etiquette gris" title="Avis publié par l'éditeur (GitHub) : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">Éditeur</span>{% endif %}
+    {% if item.source == 'editeur' %}<span class="etiquette gris" title="Bulletin publié par l'éditeur sur son site officiel : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">Éditeur</span>{% endif %}
     {{ kind_badge(item.kind) }}
     {{ kev_badge(item) }}
     <span class="date">{{ item.revised | jour }}{% if item.touches %} · publié {{ (item.published or item.revised) | anciennete }}{% endif %}</span>

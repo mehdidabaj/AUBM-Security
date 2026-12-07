@@ -611,14 +611,7 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"Centre canadien pour la cybersécurité (CCCS) : injoignable. {error}")
             if settings.editeurs_enabled:
                 from app import editeurs
-                from app.matching import load_catalog
 
-                repos = [product for product in load_catalog().products if product.github]
-                try:
-                    editeurs.advisories(repos[0].github, repos[0]) if repos else None
-                    results.append(f"Avis des éditeurs (GitHub) : joignable ({len(repos)} logiciels suivis).")
-                except Exception as error:  # noqa: BLE001 - test de connexion : erreur affichée telle quelle
-                    results.append(f"Avis des éditeurs (GitHub) : injoignable. {error}")
                 try:
                     from app import http as http_client
 

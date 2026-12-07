@@ -5,7 +5,7 @@
   {"cle": "chrome", "libelle": "Google Chrome", "glpi": ["google chrome", "chrome"], "certfr": ["chrome", "google chrome"]},
   {"cle": "edge", "libelle": "Microsoft Edge", "glpi": ["microsoft edge"], "certfr": ["edge", "microsoft edge", "edge chromium", "microsoft edge chromium"]},
   {"cle": "acrobat", "libelle": "Adobe Acrobat / Acrobat Reader", "_note": "Depuis 2021, Acrobat Reader 64 bits s'installe sous le nom « Adobe Acrobat (64-bit) » : même programme et mêmes numéros de version qu'Acrobat. Reader et Acrobat forment donc un seul produit ; les pistes Continuous (25.x) et Classic (20.x, 24.x) se distinguent par la version majeure.", "glpi": ["adobe acrobat", "adobe acrobat reader", "adobe reader", "acrobat reader"], "glpi_prefixes": ["adobe acrobat", "adobe reader", "acrobat reader"], "certfr": ["acrobat", "acrobat reader", "adobe acrobat", "adobe acrobat reader"], "certfr_prefixes": ["acrobat", "adobe acrobat", "adobe reader"], "mots_exclus": ["sign", "connect", "update", "updater", "extension", "plugin", "plug-in", "customization", "refresh", "services"]},
-  {"cle": "notepadpp", "libelle": "Notepad++", "glpi": ["notepad++"], "certfr": ["notepad++"], "github": "notepad-plus-plus/notepad-plus-plus"},
+  {"cle": "notepadpp", "libelle": "Notepad++", "glpi": ["notepad++"], "certfr": ["notepad++"]},
   {"cle": "7zip", "libelle": "7-Zip", "glpi": ["7-zip", "7zip"], "certfr": ["7-zip", "7zip"]},
   {"cle": "winrar", "libelle": "WinRAR", "glpi": ["winrar"], "certfr": ["winrar"]},
   {"cle": "vlc", "libelle": "VLC media player", "glpi": ["vlc media player", "vlc"], "certfr": ["vlc", "vlc media player"]},
@@ -22,11 +22,11 @@
   {"cle": "powershell", "libelle": "PowerShell 7", "glpi": ["powershell", "powershell 7", "powershell 7 x64", "powershell 7-x64"], "certfr": ["powershell", "powershell 7"], "certfr_prefixes": ["powershell 7"]},
   {"cle": "onedrive", "libelle": "Microsoft OneDrive", "glpi": ["onedrive", "microsoft onedrive"], "certfr": ["onedrive", "microsoft onedrive", "onedrive pour windows", "onedrive for business"]},
   {"cle": "teams", "libelle": "Microsoft Teams", "glpi": ["microsoft teams", "teams"], "certfr": ["teams", "microsoft teams"]},
-  {"cle": "glpi-agent", "libelle": "GLPI Agent", "glpi": ["glpi agent", "glpi-agent"], "certfr": ["glpi agent", "glpi-agent"], "github": "glpi-project/glpi-agent"},
-  {"cle": "obs-studio", "libelle": "OBS Studio", "glpi": ["obs studio"], "certfr": ["obs studio"], "github": "obsproject/obs-studio"},
-  {"cle": "stirling-pdf", "libelle": "Stirling PDF", "glpi": ["stirling pdf", "stirling-pdf"], "certfr": ["stirling pdf", "stirling-pdf"], "github": "Stirling-Tools/Stirling-PDF"},
-  {"cle": "unigetui", "libelle": "UniGetUI", "glpi": ["unigetui", "wingetui"], "certfr": ["unigetui", "wingetui"], "github": "Devolutions/UniGetUI"},
-  {"cle": "winmerge", "libelle": "WinMerge", "glpi": ["winmerge"], "certfr": ["winmerge"], "github": "WinMerge/winmerge"},
-  {"cle": "naps2", "libelle": "NAPS2", "glpi": ["naps2"], "certfr": ["naps2"], "github": "cyanfish/naps2"},
-  {"cle": "qgis", "libelle": "QGIS", "glpi": ["qgis"], "glpi_prefixes": ["qgis"], "certfr": ["qgis"], "github": "qgis/QGIS"}
+  {"cle": "glpi-agent", "libelle": "GLPI Agent", "glpi": ["glpi agent", "glpi-agent"], "certfr": ["glpi agent", "glpi-agent"]},
+  {"cle": "obs-studio", "libelle": "OBS Studio", "glpi": ["obs studio"], "certfr": ["obs studio"]},
+  {"cle": "stirling-pdf", "libelle": "Stirling PDF", "glpi": ["stirling pdf", "stirling-pdf"], "certfr": ["stirling pdf", "stirling-pdf"]},
+  {"cle": "unigetui", "libelle": "UniGetUI", "glpi": ["unigetui", "wingetui"], "certfr": ["unigetui", "wingetui"]},
+  {"cle": "winmerge", "libelle": "WinMerge", "glpi": ["winmerge"], "certfr": ["winmerge"]},
+  {"cle": "naps2", "libelle": "NAPS2", "glpi": ["naps2"], "certfr": ["naps2"]},
+  {"cle": "qgis", "libelle": "QGIS", "glpi": ["qgis"], "glpi_prefixes": ["qgis"], "certfr": ["qgis"]}
 ]
