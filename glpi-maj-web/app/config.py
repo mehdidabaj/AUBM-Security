@@ -56,6 +56,7 @@ class Settings:
     kev_enabled: bool
     msrc_enabled: bool
     cccs_enabled: bool
+    editeurs_enabled: bool
     session_hours: int
     cookie_secure: bool
     admin_user: str
@@ -100,6 +101,7 @@ def load_settings(config_file: str | None = None) -> Settings:
         kev_enabled=get("KEV", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         msrc_enabled=get("MSRC", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         cccs_enabled=get("CCCS", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
+        editeurs_enabled=get("EDITEURS", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         session_hours=_int(get("SESSION_HOURS", "8"), 8),
         cookie_secure=_bool(get("SESSION_COOKIE_SECURE", "0")) or _bool(get("HTTPS_ENABLED", "non")),
         admin_user=get("ADMIN_USER", "admin").strip() or "admin",

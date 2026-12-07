@@ -57,13 +57,14 @@
   <h2>Connexions</h2>
   <form method="post" action="/parametres/test">
     <input type="hidden" name="csrf" value="{{ user.csrf }}">
-    <button type="submit" class="bouton">Tester l'accès aux sources (GLPI, CERT-FR, CISA KEV, CCCS, Microsoft)</button>
+    <button type="submit" class="bouton">Tester l'accès aux sources (GLPI, CERT-FR, CISA KEV, CCCS, éditeurs, Microsoft)</button>
   </form>
   <dl class="reglages">
     <dt>Adresse de l'API GLPI</dt><dd>{{ settings.glpi_url }}</dd>
     <dt>Mode</dt><dd>{{ 'Démonstration (jetons GLPI vides)' if settings.demo else 'Parc GLPI réel' }}</dd>
     <dt>Bulletins CERT-FR suivis</dt><dd>révisés dans les {{ settings.certfr_months }} derniers mois (réglage CERTFR_MOIS)</dd>
     <dt>Bulletins d'éditeurs (CCCS)</dt><dd>{{ 'source complémentaire, lue à chaque vérification (réglage CCCS=oui)' if settings.cccs_enabled else 'désactivée (réglage CCCS=non)' }}</dd>
+    <dt>Avis des éditeurs (GitHub)</dt><dd>{{ 'source complémentaire, lue à chaque vérification (réglage EDITEURS=oui)' if settings.editeurs_enabled else 'désactivée (réglage EDITEURS=non)' }}</dd>
     <dt>Failles exploitées (CISA KEV)</dt><dd>{{ 'lues à chaque vérification (réglage KEV=oui)' if settings.kev_enabled else 'désactivées (réglage KEV=non)' }}</dd>
     <dt>Correctifs Microsoft</dt><dd>{{ 'builds Windows et Office de chaque poste comparés aux correctifs publiés (réglage MSRC=oui)' if settings.msrc_enabled else 'désactivés (réglage MSRC=non)' }}</dd>
     <dt>Base de données</dt><dd>{{ settings.database_path }}</dd>

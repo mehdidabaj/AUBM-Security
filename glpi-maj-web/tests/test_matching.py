@@ -514,3 +514,16 @@ def test_teamviewer_names():
     assert check("TeamViewer", "15.80.3", *both).target == "15.83"
     # QuickSupport (sans installation) n'est pas le client complet.
     assert check("TeamViewer QuickSupport", "15.80", *full) is None
+
+
+def test_year_and_language_words_in_glpi_names():
+    catalog = load_catalog()
+    bulletin = [{"vendor": "Adobe", "product": "Photoshop", "description": "Photoshop 2025 versions antérieures à 26.11.9"}]
+    found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": "Adobe Photoshop 2025", "version": "26.11.8.318"}]}, bulletin)
+    assert found and found[0].status == TOUCHE and found[0].target == "26.11.9"
+    autocad = [{"vendor": "Autodesk", "product": "AutoCAD", "description": "AutoCAD 2025 versions antérieures à 25.0.60"}]
+    found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": "AutoCAD 2025 - Français (French)", "version": "25.0.58.0"}]}, autocad)
+    assert found and found[0].status == TOUCHE
+    # Un mot qui change le produit reste bloquant.
+    code = [{"vendor": "Microsoft", "product": "Visual Studio", "description": "Visual Studio 2022 versions antérieures à 17.14.44"}]
+    assert evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, code) == []
