@@ -331,6 +331,9 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
         row["reference"]: _bulletin_from_row(row)
         for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%'")
     }
+    if get_meta(connection, "teamviewer_lecture") != editeurs.TEAMVIEWER_READER:
+        known = {}  # lecture des pages améliorée : tout est relu une fois
+        set_meta(connection, "teamviewer_lecture", editeurs.TEAMVIEWER_READER)
     bulletins, failed = editeurs.refresh(load_catalog(), known=known, now=datetime.now(timezone.utc).replace(tzinfo=None))
     if failed and not bulletins:
         set_meta(connection, "editeur_erreur", f"sites des éditeurs injoignables ({', '.join(failed[:3])})")

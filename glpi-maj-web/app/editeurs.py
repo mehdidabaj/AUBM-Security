@@ -115,11 +115,13 @@ def refresh(catalog, get_json=None, *, known: dict[str, dict] | None = None, now
 # --- TeamViewer : bulletins du Trust Center ---------------------------------------------
 
 TEAMVIEWER_SITE = "https://www.teamviewer.com"
+# À augmenter quand la lecture des pages change : les bulletins déjà en base sont alors relus une fois.
+TEAMVIEWER_READER = "2"
 TEAMVIEWER_LIST = TEAMVIEWER_SITE + "/en/resources/trust-center/security-bulletins/"
 _TV_REFERENCE = re.compile(r"\b(TV-(\d{4})-\d{3,5})\b", re.I)
 _TV_ROW = re.compile(
     r"(TeamViewer(?:\s+(?!Windows|Linux|macOS|MacOS)[A-Z][\w-]*){1,4}(?:\s+v\d+(?:\.\d+)*)?)\s*(?:\(([^)]*)\))?\s*\|?\s*"
-    r"((?:(?:Windows|Linux|macOS|MacOS|ARM|\d{1,2}(?=[\s,/|]))[\s,/]*(?:and\s+)?)*)\s*\|?\s*(<\s*)?(\d+\.\d+(?:\.\d+)*)"
+    r"((?:(?:Windows|Linux|macOS|MacOS|ARM|\d{1,2}(?=[\s,/|]))[\s,/]*(?:and\s+)?)*)\s*\|?\s*(<\s*)?(\d+\.\d+(?:\.\d+)*)\b"
 )
 
 
@@ -135,17 +137,24 @@ def _strip_tags(fragment: str) -> str:
 
 def teamviewer_lines(page: str) -> list[str]:
     """Lignes « produit (plateformes) versions antérieures à X » des tableaux d'un bulletin TeamViewer.
+
+    La page peut être un vrai tableau ou une suite de blocs (div) : tout le texte est mis bout à bout,
+    cellules séparées par « | », puis chaque « TeamViewer <produit> | <plateformes> | <version> » est lu.
     Les applications mobiles (Android, iOS) sont ignorées."""
+    import html as html_module
+
+    text = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", page or "")
+    text = re.sub(r"(?i)</(t[dh]|div|p|li|span|h\d|tr)>|<br\s*/?>", " | ", text)
+    text = html_module.unescape(re.sub(r"<[^>]+>", " ", text))
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"(\s*\|\s*)+", " | ", text)
     lines: list[str] = []
-    for raw in _strip_tags(page).splitlines():
-        row = " ".join(raw.split())
-        if not row.startswith("TeamViewer") or re.search(r"(?i)android|ios\b|iphone|smartglasses|sdk", row):
+    for found in _TV_ROW.finditer(text):
+        product = found.group(1).strip()
+        platforms = ", ".join(part.strip(" ,|") for part in (found.group(2) or "", found.group(3) or "") if part.strip(" ,|"))
+        if re.search(r"(?i)android|\bios\b|iphone|smartglasses|\bsdk\b|assist ar", f"{product} {platforms}"):
             continue
-        found = _TV_ROW.search(row)
-        if not found:
-            continue
-        product = re.sub(r"\s+v\d+(?:\.\d+)*$", "", found.group(1)).strip()
-        platforms = ", ".join(part for part in (found.group(2) or "", found.group(3) or "") if part.strip()).strip(" ,")
+        product = re.sub(r"\s+v\d+(?:\.\d+)*$", "", product).strip()
         label = f"{product} ({platforms})" if platforms else product
         line = f"{label} versions antérieures à {found.group(5)}"
         if line not in lines:
@@ -164,8 +173,11 @@ def teamviewer(known: dict[str, dict], now: datetime, get_text=None, years: int 
             references.append(reference)
     bulletins = []
     for reference in references:
-        if reference in known:
-            bulletins.append(known[reference])
+        cached = known.get(reference)
+        recent = cached and cached.get("published") and (now - cached["published"]).days <= 60
+        # Un bulletin récent sans aucune ligne de version est relu (page peut-être complétée depuis).
+        if cached and (cached.get("systems") or not recent):
+            bulletins.append(cached)
             continue
         url = f"{TEAMVIEWER_LIST}{reference.lower()}/"
         try:
