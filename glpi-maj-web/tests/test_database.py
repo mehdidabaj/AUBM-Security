@@ -314,3 +314,38 @@ def test_unreachable_optional_source_is_paused(tmp_path):
     # Un échec d'une autre source ne compte pas pour celle-ci.
     assert verification._record_source(connection, "cccs", failing) == failing
     assert get_meta(connection, "echecs_cccs") == "0"
+
+
+def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
+    """Régression : « cannot start a transaction within a transaction » à la 1re vérification après mise à jour."""
+    from app import editeurs, verification
+    from app.db import connect, get_meta, set_meta, upgrade
+
+    path = tmp_path / "base.db"
+    upgrade(path)
+    connection = connect(path)
+    set_meta(connection, "teamviewer_lecture", "ancienne")
+    connection.commit()
+    bulletin = {
+        "reference": "TV-2026-1017", "kind": "avis", "title": "TeamViewer", "url": "https://www.teamviewer.com",
+        "published": None, "revised": None, "closed": None, "cves": [], "detail_ok": True,
+        "systems": [{"vendor": "TeamViewer", "product": "N/A", "description": "TeamViewer Host versions antérieures à 15.84.7"}],
+    }
+    repos = [product.github for product in verification.load_catalog().products if product.github]
+    monkeypatch.setattr(editeurs, "refresh", lambda *args, **kwargs: ([bulletin], list(repos)))
+
+    class Settings:
+        demo = False
+        editeurs_enabled = True
+
+    class Progress:
+        def update(self, *args):
+            pass
+
+    for _ in range(3):
+        assert verification._step_editeurs(Settings, connection, Progress()) == ""
+    assert connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0] == 1
+    assert get_meta(connection, "teamviewer_lecture") == editeurs.TEAMVIEWER_READER
+    # GitHub injoignable 3 fois de suite : mis en pause, TeamViewer continue.
+    assert verification.source_paused(connection, "github")
+    assert "GitHub" in get_meta(connection, "editeur_erreur")
