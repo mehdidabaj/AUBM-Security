@@ -238,7 +238,7 @@ def products_cited(vendor: object, product: object, description: object) -> list
     text = clean(description)
     head = re.split(r"\b(?:versions?|ant[ée]rieures?|inf[ée]rieures?|jusqu'|toutes|de la version)\b", text, maxsplit=1, flags=re.I)[0]
     names = []
-    for part in re.split(r",\s*|\s+et\s+|\s+and\s+", head):
+    for part in re.split(r",\s*|\s+et\s+|\s+and\s+|\s*&\s*", head):
         part = re.split(r"\s+(?:pour|for|sur|on)\s+", part.strip(), maxsplit=1, flags=re.I)[0]
         part = re.sub(r"\s+\d+(?:\.[\dx]+)*\s*$", "", part).strip(" -")
         if part and normalize_name(part) not in _NO_PRODUCT and part not in names:

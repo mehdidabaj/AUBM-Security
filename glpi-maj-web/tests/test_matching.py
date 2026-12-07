@@ -491,3 +491,26 @@ def test_same_version_twice_gives_one_line():
     bulletin = [{"vendor": "Microsoft", "product": "PowerShell", "description": "PowerShell 7.6 versions antérieures à 7.6.10"}]
     found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": software}, bulletin)
     assert len(found) == 1 and found[0].target == "7.6.10"
+
+
+def test_teamviewer_names():
+    catalog = load_catalog()
+    windows = {"os_name": "Windows 11"}
+
+    def check(name, version, product, description):
+        found = evaluate_poste(catalog, {**windows, "software": [{"name": name, "version": version}]}, [{"vendor": "TeamViewer", "product": product, "description": description}])
+        return found[0] if found else None
+
+    full = ("TeamViewer Full Client", "TeamViewer Full Client versions antérieures à 15.83 pour Windows")
+    host = ("TeamViewer Remote Host", "TeamViewer Remote Host versions antérieures à 15.69 pour Windows")
+    both = ("N/A", "TeamViewer Full Client & Host pour Windows versions antérieures à 15.83")
+    # « TeamViewer 15 » (nom GLPI avec la version majeure) est bien TeamViewer.
+    assert check("TeamViewer 15", "15.80.3", *full).target == "15.83"
+    assert check("TeamViewer", "15.83.4", *full).status == NON_TOUCHE
+    # TeamViewer Host est un produit à part, cité sous « Host » ou « Remote Host ».
+    assert check("TeamViewer Host", "15.60.3", *host).target == "15.69"
+    assert check("TeamViewer Host", "15.60.3", *full) is None
+    assert check("TeamViewer Host", "15.60.3", *both).target == "15.83"
+    assert check("TeamViewer", "15.80.3", *both).target == "15.83"
+    # QuickSupport (sans installation) n'est pas le client complet.
+    assert check("TeamViewer QuickSupport", "15.80", *full) is None
