@@ -116,7 +116,7 @@ def refresh(catalog, get_json=None, *, known: dict[str, dict] | None = None, now
 
 TEAMVIEWER_SITE = "https://www.teamviewer.com"
 # À augmenter quand la lecture des pages change : les bulletins déjà en base sont alors relus une fois.
-TEAMVIEWER_READER = "2"
+TEAMVIEWER_READER = "3"
 TEAMVIEWER_LIST = TEAMVIEWER_SITE + "/en/resources/trust-center/security-bulletins/"
 _TV_REFERENCE = re.compile(r"\b(TV-(\d{4})-\d{3,5})\b", re.I)
 _TV_ROW = re.compile(
@@ -135,28 +135,66 @@ def _strip_tags(fragment: str) -> str:
     return html_module.unescape(fragment)
 
 
+_TV_PLATFORM = re.compile(
+    r"\b(Windows(?:\s+ARM)?|Linux|macOS|MacOS|Mac|ChromeOS|Android|iOS|iPadOS)\b"
+    r"(\s*\d{1,2}(?![\d.])(?:\s*(?:,|and|&)\s*\d{1,2}(?![\d.]))*)?",
+    re.I,
+)
+_TV_VERSION = re.compile(r"(?<![\w.])(?:<\s*)?(\d+\.\d+(?:\.\d+)*)(?![\w.])")
+_TV_MOBILE = re.compile(r"(?i)android|\bios\b|ipados|iphone|smartglasses|\bsdk\b|assist ar|chromeos")
+
+
 def teamviewer_lines(page: str) -> list[str]:
     """Lignes « produit (plateformes) versions antérieures à X » des tableaux d'un bulletin TeamViewer.
 
-    La page peut être un vrai tableau ou une suite de blocs (div) : tout le texte est mis bout à bout,
-    cellules séparées par « | », puis chaque « TeamViewer <produit> | <plateformes> | <version> » est lu.
-    Les applications mobiles (Android, iOS) sont ignorées."""
+    Les pages du Trust Center sont faites de blocs (div/span) plutôt que de vrais tableaux : tout le texte
+    est mis bout à bout, cellules séparées par « | », puis découpé à chaque « TeamViewer … ». Pour chaque
+    morceau : le produit (première cellule courte, « v15.64 » retiré), les plateformes, puis la première
+    version (« 15.84.7 » ou « < 15.82 »). Applications mobiles ignorées."""
     import html as html_module
 
     text = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", page or "")
-    text = re.sub(r"(?i)</(t[dh]|div|p|li|span|h\d|tr)>|<br\s*/?>", " | ", text)
-    text = html_module.unescape(re.sub(r"<[^>]+>", " ", text))
+    text = re.sub(r"(?i)</(t[dh]|div|p|li|span|h\d|tr|a|strong|b)>|<br\s*/?>", " | ", text)
+    text = html_module.unescape(re.sub(r"<[^>]+>", " ", text)).replace("\u200b", "")
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"(\s*\|\s*)+", " | ", text)
     lines: list[str] = []
-    for found in _TV_ROW.finditer(text):
-        product = found.group(1).strip()
-        platforms = ", ".join(part.strip(" ,|") for part in (found.group(2) or "", found.group(3) or "") if part.strip(" ,|"))
-        if re.search(r"(?i)android|\bios\b|iphone|smartglasses|\bsdk\b|assist ar", f"{product} {platforms}"):
+    for segment in re.split(r"(?=\bTeamViewer\b)", text):
+        if not segment.startswith("TeamViewer"):
             continue
-        product = re.sub(r"\s+v\d+(?:\.\d+)*$", "", product).strip()
-        label = f"{product} ({platforms})" if platforms else product
-        line = f"{label} versions antérieures à {found.group(5)}"
+        cells = [cell.strip() for cell in segment.split("|") if cell.strip()]
+        product = cells[0]
+        rest = cells[1:8]
+        inside = re.search(r"\(([^)]*)\)", product)  # « TeamViewer Full Client (Windows) »
+        if inside:
+            rest = [inside.group(1)] + rest
+            product = (product[: inside.start()] + product[inside.end():]).strip()
+        # Ligne non découpée en cellules : le produit s'arrête à la première plateforme ou version.
+        cut = re.search(r"\s(?=(Windows|Linux|macOS|MacOS|Android|iOS)\b|(?:<\s*)?\d+\.\d)", product)
+        if cut:
+            rest = [product[cut.start():]] + rest
+            product = product[: cut.start()]
+        product = re.sub(r"\s+[vV]\s?\d+(?:\.\d+)*\b.*$", "", product).strip(" -–:")
+        if not re.fullmatch(r"TeamViewer(?:\s+[A-Za-z][\w&/-]*){0,4}", product):
+            continue  # phrase du texte, pas une ligne de tableau
+        version = None
+        platforms: list[str] = []
+        for cell in rest:
+            for found in _TV_PLATFORM.finditer(cell):
+                label = (found.group(1) + (found.group(2) or "")).strip()
+                if label not in platforms:
+                    platforms.append(label)
+            found = _TV_VERSION.search(_TV_PLATFORM.sub(" ", cell))
+            if found:
+                version = found.group(1)
+                break
+            if re.search(r"[a-z]{4,}", _TV_PLATFORM.sub(" ", cell), re.I) and not platforms:
+                break  # texte sans rapport (phrase) avant toute plateforme ou version
+        if not version or _TV_MOBILE.search(product) or (platforms and all(_TV_MOBILE.search(item) for item in platforms)):
+            continue
+        desktop = [item for item in platforms if not _TV_MOBILE.search(item)]
+        label = f"{product} ({', '.join(desktop)})" if desktop else product
+        line = f"{label} versions antérieures à {version}"
         if line not in lines:
             lines.append(line)
     return lines
