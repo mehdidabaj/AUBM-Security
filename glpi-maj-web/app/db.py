@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS bulletins (
     cves_json TEXT NOT NULL DEFAULT '[]',
     systems_json TEXT NOT NULL DEFAULT '[]',
     detail_ok INTEGER NOT NULL DEFAULT 1,
-    error TEXT NOT NULL DEFAULT ''
+    error TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'certfr'
 );
 CREATE TABLE IF NOT EXISTS verifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,6 +218,9 @@ def upgrade(path: Path) -> list[str]:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(results)")}
         if "target" not in columns:
             connection.execute("ALTER TABLE results ADD COLUMN target TEXT NOT NULL DEFAULT ''")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(bulletins)")}
+        if "source" not in columns:
+            connection.execute("ALTER TABLE bulletins ADD COLUMN source TEXT NOT NULL DEFAULT 'certfr'")
         set_meta(connection, "schema_version", SCHEMA_VERSION)
         for username, password_hash, role in users:
             connection.execute(

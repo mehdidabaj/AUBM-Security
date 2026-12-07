@@ -75,6 +75,7 @@ Après modification, relancez une vérification.
 | `GLPI_BASE_URL` | vide | Adresse de GLPI pour le lien vers la fiche d'un poste |
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
 | `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
+| `CCCS` | `oui` | Source complémentaire : bulletins d'éditeurs du Centre canadien pour la cybersécurité (flux RSS public, seuls les bulletins nouveaux sont lus). Utilisée seulement pour les logiciels que CERT-FR ne signale pas déjà, et seulement pour les lignes avec une version précise |
 | `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |

@@ -274,3 +274,5 @@ th.nombre button.tri { flex-direction: row-reverse; }
 .tableau td { overflow-wrap: break-word; }
 .tableau td a[href^="/postes/"] { white-space: normal; }
 .puce { white-space: normal; max-width: 100%; }
+
+.texte-rouge { color: var(--rouge); }
