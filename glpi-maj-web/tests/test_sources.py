@@ -267,3 +267,40 @@ def test_cccs_reads_only_new_bulletins_with_versions():
     calls.clear()
     again = cccs.refresh({item["reference"]: item for item in bulletins}, months=6, now=NOW, get_text=get, pause=0)
     assert calls == [cccs.FEED_URL] and len(again) == 2
+
+
+def test_vendor_advisories_from_github():
+    from app import editeurs
+    from app.matching import load_catalog
+
+    assert editeurs.bounds_text("< 8.8.2", "8.8.2") == "versions antérieures à 8.8.2"
+    assert editeurs.bounds_text("<= 8.8.1", "") == "versions antérieures ou égales à 8.8.1"
+    assert editeurs.bounds_text(">= 3.0.0, < 3.1.2", "3.1.2, 2.9.9") == "versions antérieures à 3.1.2 et 2.9.9"
+    assert editeurs.bounds_text("*", "") == ""
+
+    def get(url):
+        if "notepad-plus-plus" in url:
+            return [
+                {
+                    "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+                    "cve_id": "CVE-2026-11111",
+                    "summary": "Élévation de privilèges dans l'installateur",
+                    "severity": "high",
+                    "html_url": "https://github.com/notepad-plus-plus/notepad-plus-plus/security/advisories/GHSA-aaaa-bbbb-cccc",
+                    "published_at": "2026-11-20T10:00:00Z",
+                    "updated_at": "2026-11-21T10:00:00Z",
+                    "vulnerabilities": [{"package": {"ecosystem": "", "name": "Notepad++"}, "vulnerable_version_range": "< 8.9.9", "patched_versions": "8.9.9"}],
+                }
+            ]
+        if "glpi-agent" in url:
+            raise HttpError("HTTP 403", status=403)
+        return []
+
+    bulletins, failed = editeurs.refresh(load_catalog(), get_json=get)
+    assert failed == ["glpi-project/glpi-agent"]
+    advisory = next(item for item in bulletins if item["reference"] == "GHSA-aaaa-bbbb-cccc")
+    assert advisory["cves"] == ["CVE-2026-11111"]
+    from app.matching import evaluate_poste
+
+    found = evaluate_poste(load_catalog(), {"os_name": "Windows 11", "software": [{"name": "Notepad++ (64-bit x64)", "version": "8.9.8.1"}]}, advisory["systems"])
+    assert found[0].status == "touche" and found[0].target == "8.9.9"

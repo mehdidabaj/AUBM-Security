@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import cccs, certfr, kev, msrc, office
+from app import cccs, certfr, editeurs, kev, msrc, office
 from app.config import Settings
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
@@ -110,6 +110,8 @@ def run(settings: Settings, verification_id: int) -> None:
         notes.append(_step_kev(settings, connection, progress))
         progress.check()
         notes.append(_step_cccs(settings, connection, progress))
+        progress.check()
+        notes.append(_step_editeurs(settings, connection, progress))
         progress.check()
         notes.append(_step_msrc(settings, connection, progress))
         progress.check()
@@ -311,6 +313,28 @@ def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         connection.commit()
         return f"Bulletins CCCS non actualisés ({error})."
     _replace_bulletins(connection, bulletins, "cccs")
+    return ""
+
+
+def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
+    """Avis de sécurité publiés par les éditeurs (GitHub) pour les logiciels libres du catalogue."""
+    if not settings.editeurs_enabled:
+        connection.execute("DELETE FROM bulletins WHERE source = 'editeur'")
+        connection.commit()
+        return ""
+    progress.update("Lecture des avis de sécurité des éditeurs", 0, 0, 44, 45)
+    if settings.demo:
+        _replace_bulletins(connection, [], "editeur")
+        return ""
+    bulletins, failed = editeurs.refresh(load_catalog())
+    if failed and not bulletins:
+        set_meta(connection, "editeur_erreur", f"GitHub injoignable ({', '.join(failed[:3])})")
+        connection.commit()
+        return "Avis des éditeurs non actualisés (GitHub injoignable)."
+    _replace_bulletins(connection, bulletins, "editeur")
+    if failed:
+        set_meta(connection, "editeur_erreur", f"non lus : {', '.join(failed)}")
+        connection.commit()
     return ""
 
 

@@ -84,6 +84,7 @@ class Product:
     glpi_prefixes: tuple[str, ...] = ()
     certfr_prefixes: tuple[str, ...] = ()
     excluded_words: tuple[str, ...] = ()
+    github: str = ""  # dépôt GitHub de l'éditeur (owner/repo) dont les avis de sécurité sont lus
 
 
 @dataclass
@@ -194,6 +195,7 @@ def load_catalog(data_dir: Path | None = None) -> Catalog:
                 glpi_prefixes=tuple(str(name) for name in item.get("glpi_prefixes") or []),
                 certfr_prefixes=tuple(str(name) for name in item.get("certfr_prefixes") or []),
                 excluded_words=tuple(str(name) for name in item.get("mots_exclus") or []),
+                github=str(item.get("github") or ""),
             )
         )
     aliases: dict[str, str] = {}
@@ -223,6 +225,15 @@ class Bound:
     high: str = ""
     low: str = ""
     branch: str = ""
+
+
+# Mots du nom GLPI qui ne changent pas le produit : millésime (« Photoshop 2025 ») et langue
+# (« AutoCAD 2025 - Français (French) »).
+_NAME_NOISE = {"francais", "french", "fra", "fr", "english", "anglais", "en", "us", "x64", "x86", "64", "32", "bit", "bits"}
+
+
+def _only_noise(extra: set[str] | frozenset[str]) -> bool:
+    return all(word in _NAME_NOISE or re.fullmatch(r"(19|20)\d\d", word) for word in extra)
 
 
 _NO_PRODUCT = {"", "n a", "na", "n.a", "none", "aucun", "divers", "multiples", "produits"}
@@ -679,7 +690,7 @@ class Matcher:
         found: list[tuple[str, int]] = []
         for token in value:
             for reference, position, product_tokens, vendor_tokens in self.by_token.get(token, []):
-                if product_tokens <= value and value - product_tokens <= vendor_tokens:
+                if product_tokens <= value and _only_noise(value - product_tokens - vendor_tokens):
                     found.append((reference, position))
         return found
 

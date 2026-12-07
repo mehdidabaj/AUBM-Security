@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from app.db import get_meta, loads
@@ -133,6 +134,9 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "cccs_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'cccs'").fetchone()[0],
         "cccs_mis_a_jour": get_meta(connection, "cccs_mis_a_jour"),
         "cccs_erreur": get_meta(connection, "cccs_erreur"),
+        "editeur_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0],
+        "editeur_mis_a_jour": get_meta(connection, "editeur_mis_a_jour"),
+        "editeur_erreur": get_meta(connection, "editeur_erreur"),
         "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),
         "certfr_erreur": get_meta(connection, "certfr_erreur"),
         "resultats_du": get_meta(connection, "resultats_du"),
@@ -591,8 +595,6 @@ MIGRATION_MARK = "(migration)"
 
 def _action_label(catalog, name: str) -> str:
     """Nom du logiciel pour regrouper les postes : libellé du catalogue, sinon nom GLPI sans numéro de version."""
-    import re
-
     from app import office
 
     edition = office.edition(name, "16.0.0.0")
@@ -707,8 +709,22 @@ _NOISE = (
     r"\bupdate for\b|mise à jour pour|hotfix|\bkb\d{6,}|driver|pilote|\bsdk\b|runtime|bootstrapper|"
     r"\bmui\b|\bshared\b|components?|composants?|click-to-run|extensibility|licensing|"
     r"\b(intel|realtek|nvidia|amd|synaptics|conexant|dolby|hp|dell|lenovo)\b.*\b(audio|graphics|chipset|wireless|bluetooth|"
-    r"management|software|support|utility|utilities|tools?|assistant|connection|firmware)\b"
+    r"management|software|support|utility|utilities|tools?|assistant|connection|firmware)\b|"
+    r"\(remove only\)|\buninstall\b|maintenance service|update helper|update health tools|refresh manager|\bedge update\b|"
+    r"package manager source|expérience locale|pack d.expérience|contrôle d.intégrité du pc|assistant d.installation de windows|"
+    r"^internet explorer|^microsoft windows (7|8|10|11)\b|^cortana$|^game bar$|^xbox\b|"
+    r"^microsoft (ui xaml|\.net native|windows (photos|devhome|augloop))|videoextension|imageextension|mediaextension|\bcbs\b|"
+    r"^(paramètres|photos|print 3d|windows print|windows search|impression windows|file d.impression)$|experience pack|"
+    r"officepushnotificationsutility|local ai manager|edge gameassist|onedrive photos|solitaire|mixedreality|ink handwriting|"
+    r"defender on-device|^onenote for windows 10$"
 )
+# Applications intégrées à Windows et paquets du Microsoft Store (mis à jour par Windows lui-même).
+_STORE_NAME = re.compile(
+    r"^\{?[0-9a-f]{8}-[0-9a-f]{4}-|-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^[\w-]+(\.[\w-]+)+$|"
+    r"^[A-Z]{3,5}(_\d+)+$|^Microsoft ?[A-Z][a-z]+[A-Z]\w*$|^Microsoft(Windows|Corporation)|^AppUp\.",
+    re.I,
+)
+_WINDOWS_VERSION = re.compile(r"^(1000\.|10\.0\.(19|2\d)\d{3}\.)")
 
 
 def uncovered(connection: sqlite3.Connection) -> dict:
@@ -725,11 +741,16 @@ def uncovered(connection: sqlite3.Connection) -> dict:
     groups: dict[str, dict] = {}
     linux = 0
     for row in connection.execute("SELECT glpi_id, name, grp, os_name, software_json FROM postes"):
+        if re.search(r"linux|debian|ubuntu|red ?hat|centos|rocky|alma|suse", row["os_name"] or "", re.I):
+            linux += len(loads(row["software_json"], []))
+            continue  # paquets de la distribution : suivis avec apt / debsecan
         for item in loads(row["software_json"], []):
             name = str(item.get("name", "")).strip()
             version = str(item.get("version", "")).strip()
-            if not name or noise.search(name):
+            if not name or noise.search(name) or _STORE_NAME.search(name) or _WINDOWS_VERSION.match(version):
                 continue
+            if re.search(r"[^\x00-\u024f’'«»–—&#;()\[\]]", name):
+                continue  # nom dans un autre alphabet : pack de langue Windows
             if distribution_package(version) is not None or re.search(r"-\d+(?:ubuntu\S*)?$", version):
                 linux += 1
                 continue
