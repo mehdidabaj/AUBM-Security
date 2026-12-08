@@ -61,10 +61,11 @@
   <dl class="sources">
     <dt>Bulletins CERT-FR</dt><dd>{{ data.bulletins_total }} en base{% if data.certfr_mis_a_jour %} · {{ data.certfr_mis_a_jour | gmt }}{% endif %}</dd>
     <dt>Failles exploitées (CISA KEV)</dt><dd>{% if data.kev_mis_a_jour %}{{ data.kev_total }} CVE · {{ data.kev_mis_a_jour | gmt }}{% else %}pas encore lues{% endif %}</dd>
-    <dt>Centre canadien (CCCS)</dt><dd>{% if data.cccs_mis_a_jour %}{{ data.cccs_total }} bulletins d'éditeurs · {{ data.cccs_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}{% if data.cccs_erreur %} · <span class="texte-rouge">non actualisés : {{ data.cccs_erreur }}</span>{% endif %}</dd>
+    <dt>Centre canadien (CCCS)</dt><dd>{% if data.cccs_mis_a_jour %}{{ data.cccs_total }} bulletins d'éditeurs{% if data.cccs_doublons %}, dont {{ data.cccs_doublons }} déjà publiés par CERT-FR (masqués){% endif %} · {{ data.cccs_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}{% if data.cccs_erreur %} · <span class="texte-rouge">non actualisés : {{ data.cccs_erreur }}</span>{% endif %}</dd>
     <dt>Sites des éditeurs</dt><dd>{% if data.editeur_mis_a_jour %}TeamViewer (site officiel) : dernier bulletin {{ data.teamviewer_dernier or 'aucun' }} · {{ data.editeur_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}{% if data.editeur_erreur %} · <span class="texte-rouge">{{ data.editeur_erreur }}</span>{% endif %}</dd>
     <dt>Correctifs Windows</dt><dd>{% if data.msrc_mois %}{{ data.msrc_mois | length }} mois, le plus récent {{ data.msrc_mois | first }} · {{ data.msrc_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
     <dt>Correctifs Office</dt><dd>{% if data.office_correctifs %}Patch Tuesday du {{ data.office_correctifs[8:10] }}/{{ data.office_correctifs[5:7] }}/{{ data.office_correctifs[:4] }} · {{ data.office_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
+    {% if data.redondants %}<dt>Doublons écartés</dt><dd>{{ data.redondants }} résultats redondants : pour chaque logiciel d'un poste, seul le bulletin le plus récent est gardé</dd>{% endif %}
   </dl>
   {% if data.sources_en_pause %}
   <p class="bandeau attention">

@@ -231,6 +231,24 @@ def _date_text(value: datetime | None) -> str | None:
     return value.strftime("%Y-%m-%d %H:%M:%S") if value else None
 
 
+def _mark_duplicates(connection: sqlite3.Connection) -> None:
+    """Marque les bulletins CCCS / éditeur dont toutes les CVE figurent déjà dans un bulletin CERT-FR.
+
+    Ils restent en base (pas relus à chaque vérification) mais ne sont plus affichés dans la liste ;
+    la comparaison ne les retient que s'ils demandent une version plus récente que CERT-FR."""
+    owner: dict[str, str] = {}
+    for row in connection.execute("SELECT reference, cves_json FROM bulletins WHERE source = 'certfr' ORDER BY published"):
+        for cve in loads(row["cves_json"], []):
+            owner[cve] = row["reference"]  # le plus récent l'emporte
+    updates = []
+    for row in connection.execute("SELECT reference, cves_json FROM bulletins WHERE source != 'certfr'"):
+        cves = loads(row["cves_json"], [])
+        covered = [owner[cve] for cve in cves if cve in owner]
+        same = max(set(covered), key=covered.count) if cves and len(covered) == len(cves) else ""
+        updates.append((same, row["reference"]))
+    connection.executemany("UPDATE bulletins SET doublon = ? WHERE reference = ?", updates)
+
+
 def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict], source: str = "certfr") -> None:
     """Remplace les bulletins d'une source (CERT-FR ou CCCS) sans toucher à ceux de l'autre."""
     if connection.in_transaction:
@@ -261,6 +279,7 @@ def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict], so
                 for item in bulletins
             ],
         )
+        _mark_duplicates(connection)
         set_meta(connection, f"{source}_mis_a_jour", now_text())
         set_meta(connection, f"{source}_erreur", "")
         connection.commit()
@@ -365,6 +384,8 @@ def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         set_meta(connection, "cccs_erreur", str(error))
         connection.commit()
         return f"Bulletins CCCS non actualisés ({error})."
+    # Bulletins Microsoft : déjà couverts par les correctifs Windows et Office lus directement.
+    bulletins = [item for item in bulletins if cccs._vendor(item["title"]).lower().split(" ")[0] not in cccs._IGNORED_VENDORS]
     _replace_bulletins(connection, bulletins, "cccs")
     return ""
 
@@ -717,6 +738,49 @@ INSUFFISANT = "insuffisant"
 HISTORY_DAYS = 365
 
 
+# Version de la règle de sélection des résultats : quand elle change, la comparaison suivante
+# n'écrit pas d'historique (sinon les anciens bulletins écartés apparaîtraient « corrigés »).
+RESULTS_RULE = "dernier-bulletin-1"
+
+
+def latest_findings(evaluated: dict, complementary: set[str], published: dict[str, str]) -> tuple[list[tuple[str, object]], int]:
+    """Un seul résultat par logiciel installé : celui du bulletin le plus récent.
+
+    Plusieurs bulletins citent souvent le même logiciel (Chrome, Firefox, Windows… chaque mois) :
+    la version demandée par le plus récent couvre les précédents, qui sont redondants. Ordre de choix :
+    « touché » avant « à vérifier », puis la version demandée la plus haute, puis CERT-FR avant les
+    sources complémentaires, puis le bulletin publié le plus récemment. Une source complémentaire
+    (CCCS, éditeur) n'est retenue que si elle montre le poste touché. Renvoie (gardés, écartés)."""
+    best: dict[tuple[str, str], tuple[str, object]] = {}
+    candidates = 0
+
+    def better(new: tuple[str, object], old: tuple[str, object]) -> bool:
+        (new_ref, new), (old_ref, old) = new, old
+        if new.status != old.status:
+            return new.status == TOUCHE
+        if new.target and old.target:
+            order = compare_versions(new.target, old.target)
+            if order:
+                return order > 0
+        elif new.target or old.target:
+            return bool(new.target)
+        if (new_ref in complementary) != (old_ref in complementary):
+            return old_ref in complementary
+        return (published.get(new_ref, ""), new_ref) > (published.get(old_ref, ""), old_ref)
+
+    for reference, findings in evaluated.items():
+        for finding in findings:
+            if finding.status not in (TOUCHE, A_VERIFIER):
+                continue
+            if reference in complementary and finding.status != TOUCHE:
+                continue
+            candidates += 1
+            key = (finding.software.lower(), finding.version)
+            if key not in best or better((reference, finding), best[key]):
+                best[key] = (reference, finding)
+    return list(best.values()), candidates - len(best)
+
+
 def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id: int) -> list[tuple] | None:
     """Différences de postes touchés entre le résultat précédent et le nouveau.
 
@@ -725,7 +789,11 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
     """
     from app.queries import exploited
 
-    if not get_meta(connection, "resultats_du") or get_meta(connection, "resultats_mode") != get_meta(connection, "mode"):
+    if (
+        not get_meta(connection, "resultats_du")
+        or get_meta(connection, "resultats_mode") != get_meta(connection, "mode")
+        or get_meta(connection, "resultats_regle") != RESULTS_RULE
+    ):
         return None
     previous: dict[tuple, str] = {}
     for row in connection.execute("SELECT reference, glpi_id, software, version FROM results WHERE status = ?", (TOUCHE,)):
@@ -752,10 +820,13 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
             (verification_id, moment, kind, glpi_id, name, group, reference, readable.get(reference, ""), software, old, new, detail, 1 if reference in kev else 0)
         )
 
+    still = {(glpi_id, software): version for (_, glpi_id, software), (version, _) in current.items()}
     for key, old in previous.items():
         reference, glpi_id, software = key
         if key in current or reference not in readable or glpi_id not in postes:
             continue
+        if still.get((glpi_id, software)) == old:
+            continue  # remplacé par un bulletin plus récent pour le même logiciel : pas corrigé
         installed = [item for item in postes[glpi_id][2] if str(item.get("name", "")).strip() == software]
         if not installed:
             add(CORRIGE, key, old, "", "Logiciel désinstallé")
@@ -774,7 +845,11 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
             add(CORRIGE, key, old, newest, "Nouvelle version remontée par GLPI")
     for key, (version, target) in current.items():
         if key not in previous:
-            detail = "Nouveau bulletin" if key[0] not in known_before else "Version vulnérable installée"
+            replaced = any(item[1:] == key[1:] for item in previous)
+            if replaced and version in {old for item, old in previous.items() if item[1:] == key[1:]}:
+                detail = f"Bulletin plus récent{f' : installer {target} ou plus' if target else ''}"
+            else:
+                detail = "Nouveau bulletin" if key[0] not in known_before else "Version vulnérable installée"
             add(NOUVEAU, key, "", version, detail)
         elif previous[key] != version:
             detail = f"Mise à jour faite mais encore vulnérable{f' : installer {target} ou plus' if target else ''}"
@@ -789,6 +864,8 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         for row in connection.execute("SELECT reference, systems_json, published FROM bulletins WHERE detail_ok = 1")
     ]
     complementary = {row[0] for row in connection.execute("SELECT reference FROM bulletins WHERE source != 'certfr'")}
+    published = {item["reference"]: str(item["published"] or "") for item in bulletins}
+    superseded = 0
     matcher = Matcher(load_catalog(), bulletins, windows_fixes(connection), office_releases(connection))
     postes = connection.execute("SELECT glpi_id, os_name, os_version, os_build, software_json FROM postes").fetchall()
     rows: list[tuple] = []
@@ -804,31 +881,12 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         evaluated = matcher.evaluate(data)
         # Logiciels cités par au moins une source, même non touchés : le reste forme les « non couverts ».
         covered.update(normalize_name(finding.software) for findings in evaluated.values() for finding in findings)
-        # Source complémentaire (CCCS) : ne garde que ce que CERT-FR n'a pas déjà signalé pour ce logiciel.
-        # … sauf si elle demande une version plus récente que CERT-FR (bulletin d'éditeur plus récent).
-        flagged: dict[str, str] = {}
-        for reference, findings in evaluated.items():
-            if reference in complementary:
-                continue
-            for finding in findings:
-                if finding.status in (TOUCHE, A_VERIFIER):
-                    known = flagged.get(finding.software.lower(), "")
-                    if not known or (finding.target and (compare_versions(finding.target, known) or 0) > 0):
-                        flagged[finding.software.lower()] = finding.target or known or "?"
-        for reference, findings in evaluated.items():
-            for finding in findings:
-                if reference in complementary:
-                    if finding.status != TOUCHE:
-                        continue
-                    known = flagged.get(finding.software.lower())
-                    if known is not None and not (
-                        finding.target and known != "?" and (compare_versions(finding.target, known) or 0) > 0
-                    ):
-                        continue
-                if finding.status in (TOUCHE, A_VERIFIER):
-                    rows.append(
-                        (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason, finding.target)
-                    )
+        kept, dropped = latest_findings(evaluated, complementary, published)
+        superseded += dropped
+        rows.extend(
+            (reference, poste["glpi_id"], finding.status, finding.software, finding.version, finding.product, finding.ranges, finding.reason, finding.target)
+            for reference, finding in kept
+        )
         if position % 50 == 0 or position == total:
             progress.update("Comparaison des versions", position, total, 90, 99)
     compared = _changes(connection, rows, progress.id)
@@ -851,6 +909,8 @@ def _step_compare(connection: sqlite3.Connection, progress: _Progress) -> dict:
         set_meta(connection, "resultats_du", now_text())
         set_meta(connection, "logiciels_couverts", dumps(sorted(covered)))
         set_meta(connection, "resultats_mode", get_meta(connection, "mode"))
+        set_meta(connection, "resultats_regle", RESULTS_RULE)
+        set_meta(connection, "redondants", str(superseded))
         set_meta(connection, "derniere_comparaison", str(progress.id) if compared is not None else "")
         connection.commit()
     except Exception:
