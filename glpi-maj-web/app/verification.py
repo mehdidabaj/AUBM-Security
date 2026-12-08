@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import certfr, editeurs, kev, msrc, office
+from app import certfr, editeurs, msrc, office
 from app.config import Settings
 from app.versions import compare_versions
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
@@ -104,12 +104,11 @@ class _Progress:
 
 # --- Sources facultatives : mise en pause automatique quand elles sont injoignables -------
 #
-# CERT-FR et GLPI sont indispensables. Les autres sources (CISA KEV, TeamViewer, Microsoft,
+# CERT-FR et GLPI sont indispensables. Les autres sources (TeamViewer, Microsoft Windows et
 # Office) complètent : si l'une échoue 3 vérifications de suite, elle est mise en pause 7 jours
 # (plus d'attente réseau ni de message d'erreur à chaque vérification), puis réessayée seule.
 
 OPTIONAL_SOURCES = {
-    "kev": ("CISA KEV", "CISA KEV non actualisé"),
     "editeur": ("Sites des éditeurs", "Avis des éditeurs non actualisés"),
     "msrc": ("Correctifs Windows (Microsoft)", "Correctifs Microsoft non actualisés"),
     "office": ("Correctifs Office (Microsoft)", "Correctifs Office non actualisés"),
@@ -156,8 +155,6 @@ def run(settings: Settings, verification_id: int) -> None:
     try:
         notes = []
         notes.append(_step_certfr(settings, connection, progress))
-        progress.check()
-        notes.append(_optional(settings, connection, "kev", lambda: _step_kev(settings, connection, progress)))
         progress.check()
         _remove_cccs(connection)
         progress.check()
@@ -384,50 +381,6 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
     connection.execute("DELETE FROM meta WHERE key = 'teamviewer_lecture'")
     set_meta(connection, "editeur_erreur", "site TeamViewer injoignable, dernier bulletin connu gardé" if failed else "")
     connection.commit()
-    return ""
-
-
-# --- Étape 1 bis : failles exploitées (CISA KEV) ----------------------------------------
-
-DEMO_KEV = {
-    "CVE-2026-0001": {"date_added": "2026-11-30", "ransomware": False, "name": "Démonstration : faille Edge exploitée"},
-    "CVE-2026-0002": {"date_added": "2026-11-29", "ransomware": True, "name": "Démonstration : faille Chrome exploitée"},
-}
-
-
-def _replace_kev(connection: sqlite3.Connection, entries: dict[str, dict]) -> None:
-    if connection.in_transaction:
-        connection.commit()  # réglage écrit juste avant : on le valide d'abord
-    connection.execute("BEGIN IMMEDIATE")
-    try:
-        connection.execute("DELETE FROM kev")
-        connection.executemany(
-            "INSERT INTO kev(cve, date_added, ransomware, name) VALUES (?, ?, ?, ?)",
-            [(cve, item["date_added"], 1 if item["ransomware"] else 0, item["name"]) for cve, item in entries.items()],
-        )
-        set_meta(connection, "kev_mis_a_jour", now_text())
-        set_meta(connection, "kev_erreur", "")
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-
-
-def _step_kev(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
-    if not settings.kev_enabled:
-        return ""
-    progress.update("Lecture du catalogue des failles exploitées (CISA KEV)", 0, 0, 40, 45)
-    if settings.demo:
-        _replace_kev(connection, DEMO_KEV)
-        return ""
-    try:
-        entries = kev.fetch()
-    except kev.KevError as error:
-        set_meta(connection, "kev_erreur", str(error))
-        connection.commit()
-        return f"CISA KEV non actualisé ({error})."
-    _replace_kev(connection, entries)
-    progress.update("Catalogue des failles exploitées lu", 1, 1, 40, 45)
     return ""
 
 
@@ -782,7 +735,7 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
         row["glpi_id"]: (row["name"], row["grp"], loads(row["software_json"], []))
         for row in connection.execute("SELECT glpi_id, name, grp, software_json FROM postes")
     }
-    kev = exploited(connection)
+    exploits = exploited(connection)
     catalog = load_catalog()
     moment = now_text()
     found: list[tuple] = []
@@ -791,7 +744,7 @@ def _changes(connection: sqlite3.Connection, rows: list[tuple], verification_id:
         reference, glpi_id, software = key
         name, group, _ = postes[glpi_id]
         found.append(
-            (verification_id, moment, kind, glpi_id, name, group, reference, readable.get(reference, ""), software, old, new, detail, 1 if reference in kev else 0)
+            (verification_id, moment, kind, glpi_id, name, group, reference, readable.get(reference, ""), software, old, new, detail, 1 if reference in exploits else 0)
         )
 
     still = {(glpi_id, software): version for (_, glpi_id, software), (version, _) in current.items()}

@@ -126,35 +126,6 @@ def test_settings_ignore_old_keys(tmp_path, monkeypatch):
     assert read_env_file(tmp_path / "absent") == {}
 
 
-def test_kev_failure_keeps_previous_catalogue(tmp_path, monkeypatch):
-    import app.certfr as certfr
-    import app.kev as kev
-    from app.verification import _step_kev
-
-    settings = make_settings(tmp_path)
-    upgrade(settings.database_path)
-    start(settings, "test", background=False)
-    connection = connect(settings.database_path)
-    before = connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
-    assert before == 2
-
-    class Progress:
-        def update(self, *args):
-            pass
-
-    real = make_settings(tmp_path, glpi_app_token="a", glpi_user_token="b")
-
-    def offline(get=None):
-        raise kev.KevError("hors ligne")
-
-    monkeypatch.setattr(kev, "fetch", offline)
-    note = _step_kev(real, connection, Progress())
-    assert "hors ligne" in note
-    assert connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0] == before
-    assert connection.execute("SELECT value FROM meta WHERE key = 'kev_erreur'").fetchone()[0] == "hors ligne"
-    connection.close()
-
-
 def test_results_table_from_first_simple_version_gets_target_column(tmp_path):
     path = tmp_path / "glpi-maj.db"
     upgrade(path)
@@ -295,22 +266,22 @@ def test_unreachable_optional_source_is_paused(tmp_path):
     path = tmp_path / "base.db"
     upgrade(path)
     connection = connect(path)
-    failing = "CISA KEV non actualisé (connexion impossible)."
-    assert verification._record_source(connection, "kev", failing) == failing
-    assert verification._record_source(connection, "kev", failing) == failing
-    third = verification._record_source(connection, "kev", failing)
-    assert "mise en pause 7 jours" in third and verification.source_paused(connection, "kev")
+    failing = "Correctifs Microsoft non actualisés (connexion impossible)."
+    assert verification._record_source(connection, "msrc", failing) == failing
+    assert verification._record_source(connection, "msrc", failing) == failing
+    third = verification._record_source(connection, "msrc", failing)
+    assert "mise en pause 7 jours" in third and verification.source_paused(connection, "msrc")
     # En pause : la source n'est plus interrogée.
     calls = []
 
     class Settings:
         demo = False
 
-    assert verification._optional(Settings, connection, "kev", lambda: calls.append(1) or "") == "" and calls == []
+    assert verification._optional(Settings, connection, "msrc", lambda: calls.append(1) or "") == "" and calls == []
     # Une réussite remet tout à zéro.
-    connection.execute("UPDATE meta SET value = '' WHERE key = 'pause_kev'")
-    assert verification._optional(Settings, connection, "kev", lambda: "") == ""
-    assert get_meta(connection, "echecs_kev") == "0" and not verification.source_paused(connection, "kev")
+    connection.execute("UPDATE meta SET value = '' WHERE key = 'pause_msrc'")
+    assert verification._optional(Settings, connection, "msrc", lambda: "") == ""
+    assert get_meta(connection, "echecs_msrc") == "0" and not verification.source_paused(connection, "msrc")
     # Un échec d'une autre source ne compte pas pour celle-ci.
     assert verification._record_source(connection, "editeur", failing) == failing
     assert get_meta(connection, "echecs_editeur") == "0"
@@ -421,4 +392,37 @@ def test_old_cccs_bulletins_are_removed(tmp_path):
     connection.commit()
     _remove_cccs(connection)
     assert connection.execute("SELECT COUNT(*) FROM bulletins").fetchone()[0] == 0 and get_meta(connection, "cccs_mis_a_jour") == ""
+    connection.close()
+
+
+def test_exploited_comes_from_certfr_text(tmp_path):
+    from app.queries import exploited
+
+    upgrade(tmp_path / "base.db")
+    connection = connect(tmp_path / "base.db")
+    rows = [
+        ("CERTFR-2026-ALE-0001", "alerte", "Vulnérabilité dans Fortinet", "", '["CVE-2026-10001"]'),
+        ("CERTFR-2026-AVI-0001", "avis", "Multiples vulnérabilités dans Microsoft Windows",
+         "De multiples vulnérabilités ont été découvertes. Microsoft indique que la vulnérabilité CVE-2026-10003 est activement exploitée.",
+         '["CVE-2026-10002", "CVE-2026-10003"]'),
+        ("CERTFR-2026-AVI-0002", "avis", "Vulnérabilité dans VLC", "Elle permet à un attaquant de provoquer un déni de service.", '["CVE-2026-10004"]'),
+    ]
+    connection.executemany("INSERT INTO bulletins(reference, kind, title, summary, url, cves_json) VALUES (?, ?, ?, ?, 'https://x', ?)", rows)
+    connection.commit()
+    found = exploited(connection)
+    assert found == {"CERTFR-2026-ALE-0001": {"cves": ["CVE-2026-10001"]}, "CERTFR-2026-AVI-0001": {"cves": ["CVE-2026-10003"]}}
+    connection.close()
+
+
+def test_old_kev_table_is_dropped(tmp_path):
+    upgrade(tmp_path / "base.db")
+    connection = connect(tmp_path / "base.db")
+    connection.execute("CREATE TABLE kev (cve TEXT PRIMARY KEY)")
+    connection.execute("INSERT INTO meta(key, value) VALUES ('kev_mis_a_jour', '2026-12-08')")
+    connection.commit()
+    connection.close()
+    upgrade(tmp_path / "base.db")
+    connection = connect(tmp_path / "base.db")
+    assert not connection.execute("SELECT name FROM sqlite_master WHERE name = 'kev'").fetchone()
+    assert get_meta(connection, "kev_mis_a_jour") == ""
     connection.close()

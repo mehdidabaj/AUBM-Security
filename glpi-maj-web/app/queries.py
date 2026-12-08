@@ -77,16 +77,27 @@ def poste_statuses(connection: sqlite3.Connection) -> dict[int, str]:
     return statuses
 
 
+_EXPLOITED = re.compile(
+    r"activement exploit|(?:est|sont|a été|ont été|serait|seraient)\s+(?:déjà\s+)?exploitée?s?\b"
+    r"|exploitation active|exploitée?s? dans (?:le cadre d'attaques|la nature)|(?:code d'exploitation|preuve de concept|exploit) (?:existe|est disponible|public)",
+    re.I,
+)
+_CVE = re.compile(r"CVE-\d{4}-\d{4,7}")
+
+
 def exploited(connection: sqlite3.Connection) -> dict[str, dict]:
-    """Bulletins dont au moins une CVE figure dans le catalogue CISA KEV, avec ces CVE."""
-    known = {row["cve"]: bool(row["ransomware"]) for row in connection.execute("SELECT cve, ransomware FROM kev")}
-    if not known:
-        return {}
+    """Bulletins CERT-FR signalant une faille exploitée : les alertes, et les avis dont le titre ou le
+    résumé l'indique (« … indique que la vulnérabilité CVE-… est activement exploitée »).
+
+    Renvoie {référence: {"cves": CVE citées comme exploitées, ou toutes celles du bulletin}}."""
     found: dict[str, dict] = {}
-    for row in connection.execute("SELECT reference, cves_json FROM bulletins"):
-        cves = [cve for cve in loads(row["cves_json"], []) if cve in known]
-        if cves:
-            found[row["reference"]] = {"cves": cves, "ransomware": any(known[cve] for cve in cves)}
+    for row in connection.execute("SELECT reference, kind, title, summary, cves_json FROM bulletins WHERE source = 'certfr'"):
+        text = f"{row['title']} {row['summary']}"
+        if row["kind"] != "alerte" and not _EXPLOITED.search(text):
+            continue
+        sentences = [part for part in re.split(r"(?<=[.;])\s+", row["summary"] or "") if _EXPLOITED.search(part)]
+        named = sorted(set(_CVE.findall(" ".join(sentences))))
+        found[row["reference"]] = {"cves": named or loads(row["cves_json"], [])}
     return found
 
 
@@ -101,13 +112,13 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "WHERE results.status = ? GROUP BY bulletins.reference ORDER BY postes DESC, bulletins.revised DESC",
         (TOUCHE,),
     ).fetchall()
-    kev = exploited(connection)
-    bulletin_rows = [dict(row, exploitee=row["reference"] in kev, rancongiciel=kev.get(row["reference"], {}).get("ransomware", False)) for row in rows]
+    exploits = exploited(connection)
+    bulletin_rows = [dict(row, exploitee=row["reference"] in exploits) for row in rows]
     bulletin_rows.sort(key=lambda row: (not row["exploitee"], -row["postes"]))
     exploited_postes = {
         row["glpi_id"]
         for row in connection.execute("SELECT DISTINCT reference, glpi_id FROM results WHERE status = ?", (TOUCHE,))
-        if row["reference"] in kev
+        if row["reference"] in exploits
     }
     return {
         "postes": total,
@@ -120,9 +131,6 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "top": bulletin_rows[:10],
         "exploitees_parc": sum(1 for row in bulletin_rows if row["exploitee"]),
         "postes_exploites": len(exploited_postes),
-        "kev_mis_a_jour": get_meta(connection, "kev_mis_a_jour"),
-        "kev_erreur": get_meta(connection, "kev_erreur"),
-        "kev_total": connection.execute("SELECT COUNT(*) FROM kev").fetchone()[0],
         "msrc_mis_a_jour": get_meta(connection, "msrc_mis_a_jour"),
         "msrc_erreur": get_meta(connection, "msrc_erreur"),
         "msrc_mois": [row[0] for row in connection.execute("SELECT month FROM msrc_months ORDER BY released DESC")],
@@ -151,7 +159,7 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
     ):
         counts.setdefault(row["reference"], {})[row["status"]] = row["n"]
     rows = connection.execute("SELECT * FROM bulletins ORDER BY revised DESC, reference DESC").fetchall()
-    kev = exploited(connection)
+    exploits = exploited(connection)
     needle = _search_key(query)
     found = []
     for row in rows:
@@ -167,7 +175,7 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
             continue
         if filtre == "alertes" and row["kind"] != "alerte":
             continue
-        if filtre == "exploitees" and row["reference"] not in kev:
+        if filtre == "exploitees" and row["reference"] not in exploits:
             continue
         systems = loads(row["systems_json"], [])
         cves = loads(row["cves_json"], [])
@@ -197,9 +205,8 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
                 "detail_ok": bool(row["detail_ok"]),
                 "touches": touched,
                 "a_verifier": to_check,
-                "exploitee": row["reference"] in kev,
-                "kev_cves": kev.get(row["reference"], {}).get("cves", []),
-                "rancongiciel": kev.get(row["reference"], {}).get("ransomware", False),
+                "exploitee": row["reference"] in exploits,
+                "cves_exploitees": exploits.get(row["reference"], {}).get("cves", []),
             }
         )
     if filtre in {"parc", "exploitees"}:
@@ -293,8 +300,8 @@ def poste(connection: sqlite3.Connection, glpi_id: int) -> dict | None:
         "ORDER BY CASE results.status WHEN ? THEN 0 ELSE 1 END, bulletins.revised DESC",
         (glpi_id, TOUCHE),
     ).fetchall()
-    kev = exploited(connection)
-    findings = [dict(finding, exploitee=finding["reference"] in kev) for finding in findings]
+    exploits = exploited(connection)
+    findings = [dict(finding, exploitee=finding["reference"] in exploits) for finding in findings]
     findings.sort(key=lambda finding: (finding["status"] != TOUCHE, not finding["exploitee"]))
     software = sorted(loads(row["software_json"], []), key=lambda item: str(item.get("name", "")).lower())
     from app.matching import load_catalog, select_versions
@@ -356,7 +363,7 @@ SANS_SERVICE = "Sans service"
 
 def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
     """Résultats regroupés par service : résumé de chaque service et lignes poste / bulletin."""
-    kev = exploited(connection)
+    exploits = exploited(connection)
     statuses = poste_statuses(connection)
     summary: dict[str, dict] = {}
     for row in connection.execute("SELECT glpi_id, grp FROM postes"):
@@ -381,7 +388,7 @@ def service_report(connection: sqlite3.Connection, service: str = "") -> dict:
         name = row["grp"] or SANS_SERVICE
         if service and name != service:
             continue
-        is_exploited = row["reference"] in kev
+        is_exploited = row["reference"] in exploits
         if is_exploited and row["status"] == TOUCHE:
             exploited_postes.setdefault(name, set()).add(row["glpi_id"])
         groups.setdefault(name, []).append(

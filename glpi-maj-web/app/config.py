@@ -53,7 +53,6 @@ class Settings:
     glpi_base_url: str
     demo_mode: str
     certfr_months: int
-    kev_enabled: bool
     msrc_enabled: bool
     editeurs_enabled: bool
     session_hours: int
@@ -97,7 +96,6 @@ def load_settings(config_file: str | None = None) -> Settings:
         glpi_base_url=get("GLPI_BASE_URL", "").rstrip("/"),
         demo_mode=get("DEMO_MODE", "auto"),
         certfr_months=_int(get("CERTFR_MOIS", "6"), 6),
-        kev_enabled=get("KEV", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         msrc_enabled=get("MSRC", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         editeurs_enabled=get("EDITEURS", "oui").strip().lower() not in {"non", "0", "off", "false", "no"},
         session_hours=_int(get("SESSION_HOURS", "8"), 8),

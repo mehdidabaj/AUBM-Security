@@ -60,7 +60,6 @@
   {% endif %}
   <dl class="sources">
     <dt>Bulletins CERT-FR</dt><dd>{{ data.bulletins_total }} en base{% if data.certfr_mis_a_jour %} · {{ data.certfr_mis_a_jour | gmt }}{% endif %}</dd>
-    <dt>Failles exploitées (CISA KEV)</dt><dd>{% if data.kev_mis_a_jour %}{{ data.kev_total }} CVE · {{ data.kev_mis_a_jour | gmt }}{% else %}pas encore lues{% endif %}</dd>
     <dt>Sites des éditeurs</dt><dd>{% if data.editeur_mis_a_jour %}TeamViewer (site officiel) : dernier bulletin {{ data.teamviewer_dernier or 'aucun' }} · {{ data.editeur_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}{% if data.editeur_erreur %} · <span class="texte-rouge">{{ data.editeur_erreur }}</span>{% endif %}</dd>
     <dt>Correctifs Windows</dt><dd>{% if data.msrc_mois %}{{ data.msrc_mois | length }} mois, le plus récent {{ data.msrc_mois | first }} · {{ data.msrc_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
     <dt>Correctifs Office</dt><dd>{% if data.office_correctifs %}Patch Tuesday du {{ data.office_correctifs[8:10] }}/{{ data.office_correctifs[5:7] }}/{{ data.office_correctifs[:4] }} · {{ data.office_mis_a_jour | gmt }}{% else %}pas encore lus{% endif %}</dd>
@@ -78,9 +77,6 @@
   {% endif %}
   {% if data.msrc_erreur %}
   <p class="bandeau erreur">Correctifs Microsoft non actualisés : {{ data.msrc_erreur }}</p>
-  {% endif %}
-  {% if data.kev_erreur %}
-  <p class="bandeau erreur">Catalogue des failles exploitées non actualisé : {{ data.kev_erreur }}</p>
   {% endif %}
   {% if data.certfr_erreur %}
   <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
@@ -161,7 +157,7 @@
     {% for row in data.top %}
       <tr>
         <td class="ref"><a href="/bulletins/{{ row.reference }}">{{ row.reference }}</a></td>
-        <td><span class="etiquette {{ 'rouge' if row.kind == 'alerte' else 'gris' }}">{{ 'Alerte' if row.kind == 'alerte' else 'Avis' }}</span>{% if row.exploitee %} <span class="etiquette exploitee">Exploitée{% if row.rancongiciel %} · rançongiciel{% endif %}</span>{% endif %}</td>
+        <td><span class="etiquette {{ 'rouge' if row.kind == 'alerte' else 'gris' }}">{{ 'Alerte' if row.kind == 'alerte' else 'Avis' }}</span>{% if row.exploitee %} <span class="etiquette exploitee">Exploitée</span>{% endif %}</td>
         <td>{{ row.revised | jour }}</td>
         <td>{{ row.title }}</td>
         <td class="nombre">{{ row.postes }}</td>

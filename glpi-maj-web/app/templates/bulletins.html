@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_bulletin.html" import details, kind_badge, kev_badge with context %}
+{% from "_bulletin.html" import details, kind_badge, exploit_badge with context %}
 {% block title %}Bulletins · Suivi des mises à jour du parc{% endblock %}
 {% block content %}
 <h1>Bulletins de sécurité</h1>
@@ -22,9 +22,6 @@
 </form>
 
 <p class="discret">{{ items | length }} bulletin{{ 's' if items | length > 1 }}{% if data.certfr_mis_a_jour %} · données CERT-FR du {{ data.certfr_mis_a_jour | gmt }}{% endif %}</p>
-{% if data.kev_erreur %}
-<p class="bandeau erreur">Catalogue des failles exploitées non actualisé{% if data.kev_mis_a_jour %}, données du {{ data.kev_mis_a_jour | gmt }}{% endif %} : {{ data.kev_erreur }}</p>
-{% endif %}
 {% if data.certfr_erreur %}
 <p class="bandeau erreur">CERT-FR non actualisé{% if data.certfr_mis_a_jour %}, données du {{ data.certfr_mis_a_jour | gmt }}{% endif %} : {{ data.certfr_erreur }}</p>
 {% endif %}
@@ -36,7 +33,7 @@
     {% if item.doublon %}<span class="etiquette gris" title="Mêmes failles que le bulletin CERT-FR {{ item.doublon }}">Doublon de {{ item.doublon }}</span>{% endif %}
     {% if item.source == 'editeur' %}<span class="etiquette gris" title="Bulletin publié par l'éditeur sur son site officiel : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">Éditeur</span>{% endif %}
     {{ kind_badge(item.kind) }}
-    {{ kev_badge(item) }}
+    {{ exploit_badge(item) }}
     <span class="date">{{ item.revised | jour }}{% if item.touches %} · publié {{ (item.published or item.revised) | anciennete }}{% endif %}</span>
     <span class="titre">{{ item.title }}</span>
     <span class="compteurs">

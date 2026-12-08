@@ -22,7 +22,7 @@
   <p class="cve"><strong>CVE :</strong> {{ item.cves | join(', ') }}</p>
   {% endif %}
   {% if item.exploitee %}
-  <p class="bandeau exploitee">Faille activement exploitée (catalogue CISA KEV) : {{ item.kev_cves | join(', ') }}{% if item.rancongiciel %}, utilisée par des rançongiciels{% endif %}. À corriger en priorité.</p>
+  <p class="bandeau exploitee">Faille activement exploitée selon CERT-FR{% if item.cves_exploitees %} : {{ item.cves_exploitees | join(', ') }}{% endif %}. À corriger en priorité.</p>
   {% endif %}
   {% set touched = rows | selectattr('status', 'equalto', TOUCHE) | list %}
   {% set checks = rows | selectattr('status', 'equalto', A_VERIFIER) | list %}
@@ -71,6 +71,6 @@
 </div>
 {% endmacro %}
 
-{% macro kev_badge(item) %}{% if item.exploitee %}<span class="etiquette exploitee" title="Au moins une CVE de ce bulletin est activement exploitée (catalogue CISA KEV)">Exploitée{% if item.rancongiciel %} · rançongiciel{% endif %}</span>{% endif %}{% endmacro %}
+{% macro exploit_badge(item) %}{% if item.exploitee %}<span class="etiquette exploitee" title="CERT-FR signale une faille activement exploitée (alerte, ou avis qui l'indique)">Exploitée</span>{% endif %}{% endmacro %}
 
 {% macro kind_badge(kind) %}<span class="etiquette {{ 'rouge' if kind == 'alerte' else 'gris' }}">{{ 'Alerte' if kind == 'alerte' else 'Avis' }}</span>{% endmacro %}
