@@ -123,7 +123,6 @@ def make_settings(tmp_path: Path, **changes) -> Settings:
         glpi_base_url="",
         demo_mode="auto",
         certfr_months=6,
-        kev_enabled=True,
         msrc_enabled=True,
         editeurs_enabled=True,
         session_hours=8,

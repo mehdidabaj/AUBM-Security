@@ -13,7 +13,7 @@ HEADERS = [
     "Titre",
     "Date (GMT)",
     "Type",
-    "Exploitée (KEV)",
+    "Exploitée",
     "CVE",
     "État",
     "Poste",
@@ -65,7 +65,7 @@ SERVICE_HEADERS = [
     "Service",
     "Poste",
     "État",
-    "Exploitée (KEV)",
+    "Exploitée",
     "Bulletin",
     "Type",
     "Date",
@@ -166,7 +166,7 @@ def workbook_by_service(report: dict) -> bytes:
     return buffer.getvalue()
 
 
-HISTORY_HEADERS = ["Date (GMT)", "Changement", "Poste", "Service", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletin", "Titre", "Exploitée (KEV)", "Détail"]
+HISTORY_HEADERS = ["Date (GMT)", "Changement", "Poste", "Service", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletin", "Titre", "Exploitée", "Détail"]
 
 
 def workbook_history(rows, labels: dict[str, str], report: dict | None = None) -> bytes:
@@ -195,7 +195,7 @@ def workbook_history(rows, labels: dict[str, str], report: dict | None = None) -
     summary.freeze_panes = "A2"
 
     grouped = book.create_sheet("Changements par service")
-    headers = ["Poste", "Date (GMT)", "Changement", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletins CERT-FR", "Exploités (KEV)", "Détail"]
+    headers = ["Poste", "Date (GMT)", "Changement", "Logiciel", "Ancienne version", "Nouvelle version", "Bulletins CERT-FR", "Exploités", "Détail"]
     _header(grouped, headers)
     thin = Side(style="thin", color="C9D3DF")
     for item in report["services"]:

@@ -83,12 +83,6 @@ CREATE TABLE IF NOT EXISTS results (
     reason TEXT NOT NULL DEFAULT '',
     target TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS kev (
-    cve TEXT PRIMARY KEY,
-    date_added TEXT NOT NULL DEFAULT '',
-    ransomware INTEGER NOT NULL DEFAULT 0,
-    name TEXT NOT NULL DEFAULT ''
-);
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     verification_id INTEGER NOT NULL,
@@ -224,6 +218,9 @@ def upgrade(path: Path) -> list[str]:
             connection.execute("ALTER TABLE bulletins ADD COLUMN source TEXT NOT NULL DEFAULT 'certfr'")
         if "doublon" not in columns:
             connection.execute("ALTER TABLE bulletins ADD COLUMN doublon TEXT NOT NULL DEFAULT ''")
+        # CISA KEV n'est plus une source : table et réglages retirés.
+        connection.execute("DROP TABLE IF EXISTS kev")
+        connection.execute("DELETE FROM meta WHERE key IN ('kev_mis_a_jour', 'kev_erreur', 'echecs_kev', 'pause_kev')")
         set_meta(connection, "schema_version", SCHEMA_VERSION)
         for username, password_hash, role in users:
             connection.execute(

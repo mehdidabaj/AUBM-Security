@@ -9,7 +9,7 @@ Application interne, en français, installée sur le serveur Debian qui héberge
 3. Elle compare les versions installées aux versions vulnérables citées par chaque bulletin.
 4. Elle affiche la liste des bulletins avec, pour chacun, les postes touchés.
 
-Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la source des bulletins. Les correctifs mensuels **Microsoft (MSRC)** servent à vérifier le niveau de correctif Windows des postes cités par ces bulletins. Le catalogue **CISA KEV** (failles activement exploitées) sert seulement à signaler, parmi ces bulletins, ceux à corriger en priorité (étiquette « Exploitée », onglet « Exploitées »). Si ce catalogue est injoignable, la vérification continue avec la version précédente.
+Elle n'installe rien sur les postes et ne modifie pas GLPI. CERT-FR est la source des bulletins. Les correctifs mensuels **Microsoft (MSRC)** servent à vérifier le niveau de correctif Windows des postes cités par ces bulletins. Les bulletins à corriger en priorité (étiquette « Exploitée », onglet « Exploitées ») sont ceux que CERT-FR signale comme activement exploités : les alertes, et les avis dont le titre ou le résumé l'indique (« … est activement exploitée »). Aucune autre source n'est interrogée pour cela.
 
 ## Écrans
 
@@ -75,7 +75,6 @@ Après modification, relancez une vérification.
 | `GLPI_APP_TOKEN`, `GLPI_USER_TOKEN` | vides | Jetons GLPI ; vides = mode démonstration |
 | `GLPI_BASE_URL` | vide | Adresse de GLPI pour le lien vers la fiche d'un poste |
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
-| `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
 | `EDITEURS` | `oui` | Source complémentaire : dernier bulletin publié sur le site officiel de TeamViewer (Trust Center) ; les anciens ne sont pas importés. Utilisée quand CERT-FR ne signale pas déjà TeamViewer, ou quand TeamViewer demande une version plus récente |
 | `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |

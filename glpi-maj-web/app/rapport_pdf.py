@@ -83,7 +83,7 @@ def build(report: dict) -> bytes:
                 f"Résultats de la vérification du {_gmt(report.get('resultats_du', ''))} - "
                 f"bulletins CERT-FR du {_gmt(report.get('certfr_mis_a_jour', ''))}. "
                 "Un bloc par poste, les plus exposés en premier ; une ligne par logiciel avec la version la plus récente demandée "
-                "et les bulletins regroupés. « Exploité » : CVE présente dans le catalogue CISA KEV des failles activement exploitées."
+                "et les bulletins regroupés. « Exploité » : faille activement exploitée selon CERT-FR (alerte, ou avis qui l'indique)."
             ),
             small,
         )

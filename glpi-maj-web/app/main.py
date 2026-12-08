@@ -593,14 +593,6 @@ def create_app(settings: Settings | None = None) -> App:
                 results.append(f"CERT-FR : joignable ({count} alertes dans l'index).")
             except HttpError as error:
                 results.append(f"CERT-FR : injoignable. {error}")
-            if settings.kev_enabled:
-                from app import kev
-
-                try:
-                    count = len(kev.fetch())
-                    results.append(f"CISA KEV : joignable ({count} failles exploitées).")
-                except kev.KevError as error:
-                    results.append(f"CISA KEV : injoignable. {error}")
             if settings.editeurs_enabled:
                 from app import editeurs
 
