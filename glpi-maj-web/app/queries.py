@@ -21,6 +21,8 @@ def _search_key(text: str) -> str:
 REASONS = [
     ("windows-build", "Numéro de build Windows incomplet", "Build Windows incomplet dans GLPI",
      "L'agent GLPI ne remonte pas la révision du build (ex. 26100 au lieu de 26100.4061). Mettez à jour l'agent GLPI du poste puis forcez l'inventaire."),
+    ("windows-attente", "Correctif Microsoft", "Correctif Windows du mois pas encore publié",
+     "Microsoft publie les correctifs le 2e mardi du mois (Patch Tuesday, vers 18 h GMT) : relancez une vérification après cette heure. Rien à faire sur les postes en attendant."),
     ("windows-ancien", "Aucun correctif Microsoft", "Windows sans correctif Microsoft ce mois-ci",
      "Version de Windows probablement plus maintenue : à migrer vers une version supportée."),
     ("windows", "Système cité par le bulletin", "Windows cité, correctif non comparé",

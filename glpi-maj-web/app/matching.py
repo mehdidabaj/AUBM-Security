@@ -892,6 +892,11 @@ class Matcher:
         if fix is None and build[0] in month.get("later", {}):
             revision, kb, fix_month = month["later"][build[0]]
             fix = (revision, kb)
+        if fix is None and build[0] in month.get("earlier", set()):
+            return Finding(
+                A_VERIFIER, system_label, f"{build[0]}.{build[1]}", product, ranges,
+                f"Correctif Microsoft {month['month']} pas encore publié pour le build {build[0]} : relu à chaque vérification",
+            )
         if fix is None:
             return Finding(
                 A_VERIFIER, system_label, version, product, ranges,

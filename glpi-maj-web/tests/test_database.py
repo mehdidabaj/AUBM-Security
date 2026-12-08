@@ -426,3 +426,22 @@ def test_old_kev_table_is_dropped(tmp_path):
     assert not connection.execute("SELECT name FROM sqlite_master WHERE name = 'kev'").fetchone()
     assert get_meta(connection, "kev_mis_a_jour") == ""
     connection.close()
+
+
+def test_older_branch_in_newer_bulletin_raises_the_target():
+    """Edge 156 touché par un ancien bulletin (157.0.4341.42) ; le suivant ne cite que la branche 157 (157.0.4341.57)."""
+    from app.matching import A_VERIFIER, TOUCHE, Finding
+    from app.verification import latest_findings
+
+    old = Finding(TOUCHE, "Microsoft Edge", "156.0.4314.50", "Edge", "Microsoft Edge versions antérieures à 157.0.4341.42", target="157.0.4341.42")
+    newer = Finding(
+        A_VERIFIER, "Microsoft Edge", "156.0.4314.50", "Edge", "Microsoft Edge versions 157.x antérieures à 157.0.4341.57",
+        "Version plus ancienne que les branches citées par le bulletin",
+    )
+    kept, _ = latest_findings({"AVI-1510": [old], "AVI-1546": [newer]}, set(), {"AVI-1510": "2026-11-01", "AVI-1546": "2026-11-20"})
+    assert len(kept) == 1
+    reference, finding = kept[0]
+    assert reference == "AVI-1546" and finding.status == TOUCHE and finding.target == "157.0.4341.57" and finding.reason == ""
+    # Bulletin plus ancien que celui qui touche : rien ne change.
+    kept, _ = latest_findings({"AVI-1510": [old], "AVI-1400": [newer]}, set(), {"AVI-1510": "2026-11-01", "AVI-1400": "2026-10-01"})
+    assert kept[0][0] == "AVI-1510" and kept[0][1].target == "157.0.4341.42"

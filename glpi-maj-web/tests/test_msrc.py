@@ -106,3 +106,59 @@ def test_windows_fixes_collects_later_months(tmp_path):
     assert found["later"][26300] == (9000, "KB2", "2026-Aug")
     assert found["later"][22631] == (5000, "KB1", "2026-Jul")
     connection.close()
+
+
+def test_month_not_yet_published_for_a_maintained_build():
+    """Patch Tuesday : le document Microsoft du mois existe avant d'être complet (failles Edge seulement)."""
+    from app.queries import reason_key
+
+    bulletins = [{"reference": "W", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 24H2 pour systèmes x64"}]}]
+    fixes = {"W": {"month": "2026-Dec", "fixes": {}, "later": {}, "earlier": {26100, 22631}}}
+    found = Matcher(load_catalog(), bulletins, fixes).evaluate(windows_poste("26100.10075"))["W"][0]
+    assert found.status == A_VERIFIER and "pas encore publié" in found.reason
+    assert reason_key(found.reason) == "windows-attente"
+    # Build jamais corrigé les mois précédents : version plus maintenue, comme avant.
+    old = Matcher(load_catalog(), bulletins, {"W": {"month": "2026-Dec", "fixes": {}, "earlier": set()}}).evaluate(windows_poste("26100.1"))["W"][0]
+    assert reason_key(old.reason) == "windows-ancien"
+
+
+def test_latest_month_is_read_again_until_windows_fixes_appear(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import msrc, verification
+    from app.db import connect, upgrade
+
+    path = tmp_path / "glpi-maj.db"
+    upgrade(path)
+    connection = connect(path)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    months = [
+        {"month": "2026-Dec", "released": now - timedelta(days=3), "revised": "r1"},
+        {"month": "2026-Nov", "released": now - timedelta(days=30), "revised": "r1"},
+    ]
+    content = {"2026-Dec": {}, "2026-Nov": {26300: (9974, "KB1")}}
+    reads = []
+    monkeypatch.setattr(msrc, "months", lambda: months)
+    monkeypatch.setattr(msrc, "document", lambda month: reads.append(month) or content[month])
+    monkeypatch.setattr(verification, "_step_office", lambda *args: "")
+
+    class Settings:
+        msrc_enabled = True
+        demo = False
+        certfr_months = 6
+
+    class Progress:
+        def update(self, *args):
+            pass
+
+        def check(self):
+            pass
+
+    verification._step_msrc(Settings, connection, Progress())
+    assert sorted(reads) == ["2026-Dec", "2026-Nov"]
+    reads.clear()
+    content["2026-Dec"] = {26300: (10100, "KB2")}  # Microsoft complète le mois, même date de révision
+    verification._step_msrc(Settings, connection, Progress())
+    assert reads == ["2026-Dec"]
+    assert connection.execute("SELECT revision FROM msrc WHERE month = '2026-Dec' AND build = 26300").fetchone()[0] == 10100
+    connection.close()

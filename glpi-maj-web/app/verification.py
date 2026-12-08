@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -444,7 +446,15 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
     oldest = now - timedelta(days=31 * settings.certfr_months + 31)
     wanted = [item for item in available if item["released"] >= oldest]
     known = {row["month"]: row["revised"] for row in connection.execute("SELECT month, revised FROM msrc_months")}
-    todo = [item for item in wanted if known.get(item["month"]) != item["revised"]]
+    with_builds = {row[0] for row in connection.execute("SELECT DISTINCT month FROM msrc")}
+    # Le mois le plus récent est relu tant qu'il n'a pas de correctif Windows ou qu'il a moins de
+    # 10 jours : Microsoft crée le document du mois avant le Patch Tuesday (failles Edge) puis le complète.
+    latest = wanted[0]["month"] if wanted else ""
+    todo = [
+        item for item in wanted
+        if known.get(item["month"]) != item["revised"]
+        or (item["month"] == latest and (latest not in with_builds or (now - item["released"]).days < 10))
+    ]
     errors = []
     for position, item in enumerate(todo, start=1):
         progress.check()
@@ -564,7 +574,17 @@ def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
                     continue
                 for build, (revision, kb) in fixes_by_month.get(item["month"], {}).items():
                     later.setdefault(build, (revision, kb, item["month"]))
-            found[row["reference"]] = {"month": month["month"], "fixes": fixes_by_month.get(month["month"], {}), "later": later}
+            # Builds encore corrigés le mois précédent : absents du mois du bulletin, ils attendent sans
+            # doute la publication Microsoft (pas une version plus maintenue).
+            earlier = {
+                build
+                for item in available
+                if item["released"] < month["released"]
+                for build in fixes_by_month.get(item["month"], {})
+            }
+            found[row["reference"]] = {
+                "month": month["month"], "fixes": fixes_by_month.get(month["month"], {}), "later": later, "earlier": earlier,
+            }
     return found
 
 
@@ -668,6 +688,7 @@ HISTORY_DAYS = 365
 # Version de la règle de sélection des résultats : quand elle change, la comparaison suivante
 # n'écrit pas d'historique (sinon les anciens bulletins écartés apparaîtraient « corrigés »).
 RESULTS_RULE = "dernier-bulletin-1"
+_BOUND = re.compile(r"(?<![\w.])\d+(?:\.\d+){1,4}(?![\w.])")
 
 
 def latest_findings(evaluated: dict, complementary: set[str], published: dict[str, str]) -> tuple[list[tuple[str, object]], int]:
@@ -695,6 +716,7 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
             return old_ref in complementary
         return (published.get(new_ref, ""), new_ref) > (published.get(old_ref, ""), old_ref)
 
+    older_branch: dict[tuple[str, str], list[tuple[str, object]]] = defaultdict(list)
     for reference, findings in evaluated.items():
         for finding in findings:
             if finding.status not in (TOUCHE, A_VERIFIER):
@@ -703,8 +725,25 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
                 continue
             candidates += 1
             key = (finding.software.lower(), finding.version)
+            if finding.status == A_VERIFIER and finding.reason.startswith("Version plus ancienne que les branches"):
+                older_branch[key].append((reference, finding))
             if key not in best or better((reference, finding), best[key]):
                 best[key] = (reference, finding)
+    # Version touchée par un ancien bulletin et plus ancienne que les branches d'un bulletin plus récent
+    # (ex. Edge 156 : touchée par « antérieures à 157.0.4341.42 », un bulletin suivant ne cite que la
+    # branche 157) : le poste est simplement en retard, la version à installer est celle du plus récent.
+    for key, items in older_branch.items():
+        reference, finding = best[key]
+        if finding.status != TOUCHE or not finding.target:
+            continue
+        for newer_ref, newer in items:
+            if (published.get(newer_ref, ""), newer_ref) <= (published.get(reference, ""), reference):
+                continue
+            bounds = [value for value in _BOUND.findall(newer.ranges) if (compare_versions(value, finding.target) or 0) > 0]
+            if bounds:
+                lowest = min(bounds, key=lambda value: version_key(value) or ((), 0, 0))
+                best[key] = (newer_ref, replace(newer, status=TOUCHE, reason="", target=lowest))
+                reference, finding = best[key]
     return list(best.values()), candidates - len(best)
 
 
