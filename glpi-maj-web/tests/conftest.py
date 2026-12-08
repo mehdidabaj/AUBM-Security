@@ -125,7 +125,6 @@ def make_settings(tmp_path: Path, **changes) -> Settings:
         certfr_months=6,
         kev_enabled=True,
         msrc_enabled=True,
-        cccs_enabled=True,
         editeurs_enabled=True,
         session_hours=8,
         cookie_secure=False,

@@ -1,7 +1,7 @@
 {% macro details(item, rows) %}
 <div class="fiche-bulletin">
   <p>
-    <a href="{{ item.url }}" rel="noopener noreferrer" target="_blank">Lire le bulletin sur le site {{ {'cccs': 'du Centre canadien pour la cybersécurité', 'editeur': "de l'éditeur"}.get(item.source, 'du CERT-FR') }}</a>
+    <a href="{{ item.url }}" rel="noopener noreferrer" target="_blank">Lire le bulletin sur le site {{ {'editeur': "de l'éditeur"}.get(item.source, 'du CERT-FR') }}</a>
     {% if item.published %} · publié le {{ item.published | jour }} ({{ item.published | anciennete }}){% endif %}
     {% if item.revised %} · révisé le {{ item.revised | jour }}{% endif %}
     {% if item.closed %} · <span class="etiquette gris">alerte close le {{ item.closed | jour }}</span>{% endif %}

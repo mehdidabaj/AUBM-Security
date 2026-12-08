@@ -312,8 +312,8 @@ def test_unreachable_optional_source_is_paused(tmp_path):
     assert verification._optional(Settings, connection, "kev", lambda: "") == ""
     assert get_meta(connection, "echecs_kev") == "0" and not verification.source_paused(connection, "kev")
     # Un échec d'une autre source ne compte pas pour celle-ci.
-    assert verification._record_source(connection, "cccs", failing) == failing
-    assert get_meta(connection, "echecs_cccs") == "0"
+    assert verification._record_source(connection, "editeur", failing) == failing
+    assert get_meta(connection, "echecs_editeur") == "0"
 
 
 def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
@@ -393,18 +393,32 @@ def test_complementary_bulletin_with_same_cves_is_marked_duplicate(tmp_path):
     _replace_bulletins(
         connection,
         [
-            {**base, "reference": "AV26-0001", "title": "Fortinet (AV26-0001)", "cves": ["CVE-2026-2"]},
-            {**base, "reference": "AV26-0002", "title": "Ivanti (AV26-0002)", "cves": ["CVE-2026-2", "CVE-2026-3"]},
+            {**base, "reference": "TV-2026-0001", "title": "TeamViewer", "cves": ["CVE-2026-2"]},
+            {**base, "reference": "TV-2026-0002", "title": "TeamViewer", "cves": ["CVE-2026-2", "CVE-2026-3"]},
         ],
-        "cccs",
+        "editeur",
     )
-    marks = dict(connection.execute("SELECT reference, doublon FROM bulletins WHERE source = 'cccs'").fetchall())
-    assert marks == {"AV26-0001": "CERTFR-2026-AVI-0001", "AV26-0002": ""}
+    marks = dict(connection.execute("SELECT reference, doublon FROM bulletins WHERE source = 'editeur'").fetchall())
+    assert marks == {"TV-2026-0001": "CERTFR-2026-AVI-0001", "TV-2026-0002": ""}
     from app.queries import bulletins
 
     shown = {item["reference"] for item in bulletins(connection, "tous")}
-    assert "AV26-0001" not in shown and "AV26-0002" in shown
+    assert "TV-2026-0001" not in shown and "TV-2026-0002" in shown
     from app.queries import bulletin
 
-    assert bulletin(connection, "AV26-0001")["doublon"] == "CERTFR-2026-AVI-0001"  # page du bulletin toujours accessible
+    assert bulletin(connection, "TV-2026-0001")["doublon"] == "CERTFR-2026-AVI-0001"  # page du bulletin toujours accessible
+    connection.close()
+
+
+def test_old_cccs_bulletins_are_removed(tmp_path):
+    from app.db import set_meta
+    from app.verification import _remove_cccs
+
+    upgrade(tmp_path / "base.db")
+    connection = connect(tmp_path / "base.db")
+    connection.execute("INSERT INTO bulletins(reference, kind, title, url, source) VALUES ('AV26-1', 'avis', 'x', 'https://x', 'cccs')")
+    set_meta(connection, "cccs_mis_a_jour", "2026-12-08 10:00:00")
+    connection.commit()
+    _remove_cccs(connection)
+    assert connection.execute("SELECT COUNT(*) FROM bulletins").fetchone()[0] == 0 and get_meta(connection, "cccs_mis_a_jour") == ""
     connection.close()

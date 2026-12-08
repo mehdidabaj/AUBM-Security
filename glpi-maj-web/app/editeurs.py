@@ -2,7 +2,7 @@
 
 Deux lectures par vérification : la liste des bulletins, puis la page du plus récent. Les anciens
 bulletins ne sont pas importés : le dernier en date indique la version minimale à avoir. Rien du parc
-n'est envoyé. Comme la source CCCS, ce bulletin sert quand CERT-FR ne signale pas déjà TeamViewer, ou
+n'est envoyé. Ce bulletin sert quand CERT-FR ne signale pas déjà TeamViewer, ou
 quand TeamViewer demande une version plus récente.
 """
 
