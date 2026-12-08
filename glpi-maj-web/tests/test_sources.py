@@ -269,7 +269,8 @@ def test_cccs_reads_only_new_bulletins_with_versions():
     assert calls == [cccs.FEED_URL] and len(again) == 2
 
 
-TEAMVIEWER_LIST = '<a href="/en/resources/trust-center/security-bulletins/tv-2026-1017/">TV-2026-1017</a> <a href="x">TV-2023-1001</a>'
+TEAMVIEWER_LIST = ('<a href="x">TV-2026-1009</a> <a href="/en/resources/trust-center/security-bulletins/tv-2026-1017/">TV-2026-1017</a>'
+                   ' <a href="x">TV-2025-1020</a> <a href="x">TV-2023-1001</a>')
 TEAMVIEWER_PAGE = '''<h1>Critical Vulnerability Chain in TeamViewer Clients</h1><p>Issue Date: Dec 7, 2026</p><p>CVE-2026-125690</p>
 <table><tr><th>Product</th><th>Platforms</th><th>Fixed version</th><th>Info</th></tr>
 <tr><td>TeamViewer Full Client</td><td>Windows, Linux, macOS</td><td>15.84.7</td><td>Download available</td></tr>
@@ -284,15 +285,16 @@ def teamviewer_site(url):
         return TEAMVIEWER_LIST
     if url.endswith("tv-2026-1017/"):
         return TEAMVIEWER_PAGE
-    raise AssertionError(url)  # bulletins trop anciens : jamais lus
+    raise AssertionError(url)  # seul le dernier bulletin est lu
 
 
 def test_teamviewer_trust_center_bulletin():
     from app import editeurs
     from app.matching import evaluate_poste, load_catalog
 
-    bulletins = editeurs.teamviewer({}, datetime(2026, 12, 7), teamviewer_site)
-    assert [item["reference"] for item in bulletins] == ["TV-2026-1017"]
+    assert editeurs.latest_reference(TEAMVIEWER_LIST) == "TV-2026-1017"
+    bulletins, failed = editeurs.refresh(now=datetime(2026, 12, 7), get_text=teamviewer_site)
+    assert [item["reference"] for item in bulletins] == ["TV-2026-1017"] and failed == []
     bulletin = bulletins[0]
     assert bulletin["cves"] == ["CVE-2026-125690"] and bulletin["published"] == datetime(2026, 12, 7)
     assert len(bulletin["systems"]) == 2  # Android ignoré
@@ -300,10 +302,15 @@ def test_teamviewer_trust_center_bulletin():
     for name, version, status in [("TeamViewer", "15.83.7", "touche"), ("TeamViewer Host", "15.84.6", "touche"), ("TeamViewer Host", "15.84.7", "non_touche")]:
         found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": name, "version": version}]}, bulletin["systems"])
         assert found[0].status == status
-    # Déjà connu : la page n'est pas relue.
-    calls = []
-    again = editeurs.teamviewer({"TV-2026-1017": bulletin}, datetime(2026, 12, 8), lambda url: calls.append(url) or TEAMVIEWER_LIST)
-    assert again == [bulletin] and calls == [editeurs.TEAMVIEWER_LIST]
+    # Site injoignable : seul le dernier bulletin connu est gardé.
+    from app.http import HttpError
+
+    def down(url):
+        raise HttpError("injoignable")
+
+    older = {**bulletin, "reference": "TV-2025-1020"}
+    kept, failed = editeurs.refresh([older, bulletin], get_text=down)
+    assert kept == [bulletin] and failed == ["TeamViewer Trust Center"]
 
 
 def test_teamviewer_bulletin_built_with_div_blocks():
@@ -322,10 +329,6 @@ def test_teamviewer_bulletin_built_with_div_blocks():
         "TeamViewer Host (Windows, Linux, macOS) versions antérieures à 15.84.7",
         "TeamViewer Full Client (Windows 7, 8) versions antérieures à 15.64.12",
     ]
-    # Un bulletin récent lu sans versions est relu.
-    empty = {"reference": "TV-2026-1017", "published": datetime(2026, 12, 7), "systems": []}
-    again = editeurs.teamviewer({"TV-2026-1017": empty}, datetime(2026, 12, 7), teamviewer_site)
-    assert again[0]["systems"]
 
 
 def test_teamviewer_trust_center_layouts():

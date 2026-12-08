@@ -344,5 +344,5 @@ def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
     for _ in range(3):
         assert verification._step_editeurs(Settings, connection, Progress()) == ""
     assert connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0] == 1
-    assert get_meta(connection, "teamviewer_lecture") == editeurs.TEAMVIEWER_READER
+    assert get_meta(connection, "teamviewer_lecture") == ""
     assert get_meta(connection, "editeur_erreur") == ""

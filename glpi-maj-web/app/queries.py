@@ -136,7 +136,7 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "cccs_mis_a_jour": get_meta(connection, "cccs_mis_a_jour"),
         "cccs_erreur": get_meta(connection, "cccs_erreur"),
         "editeur_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0],
-        "teamviewer_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%'").fetchone()[0],
+        "teamviewer_dernier": (connection.execute("SELECT reference FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%' ORDER BY published DESC LIMIT 1").fetchone() or [""])[0],
         "editeur_mis_a_jour": get_meta(connection, "editeur_mis_a_jour"),
         "editeur_erreur": get_meta(connection, "editeur_erreur"),
         "certfr_mis_a_jour": get_meta(connection, "certfr_mis_a_jour"),

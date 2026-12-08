@@ -616,8 +616,7 @@ def create_app(settings: Settings | None = None) -> App:
                     from app import http as http_client
 
                     listing = http_client.request_text(editeurs.TEAMVIEWER_LIST, timeout=30)
-                    count = len(set(editeurs._TV_REFERENCE.findall(listing)))
-                    results.append(f"TeamViewer (site officiel, Trust Center) : joignable ({count} bulletins listés).")
+                    results.append(f"TeamViewer (site officiel, Trust Center) : joignable (dernier bulletin {editeurs.latest_reference(listing) or 'introuvable'}).")
                 except Exception as error:  # noqa: BLE001
                     results.append(f"TeamViewer (site officiel, Trust Center) : injoignable. {error}")
             if settings.msrc_enabled:
