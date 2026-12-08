@@ -370,7 +370,7 @@ def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Pr
 
 
 def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
-    """Bulletins publiés par les éditeurs sur leur site officiel (TeamViewer)."""
+    """Dernier bulletin publié par TeamViewer sur son site officiel."""
     if not settings.editeurs_enabled:
         connection.execute("DELETE FROM bulletins WHERE source = 'editeur'")
         connection.commit()
@@ -379,24 +379,15 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
     if settings.demo:
         _replace_bulletins(connection, [], "editeur")
         return ""
-    connection.execute("DELETE FROM bulletins WHERE source = 'editeur' AND reference NOT LIKE 'TV-%'")  # anciens avis GitHub
-    connection.commit()
-    known = {
-        row["reference"]: _bulletin_from_row(row)
-        for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur' AND reference LIKE 'TV-%'")
-    }
-    reread = get_meta(connection, "teamviewer_lecture") != editeurs.TEAMVIEWER_READER
-    if reread:
-        known = {}  # lecture des pages améliorée : tout est relu une fois
-    bulletins, failed = editeurs.refresh(known=known, now=datetime.now(timezone.utc).replace(tzinfo=None))
+    previous = [_bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur'")]
+    bulletins, failed = editeurs.refresh(previous, now=datetime.now(timezone.utc).replace(tzinfo=None))
     if failed and not bulletins:
         set_meta(connection, "editeur_erreur", "site TeamViewer injoignable")
         connection.commit()
         return "Avis des éditeurs non actualisés (site TeamViewer injoignable)."
-    _replace_bulletins(connection, bulletins, "editeur")
-    if reread and not failed:
-        set_meta(connection, "teamviewer_lecture", editeurs.TEAMVIEWER_READER)
-    set_meta(connection, "editeur_erreur", "site TeamViewer injoignable, bulletins précédents gardés" if failed else "")
+    _replace_bulletins(connection, bulletins, "editeur")  # seul le dernier bulletin est gardé
+    connection.execute("DELETE FROM meta WHERE key = 'teamviewer_lecture'")
+    set_meta(connection, "editeur_erreur", "site TeamViewer injoignable, dernier bulletin connu gardé" if failed else "")
     connection.commit()
     return ""
 

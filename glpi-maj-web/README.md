@@ -76,7 +76,7 @@ Après modification, relancez une vérification.
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
 | `KEV` | `oui` | Signale les bulletins dont une CVE est activement exploitée (catalogue CISA KEV) |
 | `CCCS` | `oui` | Source complémentaire : bulletins d'éditeurs du Centre canadien pour la cybersécurité (flux RSS public, seuls les bulletins nouveaux sont lus). Utilisée seulement pour les logiciels que CERT-FR ne signale pas déjà, et seulement pour les lignes avec une version précise |
-| `EDITEURS` | `oui` | Source complémentaire : bulletins du site officiel de TeamViewer (Trust Center), seuls les nouveaux sont lus. Utilisée quand CERT-FR ne signale pas déjà TeamViewer, ou quand TeamViewer demande une version plus récente |
+| `EDITEURS` | `oui` | Source complémentaire : dernier bulletin publié sur le site officiel de TeamViewer (Trust Center) ; les anciens ne sont pas importés. Utilisée quand CERT-FR ne signale pas déjà TeamViewer, ou quand TeamViewer demande une version plus récente |
 | `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |
