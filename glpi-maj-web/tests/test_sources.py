@@ -230,45 +230,6 @@ def test_glpi_wrong_url_gives_clear_message():
     assert "GLPI_URL" in str(error.value)
 
 
-CCCS_FEED = """<?xml version="1.0"?><rss><channel>
-<item><title>Bulletin de sécurité TeamViewer (AV26-1093)</title><link>https://www.cyber.gc.ca/fr/alertes-avis/av26-1093</link><pubDate>Wed, 28 Oct 2026 14:00:00 GMT</pubDate></item>
-<item><title>Bulletin de sécurité Microsoft (AV26-1100)</title><link>https://www.cyber.gc.ca/fr/alertes-avis/av26-1100</link><pubDate>Wed, 11 Nov 2026 14:00:00 GMT</pubDate></item>
-</channel></rss>"""
-CCCS_PAGE = """<main><h1>Bulletin de sécurité TeamViewer (AV26-1093)</h1><p>Date : 28 octobre 2026</p>
-<p>TeamViewer a publié un bulletin de sécurité visant à corriger des vulnérabilités liées aux produits suivants :</p>
-<ul><li>TeamViewer Full Client &amp; Host (Windows)<ul><li>Versions antérieures à la version 15.83</li></ul></li>
-<li>TeamViewer QuickSupport<ul><li>Multiples versions et plateformes</li></ul></li>
-<li>TeamViewer Remote Full Client (Windows) – versions antérieures à 15.69;</li></ul>
-<p>Lisez les pages suivantes :</p><ul><li>TV-2026-1008</li></ul><p>CVE-2026-16444</p></main>"""
-
-
-def test_cccs_reads_only_new_bulletins_with_versions():
-    from app import cccs
-
-    calls = []
-
-    def get(url):
-        calls.append(url)
-        if url == cccs.FEED_URL:
-            return CCCS_FEED
-        if url.endswith("av26-1093"):
-            return CCCS_PAGE
-        raise AssertionError(url)  # bulletin Microsoft : page jamais lue
-
-    bulletins = cccs.refresh({}, months=6, now=NOW, get_text=get, pause=0)
-    teamviewer = next(item for item in bulletins if item["reference"] == "AV26-1093")
-    assert [system["description"] for system in teamviewer["systems"]] == [
-        "TeamViewer Full Client & Host (Windows) Versions antérieures à 15.83",
-        "TeamViewer Remote Full Client (Windows) versions antérieures à 15.69",
-    ]
-    assert teamviewer["cves"] == ["CVE-2026-16444"] and teamviewer["published"].day == 28
-    microsoft = next(item for item in bulletins if item["reference"] == "AV26-1100")
-    assert microsoft["systems"] == []
-    calls.clear()
-    again = cccs.refresh({item["reference"]: item for item in bulletins}, months=6, now=NOW, get_text=get, pause=0)
-    assert calls == [cccs.FEED_URL] and len(again) == 2
-
-
 TEAMVIEWER_LIST = ('<a href="x">TV-2026-1009</a> <a href="/en/resources/trust-center/security-bulletins/tv-2026-1017/">TV-2026-1017</a>'
                    ' <a href="x">TV-2025-1020</a> <a href="x">TV-2023-1001</a>')
 TEAMVIEWER_PAGE = '''<h1>Critical Vulnerability Chain in TeamViewer Clients</h1><p>Issue Date: Dec 7, 2026</p><p>CVE-2026-125690</p>

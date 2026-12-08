@@ -339,7 +339,7 @@ def test_end_of_support_from_inventory(tmp_path):
     assert found == {"Windows 10": ["PC-A"], "Office 2016": ["PC-A"]}
 
 
-def test_cccs_complements_certfr(client, settings):
+def test_vendor_bulletin_complements_certfr(client, settings):
     import json as _json
 
     from app import verification
@@ -348,9 +348,9 @@ def test_cccs_complements_certfr(client, settings):
     run_check_as_admin(client, settings)
     with connect(settings.database_path) as connection:
         rows = connection.execute(
-            "SELECT p.name, r.software, r.target FROM results r JOIN postes p USING(glpi_id) WHERE r.reference = 'AV26-DEMO'"
+            "SELECT p.name, r.software, r.target FROM results r JOIN postes p USING(glpi_id) WHERE r.reference = 'TV-DEMO'"
         ).fetchall()
-        # TeamViewer n'est cité par aucun bulletin CERT-FR : la source CCCS le signale.
+        # TeamViewer n'est cité par aucun bulletin CERT-FR : le site de l'éditeur le signale.
         assert [tuple(row) for row in rows] == [("PC-MAINT-02", "TeamViewer Client", "15.83")]
         chrome_certfr = {
             row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE software = 'Google Chrome' AND reference LIKE 'CERTFR%'")
@@ -358,21 +358,21 @@ def test_cccs_complements_certfr(client, settings):
         assert chrome_certfr
         # Un bulletin complémentaire qui demande la même version que CERT-FR n'ajoute rien ;
         # un bulletin qui demande une version plus récente est gardé.
-        for reference, fixed in (("AV26-CHROME", "157.0.8103.60"), ("AV26-CHROME2", "157.0.8200.10")):
+        for reference, fixed in (("ED-CHROME", "157.0.8103.60"), ("ED-CHROME2", "157.0.8200.10")):
             connection.execute(
                 "INSERT INTO bulletins(reference, kind, title, url, published, revised, systems_json, source) "
-                "VALUES (?, 'avis', 'Bulletin de sécurité Google', 'https://www.cyber.gc.ca', "
-                "'2026-12-01 00:00:00', '2026-12-01 00:00:00', ?, 'cccs')",
+                "VALUES (?, 'avis', 'Bulletin de sécurité Google', 'https://chromereleases.googleblog.com', "
+                "'2026-12-01 00:00:00', '2026-12-01 00:00:00', ?, 'editeur')",
                 (reference, _json.dumps([{"vendor": "Google", "product": "N/A", "description": f"Google Chrome versions antérieures à {fixed}"}])),
             )
         connection.commit()
         verification._step_compare(connection, verification._Progress(connection, 0))
-        same = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME'")}
-        newer = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'AV26-CHROME2' AND status = 'touche'")}
+        same = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'ED-CHROME'")}
+        newer = {row[0] for row in connection.execute("SELECT glpi_id FROM results WHERE reference = 'ED-CHROME2' AND status = 'touche'")}
         assert not (same & chrome_certfr)
         assert newer and newer <= {row[0] for row in connection.execute("SELECT glpi_id FROM postes")}
     page = client.get("/bulletins?filtre=tous").text
-    assert "AV26-DEMO" in page and "CCCS" in page
+    assert "TV-DEMO" in page and "Éditeur" in page
 
 
 def test_coverage_page(client, settings):

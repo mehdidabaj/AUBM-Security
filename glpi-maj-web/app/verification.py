@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import cccs, certfr, editeurs, kev, msrc, office
+from app import certfr, editeurs, kev, msrc, office
 from app.config import Settings
 from app.versions import compare_versions
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
@@ -104,13 +104,12 @@ class _Progress:
 
 # --- Sources facultatives : mise en pause automatique quand elles sont injoignables -------
 #
-# CERT-FR et GLPI sont indispensables. Les autres sources (CISA KEV, CCCS, éditeurs, Microsoft,
+# CERT-FR et GLPI sont indispensables. Les autres sources (CISA KEV, TeamViewer, Microsoft,
 # Office) complètent : si l'une échoue 3 vérifications de suite, elle est mise en pause 7 jours
 # (plus d'attente réseau ni de message d'erreur à chaque vérification), puis réessayée seule.
 
 OPTIONAL_SOURCES = {
     "kev": ("CISA KEV", "CISA KEV non actualisé"),
-    "cccs": ("Centre canadien (CCCS)", "Bulletins CCCS non actualisés"),
     "editeur": ("Sites des éditeurs", "Avis des éditeurs non actualisés"),
     "msrc": ("Correctifs Windows (Microsoft)", "Correctifs Microsoft non actualisés"),
     "office": ("Correctifs Office (Microsoft)", "Correctifs Office non actualisés"),
@@ -160,7 +159,7 @@ def run(settings: Settings, verification_id: int) -> None:
         progress.check()
         notes.append(_optional(settings, connection, "kev", lambda: _step_kev(settings, connection, progress)))
         progress.check()
-        notes.append(_optional(settings, connection, "cccs", lambda: _step_cccs(settings, connection, progress)))
+        _remove_cccs(connection)
         progress.check()
         notes.append(_optional(settings, connection, "editeur", lambda: _step_editeurs(settings, connection, progress)))
         progress.check()
@@ -232,7 +231,7 @@ def _date_text(value: datetime | None) -> str | None:
 
 
 def _mark_duplicates(connection: sqlite3.Connection) -> None:
-    """Marque les bulletins CCCS / éditeur dont toutes les CVE figurent déjà dans un bulletin CERT-FR.
+    """Marque les bulletins d'éditeur dont toutes les CVE figurent déjà dans un bulletin CERT-FR.
 
     Ils restent en base (pas relus à chaque vérification) mais ne sont plus affichés dans la liste ;
     la comparaison ne les retient que s'ils demandent une version plus récente que CERT-FR."""
@@ -250,7 +249,7 @@ def _mark_duplicates(connection: sqlite3.Connection) -> None:
 
 
 def _replace_bulletins(connection: sqlite3.Connection, bulletins: list[dict], source: str = "certfr") -> None:
-    """Remplace les bulletins d'une source (CERT-FR ou CCCS) sans toucher à ceux de l'autre."""
+    """Remplace les bulletins d'une source (CERT-FR ou éditeur) sans toucher à ceux des autres."""
     if connection.in_transaction:
         connection.commit()  # réglage écrit juste avant : on le valide d'abord
     connection.execute("BEGIN IMMEDIATE")
@@ -338,56 +337,31 @@ def _step_certfr(settings: Settings, connection: sqlite3.Connection, progress: _
     return ""
 
 
-# --- Étape 1 ter : bulletins du Centre canadien pour la cybersécurité (CCCS) -------------
+def _remove_cccs(connection: sqlite3.Connection) -> None:
+    """Le Centre canadien (CCCS) n'est plus une source : ses anciens bulletins et réglages sont retirés."""
+    if connection.execute("SELECT 1 FROM bulletins WHERE source = 'cccs' LIMIT 1").fetchone() or get_meta(connection, "cccs_mis_a_jour"):
+        connection.execute("DELETE FROM bulletins WHERE source = 'cccs'")
+        connection.execute("DELETE FROM meta WHERE key IN ('cccs_mis_a_jour', 'cccs_erreur', 'echecs_cccs', 'pause_cccs')")
+        connection.commit()
 
-def demo_cccs(now: datetime) -> list[dict]:
+
+def demo_teamviewer(now: datetime) -> list[dict]:
     moment = (now - timedelta(days=4)).replace(microsecond=0)
     return [
         {
-            "reference": "AV26-DEMO",
+            "reference": "TV-DEMO",
             "kind": "avis",
-            "title": "[Démonstration] Bulletin de sécurité TeamViewer (AV26-DEMO)",
-            "summary": "",
-            "url": cccs.SITE + "/fr/alertes-avis",
+            "title": "[Démonstration] Bulletin de sécurité TeamViewer",
+            "summary": "Bulletin fictif du mode démonstration.",
+            "url": editeurs.TEAMVIEWER_LIST,
             "published": moment,
             "revised": moment,
             "closed": None,
             "cves": [],
-            "systems": [
-                {"vendor": "TeamViewer", "product": "N/A", "description": "TeamViewer Full Client & Host (Windows) versions antérieures à 15.83"}
-            ],
+            "systems": [{"vendor": "TeamViewer", "product": "N/A", "description": "TeamViewer Full Client (Windows) versions antérieures à 15.83"}],
             "detail_ok": True,
         }
     ]
-
-
-def _step_cccs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
-    """Source complémentaire : bulletins d'éditeurs publiés par le CCCS (flux RSS, quelques pages par jour)."""
-    if not settings.cccs_enabled:
-        connection.execute("DELETE FROM bulletins WHERE source = 'cccs'")
-        connection.commit()
-        return ""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    progress.update("Lecture des bulletins du Centre canadien pour la cybersécurité", 0, 0, 44, 45)
-    if settings.demo:
-        _replace_bulletins(connection, demo_cccs(now), "cccs")
-        return ""
-    known = {row["reference"]: _bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'cccs'")}
-    try:
-        bulletins = cccs.refresh(
-            known,
-            months=settings.certfr_months,
-            now=now,
-            on_progress=lambda done, total: progress.update("Lecture des bulletins du Centre canadien pour la cybersécurité", done, total, 44, 45),
-        )
-    except cccs.CccsError as error:
-        set_meta(connection, "cccs_erreur", str(error))
-        connection.commit()
-        return f"Bulletins CCCS non actualisés ({error})."
-    # Bulletins Microsoft : déjà couverts par les correctifs Windows et Office lus directement.
-    bulletins = [item for item in bulletins if cccs._vendor(item["title"]).lower().split(" ")[0] not in cccs._IGNORED_VENDORS]
-    _replace_bulletins(connection, bulletins, "cccs")
-    return ""
 
 
 def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
@@ -398,7 +372,7 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
         return ""
     progress.update("Lecture des avis de sécurité des éditeurs", 0, 0, 44, 45)
     if settings.demo:
-        _replace_bulletins(connection, [], "editeur")
+        _replace_bulletins(connection, demo_teamviewer(datetime.now(timezone.utc).replace(tzinfo=None)), "editeur")
         return ""
     previous = [_bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur'")]
     bulletins, failed = editeurs.refresh(previous, now=datetime.now(timezone.utc).replace(tzinfo=None))
@@ -750,7 +724,7 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
     la version demandée par le plus récent couvre les précédents, qui sont redondants. Ordre de choix :
     « touché » avant « à vérifier », puis la version demandée la plus haute, puis CERT-FR avant les
     sources complémentaires, puis le bulletin publié le plus récemment. Une source complémentaire
-    (CCCS, éditeur) n'est retenue que si elle montre le poste touché. Renvoie (gardés, écartés)."""
+    (site d'éditeur) n'est retenue que si elle montre le poste touché. Renvoie (gardés, écartés)."""
     best: dict[tuple[str, str], tuple[str, object]] = {}
     candidates = 0
 
