@@ -547,7 +547,7 @@ def office_releases(connection: sqlite3.Connection) -> list[dict]:
 
 def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
     """Correctif Microsoft du mois de chaque bulletin CERT-FR qui cite Windows. None : aucune donnée Microsoft."""
-    from app.matching import _WINDOWS, normalize_name
+    from app.matching import _WINDOWS, is_windows_line, normalize_name
 
     available = [
         {"month": row["month"], "released": certfr.parse_date(row["released"])}
@@ -561,7 +561,13 @@ def windows_fixes(connection: sqlite3.Connection) -> dict[str, dict] | None:
     found: dict[str, dict] = {}
     for row in connection.execute("SELECT reference, published, systems_json FROM bulletins WHERE detail_ok = 1"):
         systems = loads(row["systems_json"], [])
-        text = normalize_name(" ".join(f"{s.get('vendor', '')} {s.get('product', '')} {s.get('description', '')}" for s in systems))
+        text = normalize_name(
+            " ".join(
+                f"{s.get('vendor', '')} {s.get('product', '')} {s.get('description', '')}"
+                for s in systems
+                if is_windows_line(s.get("vendor", ""), s.get("product", ""))
+            )
+        )
         if not _WINDOWS.search(text):
             continue
         month = msrc.month_for(certfr.parse_date(row["published"]), available)

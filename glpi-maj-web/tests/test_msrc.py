@@ -162,3 +162,16 @@ def test_latest_month_is_read_again_until_windows_fixes_appear(tmp_path, monkeyp
     assert reads == ["2026-Dec"]
     assert connection.execute("SELECT revision FROM msrc WHERE month = '2026-Dec' AND build = 26300").fetchone()[0] == 10100
     connection.close()
+
+
+def test_other_vendor_product_for_windows_does_not_concern_the_system():
+    """CERTFR-2026-AVI-1689 : un logiciel Schneider Electric « pour Windows 11 » ne concerne pas Windows lui-même."""
+    bulletins = [
+        {"reference": "SE", "systems": [
+            {"vendor": "Schneider Electric", "product": "EcoStruxure", "description": "EcoStruxure Machine Expert pour Windows 11 Version 24H2 versions antérieures à 2.3"},
+        ]},
+        {"reference": "W", "systems": [{"vendor": "Microsoft", "product": "Windows", "description": "Windows 11 Version 24H2 pour systèmes x64"}]},
+    ]
+    fixes = {"W": {"month": "2026-Nov", "fixes": {26100: (2314, "KB5046617")}, "earlier": set()}}
+    found = Matcher(load_catalog(), bulletins, fixes).evaluate(windows_poste("26100.2033"))
+    assert "SE" not in found and found["W"][0].status == TOUCHE
