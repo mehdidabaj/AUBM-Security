@@ -4,7 +4,7 @@ import pytest
 
 from app import auth
 from app.config import load_settings, read_env_file
-from app.db import connect, upgrade
+from app.db import connect, get_meta, upgrade
 from app.verification import start
 from tests.conftest import make_settings
 
@@ -346,3 +346,65 @@ def test_vendor_step_does_not_nest_transactions(tmp_path, monkeypatch):
     assert connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0] == 1
     assert get_meta(connection, "teamviewer_lecture") == ""
     assert get_meta(connection, "editeur_erreur") == ""
+
+
+def test_only_latest_bulletin_is_kept_per_software(tmp_path):
+    """Plusieurs bulletins pour le même logiciel : seul le plus récent compte, l'ancien n'est pas « corrigé »."""
+    import json
+
+    from app.verification import CORRIGE, NOUVEAU, TOUCHE, _Progress, _step_compare
+
+    settings = make_settings(tmp_path)
+    upgrade(settings.database_path)
+    start(settings, "test", background=False)
+    connection = connect(settings.database_path)
+    chrome = lambda: {  # noqa: E731
+        row["reference"] for row in connection.execute(
+            "SELECT r.reference FROM results r JOIN postes p ON p.glpi_id = r.glpi_id WHERE p.name = 'PC-COMPTA-01' AND r.software = 'Google Chrome'"
+        )
+    }
+    assert chrome() == {"CERTFR-DEMO-AVI-0001"}
+    systems = [{"vendor": "Google", "product": "Chrome", "description": "Chrome versions antérieures à 157.0.8103.90 pour Windows et Mac"}]
+    connection.execute(
+        "INSERT INTO bulletins(reference, kind, title, url, published, revised, cves_json, systems_json) VALUES (?, 'avis', ?, 'https://x', ?, ?, ?, ?)",
+        ("CERTFR-2026-AVI-9999", "Vulnérabilité dans Google Chrome", "2026-12-08 10:00:00", "2026-12-08 10:00:00", '["CVE-2026-9999"]', json.dumps(systems)),
+    )
+    connection.execute("INSERT INTO verifications(started_at, status) VALUES ('2026-12-08 10:00:00', 'en_cours')")
+    connection.commit()
+    verification_id = connection.execute("SELECT MAX(id) FROM verifications").fetchone()[0]
+    _step_compare(connection, _Progress(connection, verification_id))
+    assert chrome() == {"CERTFR-2026-AVI-9999"}
+    target = connection.execute("SELECT target FROM results WHERE reference = 'CERTFR-2026-AVI-9999' AND status = ? LIMIT 1", (TOUCHE,)).fetchone()[0]
+    assert target == "157.0.8103.90"
+    assert int(get_meta(connection, "redondants")) > 0
+    changes = connection.execute("SELECT kind, reference, detail FROM changes WHERE poste = 'PC-COMPTA-01' AND software = 'Google Chrome'").fetchall()
+    assert [row["kind"] for row in changes] == [NOUVEAU] and CORRIGE not in {row["kind"] for row in changes}
+    assert changes[0]["detail"].startswith("Bulletin plus récent : installer 157.0.8103.90")
+    connection.close()
+
+
+def test_complementary_bulletin_with_same_cves_is_marked_duplicate(tmp_path):
+    from app.verification import _replace_bulletins
+
+    upgrade(tmp_path / "base.db")
+    connection = connect(tmp_path / "base.db")
+    base = {"kind": "avis", "url": "https://x", "published": None, "revised": None, "closed": None, "systems": [], "detail_ok": True}
+    _replace_bulletins(connection, [{**base, "reference": "CERTFR-2026-AVI-0001", "title": "Fortinet", "cves": ["CVE-2026-1", "CVE-2026-2"]}])
+    _replace_bulletins(
+        connection,
+        [
+            {**base, "reference": "AV26-0001", "title": "Fortinet (AV26-0001)", "cves": ["CVE-2026-2"]},
+            {**base, "reference": "AV26-0002", "title": "Ivanti (AV26-0002)", "cves": ["CVE-2026-2", "CVE-2026-3"]},
+        ],
+        "cccs",
+    )
+    marks = dict(connection.execute("SELECT reference, doublon FROM bulletins WHERE source = 'cccs'").fetchall())
+    assert marks == {"AV26-0001": "CERTFR-2026-AVI-0001", "AV26-0002": ""}
+    from app.queries import bulletins
+
+    shown = {item["reference"] for item in bulletins(connection, "tous")}
+    assert "AV26-0001" not in shown and "AV26-0002" in shown
+    from app.queries import bulletin
+
+    assert bulletin(connection, "AV26-0001")["doublon"] == "CERTFR-2026-AVI-0001"  # page du bulletin toujours accessible
+    connection.close()

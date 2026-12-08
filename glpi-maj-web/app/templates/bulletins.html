@@ -34,6 +34,7 @@
   <summary>
     <span class="reference">{{ item.reference }}</span>
     {% if item.source == 'cccs' %}<span class="etiquette gris" title="Centre canadien pour la cybersécurité : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">CCCS</span>{% endif %}
+    {% if item.doublon %}<span class="etiquette gris" title="Mêmes failles que le bulletin CERT-FR {{ item.doublon }}">Doublon de {{ item.doublon }}</span>{% endif %}
     {% if item.source == 'editeur' %}<span class="etiquette gris" title="Bulletin publié par l'éditeur sur son site officiel : source complémentaire, utilisée quand CERT-FR ne signale pas déjà le logiciel">Éditeur</span>{% endif %}
     {{ kind_badge(item.kind) }}
     {{ kev_badge(item) }}

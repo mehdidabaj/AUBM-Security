@@ -133,6 +133,8 @@ def dashboard(connection: sqlite3.Connection) -> dict:
         "sources_en_pause": paused_sources(connection),
         "bulletins_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'certfr'").fetchone()[0],
         "cccs_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'cccs'").fetchone()[0],
+        "cccs_doublons": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'cccs' AND doublon != ''").fetchone()[0],
+        "redondants": int(get_meta(connection, "redondants") or 0),
         "cccs_mis_a_jour": get_meta(connection, "cccs_mis_a_jour"),
         "cccs_erreur": get_meta(connection, "cccs_erreur"),
         "editeur_total": connection.execute("SELECT COUNT(*) FROM bulletins WHERE source = 'editeur'").fetchone()[0],
@@ -146,7 +148,7 @@ def dashboard(connection: sqlite3.Connection) -> dict:
     }
 
 
-def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str = "") -> list[dict]:
+def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str = "", doublons: bool = False) -> list[dict]:
     counts: dict[str, dict[str, int]] = {}
     for row in connection.execute(
         "SELECT reference, status, COUNT(DISTINCT glpi_id) AS n FROM results GROUP BY reference, status"
@@ -162,6 +164,9 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
         to_check = count.get(A_VERIFIER, 0)
         if filtre == "parc" and not (touched or to_check):
             continue
+        duplicate = row["doublon"] if "doublon" in row.keys() else ""
+        if duplicate and not (touched or to_check or needle or doublons):
+            continue  # même faille déjà publiée par CERT-FR
         if filtre == "avis" and row["kind"] != "avis":
             continue
         if filtre == "alertes" and row["kind"] != "alerte":
@@ -187,6 +192,7 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
                 "summary": row["summary"],
                 "url": row["url"],
                 "source": row["source"] if "source" in row.keys() else "certfr",
+                "doublon": duplicate,
                 "revised": row["revised"],
                 "published": row["published"],
                 "closed": row["closed"],
@@ -206,7 +212,7 @@ def bulletins(connection: sqlite3.Connection, filtre: str = "parc", query: str =
 
 
 def bulletin(connection: sqlite3.Connection, reference: str) -> dict | None:
-    rows = [item for item in bulletins(connection, "tous") if item["reference"] == reference]
+    rows = [item for item in bulletins(connection, "tous", doublons=True) if item["reference"] == reference]
     if not rows:
         return None
     item = rows[0]
