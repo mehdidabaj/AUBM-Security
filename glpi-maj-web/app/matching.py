@@ -495,6 +495,17 @@ _WINDOWS = re.compile(r"windows (?:server )?(?:11|10|20(?:08|12|16|19|22|25)(?: 
 _FEATURE = re.compile(r"\b(\d{2}h\d|1507|1511|1607|1703|1709|1803|1809|1903|1909)\b")
 
 
+def is_windows_line(vendor: object, product: object) -> bool:
+    """Ligne de bulletin sur Windows lui-même : publiée par Microsoft (ou sans éditeur, produit « Windows »).
+
+    Un logiciel d'un autre éditeur « pour Windows 11 » (Schneider Electric, Siemens…) ne concerne pas le
+    système du poste : seul ce logiciel est concerné, s'il est installé."""
+    vendor_text = normalize_name(vendor)
+    if "microsoft" in vendor_text:
+        return True
+    return vendor_text in {"", "n a", "na"} and normalize_name(product).startswith("windows")
+
+
 def windows_label(os_name: object) -> str:
     """« Microsoft Windows 11 Professionnel » donne « windows 11 ». Vide si ce n'est pas Windows."""
     text = normalize_name(os_name)
@@ -512,7 +523,7 @@ def windows_feature(os_version: object) -> str:
 def windows_concerned(os_name: object, os_version: object, vendor: str, product: str, description: str) -> bool:
     """Le bulletin cite-t-il la version de Windows du poste ? « Windows » seul ne suffit pas."""
     label = windows_label(os_name)
-    if not label:
+    if not label or not is_windows_line(vendor, product):
         return False
     text = normalize_name(f"{vendor} {product} {description}")
     cited = {match.group(0) for match in _WINDOWS.finditer(text)}
@@ -650,8 +661,9 @@ class Matcher:
                     continue
                 text = normalize_name(f"{vendor} {product} {description}")
                 features = frozenset(_FEATURE.findall(text))
-                for label in {match.group(0) for match in _WINDOWS.finditer(text)}:
-                    self.windows[label].append((reference, position, features))
+                if is_windows_line(vendor, product):
+                    for label in {match.group(0) for match in _WINDOWS.finditer(text)}:
+                        self.windows[label].append((reference, position, features))
                 for name in products_cited(vendor, product, description):
                     self._index(reference, position, vendor, name, description)
 
