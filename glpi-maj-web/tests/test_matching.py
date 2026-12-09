@@ -527,3 +527,15 @@ def test_year_and_language_words_in_glpi_names():
     # Un mot qui change le produit reste bloquant.
     code = [{"vendor": "Microsoft", "product": "Visual Studio", "description": "Visual Studio 2022 versions antérieures à 17.14.44"}]
     assert evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": "Microsoft Visual Studio Code", "version": "1.148.0"}]}, code) == []
+
+
+def test_vscode_version_written_with_extra_zero():
+    from app.matching import evaluate_poste, installed_version, load_catalog
+
+    assert installed_version("Visual Studio Code", "1.0.143.1") == "1.143.1"
+    assert installed_version("Microsoft Visual Studio Code", "1.145.3") == "1.145.3"
+    assert installed_version("Python 3.12", "1.0.143.1") == "1.0.143.1"
+    systems = [{"vendor": "Microsoft", "product": "Visual Studio Code", "description": "Visual Studio Code versions antérieures à 1.145.3"}]
+    for version, status, shown in (("1.0.143.1", "touche", "1.143.1"), ("1.0.146.0", "non_touche", "1.146.0")):
+        found = evaluate_poste(load_catalog(), {"os_name": "Windows 11", "software": [{"name": "Visual Studio Code", "version": version}]}, systems)
+        assert (found[0].status, found[0].version) == (status, shown)

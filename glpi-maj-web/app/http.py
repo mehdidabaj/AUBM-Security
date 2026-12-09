@@ -49,9 +49,9 @@ def request_json(
                 body = error.read().decode("utf-8", "replace")
             except Exception:
                 body = ""
-            if error.code in {502, 503, 504} and attempt + 1 < attempts:
+            if error.code in {429, 502, 503, 504} and attempt + 1 < attempts:
                 last_error = error
-                time.sleep(pause * (attempt + 1))
+                time.sleep(_retry_after(error, pause * (attempt + 1)))
                 continue
             raise HttpError(f"HTTP {error.code}", status=error.code, body=body) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -61,6 +61,14 @@ def request_json(
                 continue
     reason = getattr(last_error, "reason", last_error)
     raise HttpError(f"Connexion impossible : {reason}")
+
+
+def _retry_after(error: urllib.error.HTTPError, default: float) -> float:
+    """Délai demandé par le serveur (en-tête Retry-After, en secondes), limité à 30 s."""
+    try:
+        return min(30.0, max(default, float(error.headers.get("Retry-After", ""))))
+    except (TypeError, ValueError):
+        return default if error.code != 429 else min(30.0, max(default, 10.0))
 
 
 def _decode(raw: bytes) -> object:

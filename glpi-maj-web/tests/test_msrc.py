@@ -159,6 +159,12 @@ def test_latest_month_is_read_again_until_windows_fixes_appear(tmp_path, monkeyp
     reads.clear()
     content["2026-Dec"] = {26300: (10100, "KB2")}  # Microsoft complète le mois, même date de révision
     verification._step_msrc(Settings, connection, Progress())
+    assert reads == []  # relu au plus une fois par heure tant que le mois est incomplet
+    from app.db import set_meta
+
+    set_meta(connection, "msrc_mis_a_jour", (now - timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S"))
+    connection.commit()
+    verification._step_msrc(Settings, connection, Progress())
     assert reads == ["2026-Dec"]
     assert connection.execute("SELECT revision FROM msrc WHERE month = '2026-Dec' AND build = 26300").fetchone()[0] == 10100
     connection.close()

@@ -22,7 +22,17 @@ from app.config import Settings
 from app.versions import compare_versions
 from app.db import connect, dumps, get_meta, loads, now_text, set_meta
 from app.glpi import GlpiClient, GlpiError
-from app.matching import normalize_name, A_VERIFIER, TOUCHE, Matcher, load_catalog, select_versions
+from app.matching import (
+    A_VERIFIER,
+    TOUCHE,
+    Matcher,
+    fixed_version,
+    load_catalog,
+    normalize_name,
+    parse_bounds,
+    select_versions,
+    version_vulnerable,
+)
 from app.versions import version_key
 
 logger = logging.getLogger(__name__)
@@ -420,6 +430,30 @@ def demo_msrc(now: datetime) -> list[tuple[dict, dict[int, tuple[int, str]]]]:
     ]
 
 
+MSRC_INTERVAL_HOURS = 6  # entre deux lectures Microsoft
+MSRC_INTERVAL_FRESH_HOURS = 1  # quand le mois en cours est encore incomplet ou tout récent
+
+
+def _msrc_recent(connection: sqlite3.Connection, now: datetime) -> bool:
+    """Les correctifs Microsoft ont-ils été lus assez récemment pour ne pas les redemander ?"""
+    last = get_meta(connection, "msrc_mis_a_jour")
+    if not last or get_meta(connection, "msrc_erreur"):
+        return False
+    try:
+        age = now - datetime.strptime(last, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return False
+    row = connection.execute("SELECT month, released FROM msrc_months ORDER BY released DESC LIMIT 1").fetchone()
+    fresh = row is None or not connection.execute("SELECT 1 FROM msrc WHERE month = ? LIMIT 1", (row["month"],)).fetchone()
+    if row is not None and not fresh:
+        try:
+            fresh = (now - datetime.fromisoformat(str(row["released"]))).days < 10
+        except ValueError:
+            fresh = True
+    hours = MSRC_INTERVAL_FRESH_HOURS if fresh else MSRC_INTERVAL_HOURS
+    return age < timedelta(hours=hours)
+
+
 def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
     if not settings.msrc_enabled:
         connection.execute("DELETE FROM msrc")
@@ -437,9 +471,17 @@ def _step_msrc(settings: Settings, connection: sqlite3.Connection, progress: _Pr
         set_meta(connection, "msrc_erreur", "")
         connection.commit()
         return ""
+    if _msrc_recent(connection, now):
+        # Lu il y a peu : pas de nouvelle demande (Microsoft limite le nombre de lectures, HTTP 429).
+        return office_note
     try:
         available = msrc.months()
     except msrc.MsrcError as error:
+        if "HTTP 429" in str(error):
+            # Trop de demandes : passager, ne compte pas pour la mise en pause automatique.
+            set_meta(connection, "msrc_erreur", "Microsoft limite temporairement les lectures (HTTP 429) : données précédentes gardées.")
+            connection.commit()
+            return " ".join(note for note in ("Microsoft limite temporairement les lectures (HTTP 429) : correctifs déjà lus gardés, nouvel essai plus tard.", office_note) if note)
         set_meta(connection, "msrc_erreur", str(error))
         connection.commit()
         return " ".join(note for note in (f"Correctifs Microsoft non actualisés ({error}).", office_note) if note)
@@ -693,7 +735,7 @@ HISTORY_DAYS = 365
 
 # Version de la règle de sélection des résultats : quand elle change, la comparaison suivante
 # n'écrit pas d'historique (sinon les anciens bulletins écartés apparaîtraient « corrigés »).
-RESULTS_RULE = "dernier-bulletin-1"
+RESULTS_RULE = "dernier-bulletin-2"
 _BOUND = re.compile(r"(?<![\w.])\d+(?:\.\d+){1,4}(?![\w.])")
 
 
@@ -723,6 +765,7 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
         return (published.get(new_ref, ""), new_ref) > (published.get(old_ref, ""), old_ref)
 
     older_branch: dict[tuple[str, str], list[tuple[str, object]]] = defaultdict(list)
+    touched: dict[tuple[str, str], list[tuple[str, object]]] = defaultdict(list)
     for reference, findings in evaluated.items():
         for finding in findings:
             if finding.status not in (TOUCHE, A_VERIFIER):
@@ -733,6 +776,8 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
             key = (finding.software.lower(), finding.version)
             if finding.status == A_VERIFIER and finding.reason.startswith("Version plus ancienne que les branches"):
                 older_branch[key].append((reference, finding))
+            if finding.status == TOUCHE and finding.target:
+                touched[key].append((reference, finding))
             if key not in best or better((reference, finding), best[key]):
                 best[key] = (reference, finding)
     # Version touchée par un ancien bulletin et plus ancienne que les branches d'un bulletin plus récent
@@ -750,6 +795,21 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
                 lowest = min(bounds, key=lambda value: version_key(value) or ((), 0, 0))
                 best[key] = (newer_ref, replace(newer, status=TOUCHE, reason="", target=lowest))
                 reference, finding = best[key]
+    # La version conseillée ne doit pas être elle-même vulnérable selon un autre bulletin : Edge
+    # 157.0.4341.57 (bulletin d'octobre) est encore touchée par celui de novembre (158.0.4370.33).
+    for key, items in touched.items():
+        reference, finding = best[key]
+        if finding.status != TOUCHE or not finding.target:
+            continue
+        for other_ref, other in sorted(items, key=lambda item: (published.get(item[0], ""), item[0])):
+            if other_ref == reference:
+                continue
+            bounds = parse_bounds(other.ranges)
+            if version_vulnerable(finding.target, bounds) is True:
+                target = fixed_version(finding.target, bounds) or other.target
+                if (compare_versions(target, finding.target) or 0) > 0:
+                    reference, finding = other_ref, replace(other, target=target)
+                    best[key] = (reference, finding)
     return list(best.values()), candidates - len(best)
 
 
