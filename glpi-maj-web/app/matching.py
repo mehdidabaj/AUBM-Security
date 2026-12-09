@@ -860,6 +860,13 @@ class Matcher:
                 A_VERIFIER, name, version, "Office", ranges,
                 "Correctifs Office publiés par Microsoft pas encore lus : relancer une vérification",
             )
+        if build[0] > max(major for _, _, major, _ in release["builds"]):
+            # Version d'Office sortie après le Patch Tuesday du bulletin : elle contient déjà ce correctif.
+            # (Les correctifs Microsoft suivants relèvent des bulletins CERT-FR suivants.)
+            return Finding(
+                NON_TOUCHE, name, version, "Office",
+                f"{ranges} · build {build[0]} plus récent que le correctif Microsoft du {release['date']:%d/%m/%Y}",
+            )
         newer = sorted((item for item in releases if item["date"] >= release["date"]), key=lambda item: item["date"])
         for item in newer:
             minors = [minor for _, _, major, minor in item["builds"] if major == build[0]]
@@ -869,8 +876,6 @@ class Matcher:
                 if build[1] < fixed:
                     return Finding(TOUCHE, name, version, "Office", details, target=f"16.0.{build[0]}.{fixed}")
                 return Finding(NON_TOUCHE, name, version, "Office", details)
-        if build[0] > max(major for _, _, major, _ in release["builds"]):
-            return Finding(NON_TOUCHE, name, version, "Office", ranges)
         latest = releases[0]
         wanted = {"ltsc2024": "ltsc 2024", "ltsc2021": "ltsc 2021", "2019": "2019"}.get(found, "current channel")
         lines = [line for line in latest["builds"] if wanted in line[0].lower()] or latest["builds"]

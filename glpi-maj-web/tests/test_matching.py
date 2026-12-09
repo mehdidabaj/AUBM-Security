@@ -539,3 +539,29 @@ def test_vscode_version_written_with_extra_zero():
     for version, status, shown in (("1.0.143.1", "touche", "1.143.1"), ("1.0.146.0", "non_touche", "1.146.0")):
         found = evaluate_poste(load_catalog(), {"os_name": "Windows 11", "software": [{"name": "Visual Studio Code", "version": version}]}, systems)
         assert (found[0].status, found[0].version) == (status, shown)
+
+
+def test_office_version_released_after_the_bulletin_patch_is_not_judged_on_a_later_patch():
+    """CERTFR-2026-AVI-1620 du 25/11 : version 2611 (build 20625) sortie après le Patch Tuesday du 10/11.
+    Le correctif Microsoft du 08/12 relève du bulletin suivant, pas de celui-ci."""
+    from datetime import date
+
+    from app.matching import Matcher
+
+    releases = [
+        {"date": date(2026, 12, 8), "builds": [("Current Channel", "2611", 20625, 20206), ("Monthly Enterprise Channel", "2611", 20625, 20202)]},
+        {"date": date(2026, 11, 10), "builds": [("Current Channel", "2610", 20527, 20192), ("Monthly Enterprise Channel", "2609", 20430, 20264)]},
+    ]
+    systems = [{"vendor": "Microsoft", "product": "Office", "description": "Microsoft 365 Apps pour Enterprise pour systèmes 64 bits"}]
+    matcher = Matcher(load_catalog(), [{"reference": "AVI-1620", "systems": systems, "published": "2026-11-25"}], None, releases)
+
+    def check(version):
+        return matcher.evaluate({"os_name": "Windows 11", "software": [{"name": "Microsoft 365 Apps for business - fr-fr", "version": version}]})["AVI-1620"][0]
+
+    assert check("16.0.20625.20174").status == NON_TOUCHE
+    late = check("16.0.20527.20150")
+    assert late.status == TOUCHE and late.target == "16.0.20527.20192"
+    # Bulletin de décembre : le build 20625 doit avoir le correctif du 08/12.
+    matcher = Matcher(load_catalog(), [{"reference": "AVI-DEC", "systems": systems, "published": "2026-12-09"}], None, releases)
+    found = matcher.evaluate({"os_name": "Windows 11", "software": [{"name": "Microsoft 365 Apps for business", "version": "16.0.20625.20174"}]})["AVI-DEC"][0]
+    assert found.status == TOUCHE and found.target == "16.0.20625.20202"
