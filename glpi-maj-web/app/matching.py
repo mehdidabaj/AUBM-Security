@@ -373,6 +373,13 @@ def version_vulnerable(installed: object, bounds: list[Bound]) -> bool | None:
     if plain_lt:
         if _below_plain_bounds(installed, plain_lt):
             return True
+        if branches and not any(starts_with(installed, bound.branch) for bound in branches):
+            # Branche intermédiaire non citée : au-dessus de « antérieures à 156.0.4314.98 » (branche
+            # étendue) mais sous « 158.x antérieures à 158.0.4370.33 ». Ex. Edge 157 : cette branche
+            # n'est plus maintenue, la version est vulnérable (à passer sur la branche suivante).
+            above = [bound.branch for bound in branches if (compare_versions(installed, bound.branch) or 0) < 0]
+            if above:
+                return True
     if not readable:
         return None
     if branches and not plain_lt and not any(starts_with(installed, bound.branch) for bound in branches):
@@ -390,6 +397,12 @@ def fixed_version(installed: object, bounds: list[Bound]) -> str:
             if (compare_versions(installed, bound.high) or 0) < 0:
                 return bound.high
     highs = [bound.high for bound in bounds if bound.kind == "lt" and not bound.branch and version_key(bound.high) is not None]
+    branches = [bound for bound in bounds if bound.branch and bound.kind == "lt" and version_key(bound.high) is not None]
+    if branches and highs and all((compare_versions(installed, high) or 0) >= 0 for high in highs):
+        # Branche intermédiaire non maintenue : la borne de la branche citée juste au-dessus.
+        above = [bound.high for bound in branches if (compare_versions(installed, bound.branch) or 0) < 0]
+        if above:
+            return min(above, key=lambda value: version_key(value) or ((), 0, 0))
     if not highs:
         return ""
     candidates = _same_branch(installed, highs) or highs
@@ -493,6 +506,21 @@ WINDOWS10_NOTE = (
 
 _WINDOWS = re.compile(r"windows (?:server )?(?:11|10|20(?:08|12|16|19|22|25)(?: r2)?)")
 _FEATURE = re.compile(r"\b(\d{2}h\d|1507|1511|1607|1703|1709|1803|1809|1903|1909)\b")
+
+
+_VSCODE_VERSION = re.compile(r"^1\.0\.(\d{2,3})\.(\d+)$")
+
+
+def installed_version(name: object, version: str) -> str:
+    """Corrige les numéros que certains inventaires écrivent autrement que l'éditeur.
+
+    Visual Studio Code installé pour l'utilisateur est parfois remonté « 1.0.143.1 » au lieu de
+    « 1.143.1 » : sans correction, 1.146 (« 1.0.146.0 ») paraîtrait plus ancien que 1.145.3."""
+    if "visual studio code" in normalize_name(name):
+        match = _VSCODE_VERSION.match(version or "")
+        if match:
+            return f"1.{match.group(1)}.{match.group(2)}"
+    return version
 
 
 def is_windows_line(vendor: object, product: object) -> bool:
@@ -728,7 +756,7 @@ class Matcher:
             for reference, position in self._candidates(self._identity(name)):
                 if position not in grouped[reference]:
                     grouped[reference].append(position)
-            version = clean(software.get("version"))
+            version = installed_version(name, clean(software.get("version")))
             for reference, positions in grouped.items():
                 if platform:
                     systems = self.systems[reference]

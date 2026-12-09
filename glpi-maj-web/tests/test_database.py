@@ -253,9 +253,26 @@ def test_msrc_failure_keeps_previous_months(tmp_path, monkeypatch):
 
     monkeypatch.setattr(msrc_module, "months", offline)
     real = make_settings(tmp_path, glpi_app_token="a", glpi_user_token="b")
+    from app import verification
+    from app.db import set_meta
+
+    monkeypatch.setattr(verification, "_step_office", lambda *args: "")
+    # Lu il y a peu : Microsoft n'est pas redemandé.
+    assert _step_msrc(real, connection, Progress()) == ""
+    set_meta(connection, "msrc_mis_a_jour", "2026-01-01 00:00:00")
+    connection.commit()
     note = _step_msrc(real, connection, Progress())
     assert "hors ligne" in note
     assert connection.execute("SELECT COUNT(*) FROM msrc_months").fetchone()[0] == 1
+
+    def too_many(get=None):
+        raise msrc_module.MsrcError("Liste des correctifs Microsoft indisponible (HTTP 429).")
+
+    monkeypatch.setattr(msrc_module, "months", too_many)
+    note = _step_msrc(real, connection, Progress())
+    assert "HTTP 429" in note and "non actualisés" not in note  # ne compte pas pour la mise en pause
+    assert verification._record_source(connection, "msrc", note) == note
+    assert get_meta(connection, "echecs_msrc") == "0"
     connection.close()
 
 
@@ -445,3 +462,26 @@ def test_older_branch_in_newer_bulletin_raises_the_target():
     # Bulletin plus ancien que celui qui touche : rien ne change.
     kept, _ = latest_findings({"AVI-1510": [old], "AVI-1400": [newer]}, set(), {"AVI-1510": "2026-11-01", "AVI-1400": "2026-10-01"})
     assert kept[0][0] == "AVI-1510" and kept[0][1].target == "157.0.4341.42"
+
+
+def test_recommended_version_is_not_vulnerable_under_a_newer_bulletin():
+    """Edge 157.0.4341.46 : octobre demande 157.0.4341.57, novembre ne cite que 156 (étendue) et 158."""
+    from app.matching import evaluate_poste, load_catalog
+    from app.verification import latest_findings
+
+    catalog = load_catalog()
+    october = [{"vendor": "Microsoft", "product": "Edge", "description": "Microsoft Edge versions antérieures à 157.0.4341.57"}]
+    november = [
+        {"vendor": "Microsoft", "product": "Edge", "description": "Microsoft Edge versions 158.x antérieures à 158.0.4370.33"},
+        {"vendor": "Microsoft", "product": "Edge", "description": "Microsoft Edge versions antérieures à 156.0.4314.98"},
+    ]
+    published = {"AVI-1546": "2026-11-05", "AVI-1650": "2026-11-23"}
+    for version, target in (("157.0.4341.46", "158.0.4370.33"), ("151.0.4129.59", "158.0.4370.33"), ("156.0.4314.99", "158.0.4370.33")):
+        poste = {"os_name": "Windows 11", "software": [{"name": "Microsoft Edge", "version": version}]}
+        evaluated = {"AVI-1546": evaluate_poste(catalog, poste, october), "AVI-1650": evaluate_poste(catalog, poste, november)}
+        kept, _ = latest_findings(evaluated, set(), published)
+        assert [(item[1].status, item[1].target) for item in kept] == [("touche", target)], version
+    # Version sur la branche étendue, sous sa borne : la borne de cette branche suffit.
+    poste = {"os_name": "Windows 11", "software": [{"name": "Microsoft Edge", "version": "156.0.4314.50"}]}
+    found = evaluate_poste(catalog, poste, november)
+    assert found[0].target == "156.0.4314.98"
