@@ -603,6 +603,13 @@ def create_app(settings: Settings | None = None) -> App:
                     results.append(f"TeamViewer (site officiel, Trust Center) : joignable (dernier bulletin {editeurs.latest_reference(listing) or 'introuvable'}).")
                 except Exception as error:  # noqa: BLE001
                     results.append(f"TeamViewer (site officiel, Trust Center) : injoignable. {error}")
+                try:
+                    latest = editeurs.teams()
+                    results.append(
+                        f"Microsoft Teams (historique des versions) : joignable (dernière version {(latest or {}).get('reference', 'introuvable').removeprefix('TEAMS-')})."
+                    )
+                except Exception as error:  # noqa: BLE001
+                    results.append(f"Microsoft Teams (historique des versions) : injoignable. {error}")
             if settings.msrc_enabled:
                 from app import msrc
 
