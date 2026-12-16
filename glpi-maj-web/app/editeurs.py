@@ -1,9 +1,13 @@
-"""Dernier bulletin de sécurité publié par TeamViewer sur son site officiel (Trust Center).
+"""Sites officiels des éditeurs : dernier bulletin TeamViewer et dernière version de Microsoft Teams.
 
-Deux lectures par vérification : la liste des bulletins, puis la page du plus récent. Les anciens
-bulletins ne sont pas importés : le dernier en date indique la version minimale à avoir. Rien du parc
-n'est envoyé. Ce bulletin sert quand CERT-FR ne signale pas déjà TeamViewer, ou
-quand TeamViewer demande une version plus récente.
+- TeamViewer (Trust Center) : deux lectures par vérification, la liste des bulletins puis la page du plus
+  récent. Les anciens bulletins ne sont pas importés : le dernier indique la version minimale à avoir.
+- Microsoft Teams : une lecture, la page Microsoft de l'historique des versions (tableau Windows du
+  nouveau Teams). La dernière version publiée à tous (pas celle « en cours de déploiement ») devient la
+  version minimale attendue.
+
+Rien du parc n'est envoyé. Ces avis servent quand CERT-FR ne signale pas déjà le logiciel, ou quand
+l'éditeur demande une version plus récente.
 """
 
 from __future__ import annotations
@@ -17,17 +21,83 @@ from app.http import HttpError
 SOURCE = "editeur"
 TEAMVIEWER_SITE = "https://www.teamviewer.com"
 TEAMVIEWER_LIST = TEAMVIEWER_SITE + "/en/resources/trust-center/security-bulletins/"
+TEAMS_VERSIONS = "https://learn.microsoft.com/en-us/officeupdates/teams-app-versioning"
 
 
 def refresh(previous: list[dict] | None = None, now: datetime | None = None, get_text=None) -> tuple[list[dict], list[str]]:
-    """Dernier bulletin TeamViewer. Renvoie (bulletins, sites en échec) ; en cas d'échec, le précédent est gardé."""
+    """Dernier bulletin TeamViewer et dernière version de Teams. Renvoie (avis, sites en échec) ;
+    pour un site en échec, l'avis précédent est gardé."""
+    now = now or datetime.now()
+    previous = previous or []
+    found: list[dict] = []
+    failed: list[str] = []
     try:
-        latest = teamviewer(now or datetime.now(), get_text)
+        latest = teamviewer(now, get_text)
+        found += [latest] if latest else []
     except HttpError:
-        known = {item["reference"]: item for item in previous or [] if item.get("reference", "").startswith("TV-")}
+        known = {item["reference"]: item for item in previous if item.get("reference", "").startswith("TV-")}
         last = latest_reference(" ".join(known))
-        return ([known[last]] if last else []), ["TeamViewer Trust Center"]
-    return ([latest] if latest else []), []
+        found += [known[last]] if last else []
+        failed.append("TeamViewer Trust Center")
+    try:
+        latest = teams(get_text)
+        found += [latest] if latest else []
+    except HttpError:
+        found += [item for item in previous if item.get("reference", "").startswith("TEAMS-")][:1]
+        failed.append("Microsoft Teams (historique des versions)")
+    return found, failed
+
+
+_TEAMS_ROW = re.compile(
+    r"(?is)<tr[^>]*>\s*<td[^>]*>\s*(\d{4})\s*</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>\s*(\d{5}\.\d+\.\d+\.\d+)\s*</td>"
+)
+
+
+def teams_releases(page: str) -> list[dict]:
+    """Versions du tableau « Windows » du nouveau Teams (cloud public), de la plus récente à la plus ancienne.
+
+    Le tableau Windows est le premier qui suit le titre « Windows » (après Mac, VDI et Web)."""
+    heading = re.search(r"(?is)<h\d[^>]*>\s*Windows\s*</h\d>", page or "")
+    if not heading:
+        return []
+    table = re.search(r"(?is)<table.*?</table>", page[heading.end():])
+    if not table:
+        return []
+    releases = []
+    for year, when, version in _TEAMS_ROW.findall(table.group(0)):
+        text = " ".join(_strip_tags(when).split())
+        day = re.match(r"([A-Za-z]+)\s+(\d{1,2})", text)
+        try:
+            published = datetime.strptime(f"{day.group(1)} {day.group(2)} {year}", "%B %d %Y") if day else None
+        except ValueError:
+            published = None
+        releases.append({"version": version, "published": published, "rolling": "rolling" in text.lower()})
+    return releases
+
+
+def teams(get_text=None) -> dict | None:
+    """Avis « Microsoft Teams (Windows) versions antérieures à <dernière version publiée à tous> »."""
+    get_text = get_text or (lambda url: http.request_text(url, timeout=60))
+    releases = [item for item in teams_releases(get_text(TEAMS_VERSIONS)) if not item["rolling"]]
+    if not releases:
+        return None
+    latest = releases[0]
+    return {
+        "reference": f"TEAMS-{latest['version']}",
+        "kind": "avis",
+        "title": f"Microsoft Teams : dernière version publiée {latest['version']}",
+        "summary": "Version la plus récente du nouveau Teams pour Windows publiée par Microsoft à tous les utilisateurs. "
+        "Teams se met à jour seul : un poste en retard a souvent Teams bloqué ou jamais redémarré.",
+        "url": TEAMS_VERSIONS,
+        "published": latest["published"],
+        "revised": latest["published"],
+        "closed": None,
+        "cves": [],
+        "systems": [
+            {"vendor": "Microsoft", "product": "Teams", "description": f"Microsoft Teams (Windows) versions antérieures à {latest['version']}"}
+        ],
+        "detail_ok": True,
+    }
 
 
 _TV_REFERENCE = re.compile(r"\b(TV-(\d{4})-\d{3,5})\b", re.I)

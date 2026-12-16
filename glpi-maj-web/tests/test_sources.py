@@ -214,6 +214,8 @@ def teamviewer_site(url):
         return TEAMVIEWER_LIST
     if url.endswith("tv-2026-1017/"):
         return TEAMVIEWER_PAGE
+    if url == editeurs.TEAMS_VERSIONS:
+        return TEAMS_PAGE
     raise AssertionError(url)  # seul le dernier bulletin est lu
 
 
@@ -223,7 +225,7 @@ def test_teamviewer_trust_center_bulletin():
 
     assert editeurs.latest_reference(TEAMVIEWER_LIST) == "TV-2026-1017"
     bulletins, failed = editeurs.refresh(now=datetime(2026, 12, 7), get_text=teamviewer_site)
-    assert [item["reference"] for item in bulletins] == ["TV-2026-1017"] and failed == []
+    assert [item["reference"] for item in bulletins] == ["TV-2026-1017", "TEAMS-26288.2004.5269.3420"] and failed == []
     bulletin = bulletins[0]
     assert bulletin["cves"] == ["CVE-2026-125690"] and bulletin["published"] == datetime(2026, 12, 7)
     assert len(bulletin["systems"]) == 2  # Android ignoré
@@ -238,8 +240,9 @@ def test_teamviewer_trust_center_bulletin():
         raise HttpError("injoignable")
 
     older = {**bulletin, "reference": "TV-2025-1020"}
-    kept, failed = editeurs.refresh([older, bulletin], get_text=down)
-    assert kept == [bulletin] and failed == ["TeamViewer Trust Center"]
+    teams = bulletins[1]
+    kept, failed = editeurs.refresh([older, bulletin, teams], get_text=down)
+    assert kept == [bulletin, teams] and failed == ["TeamViewer Trust Center", "Microsoft Teams (historique des versions)"]
 
 
 def test_teamviewer_bulletin_built_with_div_blocks():
@@ -300,3 +303,43 @@ def test_teamviewer_rows_as_on_the_site():
     assert "TeamViewer Full Client (Windows) versions antérieures à 15.64.12" in lines
     assert "TeamViewer Host (Windows, Linux, macOS) versions antérieures à 15.84.7" in lines
     assert not any("5.64" in line.split("à ")[-1][:4] for line in lines)
+
+
+TEAMS_PAGE = """<h3 id="new-teams-app-version">New Teams app version</h3>
+<h4 id="mac">Mac</h4>
+<table><thead><tr><th>Release year</th><th>Release date</th><th>Teams version</th></tr></thead>
+<tbody><tr><td>2026</td><td>December 04</td><td>26304.1299.9999.1111</td></tr></tbody></table>
+<h4 id="windows">Windows</h4>
+<table><thead><tr><th>Release year</th><th>Release date</th><th>Teams version</th><th>SlimCore version</th></tr></thead>
+<tbody>
+<tr><td>2026</td><td>December 04 (rolling out)</td><td>26304.1215.5447.8183</td><td>2026.42.0-1.9-h908c0</td></tr>
+<tr><td>2026</td><td>November 09</td><td>26288.2004.5269.3420</td><td>2026.40.0-1.8-hd607e</td></tr>
+<tr><td>2026</td><td>October 29</td><td>26276.513.5241.9675</td><td>2026.37.0-1.11-h606d2</td></tr>
+</tbody></table>
+<h4 id="windows-classic">Windows</h4>
+<table><tbody><tr><td>2024</td><td>June 1</td><td>1.7.00.13456</td></tr></tbody></table>"""
+
+
+def test_teams_latest_version_from_microsoft():
+    """Dernière version de Teams pour Windows publiée à tous : celle « en cours de déploiement » n'est pas exigée."""
+    from app import editeurs
+    from app.matching import evaluate_poste, load_catalog
+
+    releases = editeurs.teams_releases(TEAMS_PAGE)
+    assert [item["version"] for item in releases] == ["26304.1215.5447.8183", "26288.2004.5269.3420", "26276.513.5241.9675"]
+    assert releases[0]["rolling"] and releases[1]["published"] == datetime(2026, 11, 9)
+    avis = editeurs.teams(lambda url: TEAMS_PAGE)
+    assert avis["reference"] == "TEAMS-26288.2004.5269.3420" and avis["published"] == datetime(2026, 11, 9)
+    catalog = load_catalog()
+    for name, version, status in [
+        ("Microsoft Teams", "26276.513.5241.9675", "touche"),
+        ("MSTeams", "26276.513.5241.9675", "touche"),
+        ("Microsoft Teams", "26288.2004.5269.3420", "non_touche"),
+        ("Microsoft Teams", "26304.1215.5447.8183", "non_touche"),
+    ]:
+        found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": name, "version": version}]}, avis["systems"])
+        assert found[0].status == status, (name, version)
+    # Le complément Outlook n'est pas Teams.
+    addin = {"os_name": "Windows 11", "software": [{"name": "Microsoft Teams Meeting Add-in for Microsoft Office", "version": "1.25.30801"}]}
+    assert evaluate_poste(catalog, addin, avis["systems"]) == []
+    assert editeurs.teams(lambda url: "<html>page modifiée</html>") is None

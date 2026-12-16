@@ -374,7 +374,7 @@ def demo_teamviewer(now: datetime) -> list[dict]:
 
 
 def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress: _Progress) -> str:
-    """Dernier bulletin publié par TeamViewer sur son site officiel."""
+    """Dernier bulletin TeamViewer et dernière version de Microsoft Teams (sites officiels)."""
     if not settings.editeurs_enabled:
         connection.execute("DELETE FROM bulletins WHERE source = 'editeur'")
         connection.commit()
@@ -385,13 +385,14 @@ def _step_editeurs(settings: Settings, connection: sqlite3.Connection, progress:
         return ""
     previous = [_bulletin_from_row(row) for row in connection.execute("SELECT * FROM bulletins WHERE source = 'editeur'")]
     bulletins, failed = editeurs.refresh(previous, now=datetime.now(timezone.utc).replace(tzinfo=None))
+    sites = ", ".join(failed)
     if failed and not bulletins:
-        set_meta(connection, "editeur_erreur", "site TeamViewer injoignable")
+        set_meta(connection, "editeur_erreur", f"injoignable : {sites}")
         connection.commit()
-        return "Avis des éditeurs non actualisés (site TeamViewer injoignable)."
-    _replace_bulletins(connection, bulletins, "editeur")  # seul le dernier bulletin est gardé
+        return f"Avis des éditeurs non actualisés (injoignable : {sites})."
+    _replace_bulletins(connection, bulletins, "editeur")  # un seul avis par éditeur : le plus récent
     connection.execute("DELETE FROM meta WHERE key = 'teamviewer_lecture'")
-    set_meta(connection, "editeur_erreur", "site TeamViewer injoignable, dernier bulletin connu gardé" if failed else "")
+    set_meta(connection, "editeur_erreur", f"injoignable : {sites}, dernier avis connu gardé" if failed else "")
     connection.commit()
     return ""
 
