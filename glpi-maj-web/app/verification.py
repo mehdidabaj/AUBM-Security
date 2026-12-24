@@ -736,8 +736,13 @@ HISTORY_DAYS = 365
 
 # Version de la règle de sélection des résultats : quand elle change, la comparaison suivante
 # n'écrit pas d'historique (sinon les anciens bulletins écartés apparaîtraient « corrigés »).
-RESULTS_RULE = "dernier-bulletin-2"
+RESULTS_RULE = "dernier-bulletin-3"
 _BOUND = re.compile(r"(?<![\w.])\d+(?:\.\d+){1,4}(?![\w.])")
+
+
+# Avis qui donnent seulement la dernière version d'un logiciel, sans faille de sécurité (Teams) :
+# un poste n'est touché que si un bulletin de sécurité concerne sa version.
+VERSION_ONLY = ("TEAMS-",)
 
 
 def latest_findings(evaluated: dict, complementary: set[str], published: dict[str, str]) -> tuple[list[tuple[str, object]], int]:
@@ -767,9 +772,15 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
 
     older_branch: dict[tuple[str, str], list[tuple[str, object]]] = defaultdict(list)
     touched: dict[tuple[str, str], list[tuple[str, object]]] = defaultdict(list)
+    latest_versions: dict[tuple[str, str], object] = {}
     for reference, findings in evaluated.items():
         for finding in findings:
             if finding.status not in (TOUCHE, A_VERIFIER):
+                continue
+            if reference.startswith(VERSION_ONLY):
+                # Simple dernière version publiée (Teams) : ne rend pas le poste touché à elle seule.
+                if finding.status == TOUCHE and finding.target:
+                    latest_versions[(finding.software.lower(), finding.version)] = finding
                 continue
             if reference in complementary and finding.status != TOUCHE:
                 continue
@@ -811,6 +822,14 @@ def latest_findings(evaluated: dict, complementary: set[str], published: dict[st
                 if (compare_versions(target, finding.target) or 0) > 0:
                     reference, finding = other_ref, replace(other, target=target)
                     best[key] = (reference, finding)
+    # Poste touché par un vrai bulletin de sécurité : la version conseillée est la dernière publiée
+    # par l'éditeur si elle est plus récente (Teams se met à jour vers la dernière version).
+    for key, latest in latest_versions.items():
+        if key not in best:
+            continue
+        reference, finding = best[key]
+        if finding.status == TOUCHE and finding.target and (compare_versions(latest.target, finding.target) or 0) > 0:
+            best[key] = (reference, replace(finding, target=latest.target))
     return list(best.values()), candidates - len(best)
 
 

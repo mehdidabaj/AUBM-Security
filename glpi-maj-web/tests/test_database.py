@@ -485,3 +485,21 @@ def test_recommended_version_is_not_vulnerable_under_a_newer_bulletin():
     poste = {"os_name": "Windows 11", "software": [{"name": "Microsoft Edge", "version": "156.0.4314.50"}]}
     found = evaluate_poste(catalog, poste, november)
     assert found[0].target == "156.0.4314.98"
+
+
+def test_teams_latest_version_alone_does_not_touch():
+    """Teams : sans bulletin de sécurité sur la version installée, le poste n'est pas touché ; avec un
+    bulletin, la version conseillée devient la dernière version publiée par Microsoft."""
+    from app.matching import TOUCHE, Finding
+    from app.verification import latest_findings
+
+    latest = Finding(TOUCHE, "Microsoft Teams", "26304.1215.5447.8183", "Teams", "Microsoft Teams (Windows) versions antérieures à 26334.1708.5530.6563", target="26334.1708.5530.6563")
+    kept, _ = latest_findings({"TEAMS-26334.1708.5530.6563": [latest]}, {"TEAMS-26334.1708.5530.6563"}, {})
+    assert kept == []
+    security = Finding(TOUCHE, "Microsoft Teams", "26304.1215.5447.8183", "Teams", "Microsoft Teams versions antérieures à 26320.100.1.1", target="26320.100.1.1")
+    kept, _ = latest_findings(
+        {"TEAMS-26334.1708.5530.6563": [latest], "CERTFR-2026-AVI-1700": [security]},
+        {"TEAMS-26334.1708.5530.6563"},
+        {"CERTFR-2026-AVI-1700": "2026-12-20"},
+    )
+    assert [(reference, finding.target) for reference, finding in kept] == [("CERTFR-2026-AVI-1700", "26334.1708.5530.6563")]

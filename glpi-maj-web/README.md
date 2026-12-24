@@ -75,7 +75,7 @@ Après modification, relancez une vérification.
 | `GLPI_APP_TOKEN`, `GLPI_USER_TOKEN` | vides | Jetons GLPI ; vides = mode démonstration |
 | `GLPI_BASE_URL` | vide | Adresse de GLPI pour le lien vers la fiche d'un poste |
 | `CERTFR_MOIS` | `6` | Bulletins suivis : révisés dans ce nombre de mois |
-| `EDITEURS` | `oui` | Sources complémentaires : dernier bulletin publié sur le site officiel de TeamViewer (Trust Center), et dernière version de Microsoft Teams pour Windows : première ligne du tableau Windows de https://learn.microsoft.com/en-us/officeupdates/teams-app-versioning, même si Microsoft la déploie encore (« rolling out »). Un poste avec une version de Teams plus ancienne est « touché ». Les anciens avis ne sont pas importés |
+| `EDITEURS` | `oui` | Sources complémentaires : dernier bulletin publié sur le site officiel de TeamViewer (Trust Center), et dernière version de Microsoft Teams pour Windows : première ligne du tableau Windows de https://learn.microsoft.com/en-us/officeupdates/teams-app-versioning, même si Microsoft la déploie encore (« rolling out »). Ce n'est pas un bulletin de sécurité : un poste n'est « touché » que si un bulletin de sécurité (CERT-FR) concerne sa version de Teams, et la version conseillée est alors cette dernière version. Les anciens avis ne sont pas importés |
 | `MSRC` | `oui` | Compare le build Windows et le build Office de chaque poste aux correctifs publiés par Microsoft |
 | `DATABASE_URL` | `sqlite:////var/lib/glpi-maj-web/glpi-maj.db` | Base SQLite |
 | `SESSION_HOURS` | `8` | Durée d'une session |

@@ -4,8 +4,9 @@
   récent. Les anciens bulletins ne sont pas importés : le dernier indique la version minimale à avoir.
 - Microsoft Teams : une lecture, la page Microsoft de l'historique des versions
   (https://learn.microsoft.com/en-us/officeupdates/teams-app-versioning, tableau Windows du nouveau
-  Teams). La dernière version de la page (première ligne, même « en cours de déploiement ») devient la
-  version minimale attendue.
+  Teams). Ce n'est pas un bulletin de sécurité : il ne rend aucun poste « touché » à lui seul. Quand un
+  bulletin de sécurité touche la version de Teams d'un poste, la version conseillée devient la dernière
+  de la page (première ligne, même « en cours de déploiement »).
 
 Rien du parc n'est envoyé. Ces avis servent quand CERT-FR ne signale pas déjà le logiciel, ou quand
 l'éditeur demande une version plus récente.
@@ -90,7 +91,8 @@ def teams(get_text=None) -> dict | None:
         "title": f"Microsoft Teams : dernière version {latest['version']}",
         "summary": "Version la plus récente du nouveau Teams pour Windows sur la page Microsoft de l'historique des versions."
         + rolling
-        + " Teams se met à jour seul : un poste en retard a souvent Teams bloqué ou jamais redémarré.",
+        + " Information seulement : un poste n'est touché que si un bulletin de sécurité concerne sa version de Teams ;"
+        " la version conseillée est alors celle-ci.",
         "url": TEAMS_VERSIONS,
         "published": latest["published"],
         "revised": latest["published"],
