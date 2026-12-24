@@ -2,8 +2,9 @@
 
 - TeamViewer (Trust Center) : deux lectures par vérification, la liste des bulletins puis la page du plus
   récent. Les anciens bulletins ne sont pas importés : le dernier indique la version minimale à avoir.
-- Microsoft Teams : une lecture, la page Microsoft de l'historique des versions (tableau Windows du
-  nouveau Teams). La dernière version publiée à tous (pas celle « en cours de déploiement ») devient la
+- Microsoft Teams : une lecture, la page Microsoft de l'historique des versions
+  (https://learn.microsoft.com/en-us/officeupdates/teams-app-versioning, tableau Windows du nouveau
+  Teams). La dernière version de la page (première ligne, même « en cours de déploiement ») devient la
   version minimale attendue.
 
 Rien du parc n'est envoyé. Ces avis servent quand CERT-FR ne signale pas déjà le logiciel, ou quand
@@ -76,18 +77,20 @@ def teams_releases(page: str) -> list[dict]:
 
 
 def teams(get_text=None) -> dict | None:
-    """Avis « Microsoft Teams (Windows) versions antérieures à <dernière version publiée à tous> »."""
+    """Avis « Microsoft Teams (Windows) versions antérieures à <dernière version de la page Microsoft> »."""
     get_text = get_text or (lambda url: http.request_text(url, timeout=60))
-    releases = [item for item in teams_releases(get_text(TEAMS_VERSIONS)) if not item["rolling"]]
+    releases = teams_releases(get_text(TEAMS_VERSIONS))
     if not releases:
         return None
     latest = releases[0]
+    rolling = " Microsoft la déploie encore progressivement : un poste peut la recevoir quelques jours plus tard." if latest["rolling"] else ""
     return {
         "reference": f"TEAMS-{latest['version']}",
         "kind": "avis",
-        "title": f"Microsoft Teams : dernière version publiée {latest['version']}",
-        "summary": "Version la plus récente du nouveau Teams pour Windows publiée par Microsoft à tous les utilisateurs. "
-        "Teams se met à jour seul : un poste en retard a souvent Teams bloqué ou jamais redémarré.",
+        "title": f"Microsoft Teams : dernière version {latest['version']}",
+        "summary": "Version la plus récente du nouveau Teams pour Windows sur la page Microsoft de l'historique des versions."
+        + rolling
+        + " Teams se met à jour seul : un poste en retard a souvent Teams bloqué ou jamais redémarré.",
         "url": TEAMS_VERSIONS,
         "published": latest["published"],
         "revised": latest["published"],

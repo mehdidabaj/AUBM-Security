@@ -225,7 +225,7 @@ def test_teamviewer_trust_center_bulletin():
 
     assert editeurs.latest_reference(TEAMVIEWER_LIST) == "TV-2026-1017"
     bulletins, failed = editeurs.refresh(now=datetime(2026, 12, 7), get_text=teamviewer_site)
-    assert [item["reference"] for item in bulletins] == ["TV-2026-1017", "TEAMS-26288.2004.5269.3420"] and failed == []
+    assert [item["reference"] for item in bulletins] == ["TV-2026-1017", "TEAMS-26304.1215.5447.8183"] and failed == []
     bulletin = bulletins[0]
     assert bulletin["cves"] == ["CVE-2026-125690"] and bulletin["published"] == datetime(2026, 12, 7)
     assert len(bulletin["systems"]) == 2  # Android ignoré
@@ -321,7 +321,7 @@ TEAMS_PAGE = """<h3 id="new-teams-app-version">New Teams app version</h3>
 
 
 def test_teams_latest_version_from_microsoft():
-    """Dernière version de Teams pour Windows publiée à tous : celle « en cours de déploiement » n'est pas exigée."""
+    """Dernière version de Teams pour Windows : la première ligne du tableau, même « en cours de déploiement »."""
     from app import editeurs
     from app.matching import evaluate_poste, load_catalog
 
@@ -329,13 +329,14 @@ def test_teams_latest_version_from_microsoft():
     assert [item["version"] for item in releases] == ["26304.1215.5447.8183", "26288.2004.5269.3420", "26276.513.5241.9675"]
     assert releases[0]["rolling"] and releases[1]["published"] == datetime(2026, 11, 9)
     avis = editeurs.teams(lambda url: TEAMS_PAGE)
-    assert avis["reference"] == "TEAMS-26288.2004.5269.3420" and avis["published"] == datetime(2026, 11, 9)
+    assert avis["reference"] == "TEAMS-26304.1215.5447.8183" and avis["published"] == datetime(2026, 12, 4)
+    assert "déploie encore" in avis["summary"]
     catalog = load_catalog()
     for name, version, status in [
         ("Microsoft Teams", "26276.513.5241.9675", "touche"),
-        ("MSTeams", "26276.513.5241.9675", "touche"),
-        ("Microsoft Teams", "26288.2004.5269.3420", "non_touche"),
+        ("MSTeams", "26288.2004.5269.3420", "touche"),
         ("Microsoft Teams", "26304.1215.5447.8183", "non_touche"),
+        ("Microsoft Teams", "26334.1703.5459.7547", "non_touche"),
     ]:
         found = evaluate_poste(catalog, {"os_name": "Windows 11", "software": [{"name": name, "version": version}]}, avis["systems"])
         assert found[0].status == status, (name, version)
